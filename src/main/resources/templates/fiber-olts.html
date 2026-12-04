@@ -7,13 +7,18 @@
   <header th:replace="~{shell :: topbar}"></header>
   <main class="page-content availability-page">
     <div class="availability-heading page-action-heading">
-      <h1>OLT</h1>
+      <div>
+        <p class="eyebrow">REDE DE FIBRA</p>
+        <h1>OLT</h1>
+        <p>Acompanhe as OLTs cadastradas, a ocupação das portas PON e o estado das ONUs.</p>
+      </div>
       <button th:if="${isAdmin}" type="button" id="olt-import" class="system-button system-button-primary query-primary-action"
               aria-haspopup="dialog" aria-controls="olt-dialog">
         <svg th:replace="~{shell :: icon('download')}"></svg>Importar
       </button>
     </div>
     <p th:replace="~{fiber-olts :: feedback}"></p>
+    <form th:replace="~{design-system :: queryFilterForm('olt-filters', @{/olt}, 'Filtros de OLT', ~{fiber-olts :: filterFields})}"></form>
     <section class="card availability-host-section" aria-labelledby="olt-list-title">
       <div th:replace="~{design-system :: tableHeading('olt-list-title', 'OLTs cadastradas', 'network-device', 'olt-rows')}"></div>
       <div th:replace="~{design-system :: dataTable('OLTs cadastradas', ~{fiber-olts :: sections})}"></div>
@@ -30,12 +35,43 @@
   <p th:if="${error}" th:text="${error}" role="alert"></p>
 </th:block>
 <template th:remove="all">
+  <th:block th:fragment="filterFields">
+    <div th:replace="~{multi-picker :: checklist('olt-group', 'Grupo de Host', 'server', 'Todos os grupos', 'Pesquisar grupo de hosts')}"></div>
+    <template id="olt-group-source">
+      <option th:each="group : ${groups}" th:value="${group.id}" th:text="${group.name}"
+              th:selected="${selectedGroups.contains(group.id)}"></option>
+    </template>
+    <div th:replace="~{multi-picker :: checklist('olt-host', 'Host', 'server', 'Todos os hosts', 'Pesquisar por nome ou IP')}"></div>
+    <template id="olt-host-source">
+      <option th:each="olt : ${oltOptions}" th:value="${olt.id}" th:selected="${selectedHosts.contains(olt.id)}"
+              th:text="${#strings.isEmpty(olt.ip) ? olt.name : olt.name + ' · ' + olt.ip}"></option>
+    </template>
+    <div class="query-filter-field">
+      <label class="query-filter-label" for="olt-onu-status"><svg th:replace="~{shell :: icon('network')}"></svg>ONUs</label>
+      <select id="olt-onu-status" name="onuStatus" data-filter-default="all">
+        <option value="all" th:selected="${onuStatus == 'all'}">Todas</option>
+        <option value="online" th:selected="${onuStatus == 'online'}">Online</option>
+        <option value="offline" th:selected="${onuStatus == 'offline'}">Offline</option>
+      </select>
+    </div>
+  </th:block>
   <th:block th:fragment="sections">
-    <thead><tr><th scope="col">Nome</th><th scope="col">IP</th><th scope="col">Última leitura</th></tr></thead>
+    <thead><tr>
+      <th scope="col">Nome</th><th scope="col">IP</th><th scope="col">Fabricante/Modelo</th>
+      <th scope="col">ONUs</th><th scope="col">ONUs online</th><th scope="col">ONUs offline</th>
+      <th scope="col">PONs</th><th scope="col" title="Portas com ONU cadastrada ou transceiver ativo">PONs Ativas</th>
+      <th scope="col">Última leitura</th>
+    </tr></thead>
     <tbody id="olt-rows">
       <tr th:each="olt : ${olts}">
         <td><a class="system-table-link" th:href="@{/olt/{id}(id=${olt.id})}" th:text="${olt.name}"></a></td>
         <td th:text="${olt.ip ?: '—'}"></td>
+        <td th:text="${olt.manufacturer == null ? (olt.model ?: '—') : (olt.model == null ? olt.manufacturer : olt.manufacturer + ' / ' + olt.model)}"></td>
+        <td th:text="${olt.lastScan == null ? '—' : olt.onus}"></td>
+        <td th:text="${olt.lastScan == null ? '—' : olt.online}"></td>
+        <td th:text="${olt.lastScan == null ? '—' : olt.offline}"></td>
+        <td th:text="${olt.ponCount ?: '—'}"></td>
+        <td th:text="${olt.lastScan == null ? '—' : olt.activePons}"></td>
         <td th:attr="data-sort-value=${olt.lastScan ?: 0}" th:text="${olt.scanLabel}"></td>
       </tr>
     </tbody>

@@ -1,5 +1,6 @@
 package br.com.scriptping.fiber;
 
+import br.com.scriptping.hosts.ManagedHost;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -10,6 +11,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -20,12 +23,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FiberPageTests {
     @Autowired MockMvc mvc;
     @MockitoBean FiberInventory inventory;
+    @MockitoBean OltMonitoring monitoring;
 
     @Test void rendersImportPanelAndFilteredClients() throws Exception {
-        var olt = new FiberInventory.Olt("42", "Datacom", "192.0.2.42", null, "Ainda não realizada");
-        when(inventory.olts()).thenReturn(List.of(olt));
-        when(inventory.olt("42")).thenReturn(olt);
-        when(inventory.candidates(List.of(olt)))
+        var group = new ManagedHost.Choice("9", "POP");
+        var olt = new FiberInventory.Olt("42", "OLT principal", "192.0.2.42", 1L, "Leitura",
+            List.of(group), "Datacom", "DM4612", 4, 3, 1, 8, 2);
+        var other = new FiberInventory.Olt("44", "OLT secundária", "192.0.2.44", 1L, "Leitura",
+            List.of(group), "Datacom", "DM4615", 1, 1, 0, 4, 1);
+        when(inventory.olts()).thenReturn(List.of(olt, other));
+        when(inventory.olt("42")).thenReturn(new FiberInventory.OltDetail("42", olt.name(), olt.ip(), 1L, "Leitura", olt.ponCount()));
+        when(inventory.candidates(List.of(olt, other)))
             .thenReturn(List.of(new FiberInventory.HostOption("43", "OLT <nova>", "192.0.2.43")));
         when(inventory.clients()).thenReturn(List.of(
             new FiberInventory.Onu("42", "1.7", null, new BigDecimal("-23.12"),
@@ -35,9 +43,30 @@ class FiberPageTests {
         mvc.perform(get("/olt")).andExpect(status().isOk())
             .andExpect(content().string(containsString("id=\"olt-dialog\"")))
             .andExpect(content().string(containsString("OLT &lt;nova&gt;")));
+        mvc.perform(get("/olt").param("groupId", "9").param("hostId", "42", "44").param("onuStatus", "offline"))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString(">Datacom / DM4612</td>")))
+            .andExpect(content().string(not(containsString(">Datacom / DM4615</td>"))));
+        var counts = new FiberInventory.OnuCounts(2, 1, 0);
+        when(inventory.oltOnus("42")).thenReturn(new FiberInventory.OltOnus(counts,
+            List.of(new FiberInventory.PonCounts("1/1/1", counts)), new FiberInventory.SignalCounts(0, 1, 0, 0)));
         mvc.perform(get("/olt/42")).andExpect(status().isOk())
-            .andExpect(content().string(containsString("/clientes/fibra?oltId=42")))
+            .andExpect(content().string(containsString("<p class=\"eyebrow\">OLT</p>")))
+            .andExpect(content().string(not(containsString("192.0.2.42"))))
+            .andExpect(content().string(not(containsString("Nome do equipamento"))))
+            .andExpect(content().string(not(containsString("sysDescr"))))
+            .andExpect(content().string(containsString("data-chart=\"cpu\"")))
+            .andExpect(content().string(containsString("data-metric-total")))
+            .andExpect(content().string(containsString("data-metric-free")))
+            .andExpect(content().string(not(containsString("CPU nas últimas 60 min"))))
+            .andExpect(content().string(containsString("Distribuição de ONUs por PON")))
+            .andExpect(content().string(not(containsString("Capacidade total:"))))
+            .andExpect(content().string(containsString("Disponível: 1022")))
+            .andExpect(content().string(not(containsString("Coleta de ONUs"))))
+            .andExpect(content().string(not(containsString("10 ONUs com pior sinal RX"))))
+            .andExpect(content().string(not(containsString("/clientes/fibra?oltId=42"))))
             .andExpect(content().string(containsString("/olt/42/escanear")));
+        verify(inventory, never()).scan("42");
         mvc.perform(get("/clientes/fibra").param("oltId", "42").param("search", "dacmed8cf2e5"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString(">DACMED8CF2E5</td>")))

@@ -25,13 +25,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', 'M3 4h18l-7 8v7l-4 2v-9L3 4m13 12 5 5m0-5-5 5');
     svg.append(path); button.append(svg); row.append(button);
+    const clearQuery = bar.dataset?.clearQuery !== undefined;
     const update = () => {
       const active = [...row.querySelectorAll(filterSelector)].some(control => {
         if (control.disabled || control.closest(pickerPanel)) return false;
         if (control.tagName === 'SELECT') {
           if (control.multiple) {
             return [...control.options].some(option => !option.disabled && option.value
-              && option.selected !== option.defaultSelected);
+              && (clearQuery ? option.selected : option.selected !== option.defaultSelected));
           }
           const defaultValue = control.dataset.filterDefault ?? defaultOption(control)?.value;
           return defaultValue !== undefined && control.value !== defaultValue;
@@ -51,6 +52,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     update();
     button.addEventListener('click', () => {
+      if (clearQuery) {
+        location.assign(bar.action);
+        return;
+      }
       const pathname = location.pathname;
       const storageKeys = storageByPage[pathname];
       if (storageKeys || pathname.startsWith('/diagnostico/grupos/')) {

@@ -48,7 +48,18 @@ class DatacomOnuDiscoveryTests {
 
         when(cli.command("show interface gpon 1/1/1 onu 4")).thenReturn("RX Power : -21.30 dBm\n Operational state : Down");
 
-        assertThat(DatacomOnuDiscovery.collect(cli)).containsExactly(
+        when(cli.command("show interface transceivers gpon status")).thenReturn("""
+            Transceiver ID | Tx-Fault | Rx-Los
+            gpon 1/1/1 | No | Yes
+            gpon 1/1/2 | No | Yes
+            gpon 1/1/3 | Yes | Yes
+            """);
+        when(cli.command("show platform")).thenReturn("1 DM4612 - -");
+        var reading = DatacomOnuDiscovery.collect(cli);
+        assertThat(reading.ponCount()).isEqualTo(2);
+        assertThat(reading.activePons()).isEqualTo(2);
+        assertThat(reading.model()).isEqualTo("DM4612");
+        assertThat(reading.onus()).containsExactly(
             new DatacomOnuDiscovery.Onu("1/1/1", "2", "Cliente exemplo", "AA:BB:CC:DD:EE:FF",
                 new BigDecimal("-22.10"), "200, 300", "UP", "DACM0000115C"),
             new DatacomOnuDiscovery.Onu("1/1/1", "3", null, null, null, null, null, "DACM0000115D"),

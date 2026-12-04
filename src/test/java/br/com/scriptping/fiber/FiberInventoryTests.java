@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class FiberInventoryTests {
-    @Test void rescansWithoutDuplicatesAndKeepsTheInventoryWhenDiscoveryIsEmpty() throws Exception {
+    @Test void rescansWithoutDuplicatesAndSupportsAnOltWithOnlyAnActiveTransceiver() throws Exception {
         var data = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(data);
         var jdbc = new JdbcTemplate(data);
@@ -37,20 +37,41 @@ class FiberInventoryTests {
             new DatacomOnuDiscovery.Onu("1/1/1", "7", null, null, null, null, null, null),
             new DatacomOnuDiscovery.Onu("1/1/1", "8", null, null, null, null, null, null));
         var second = List.of(new DatacomOnuDiscovery.Onu("1/1/1", "7", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5"));
-        when(discovery.discover("42")).thenReturn(first, second, List.of());
+        when(discovery.discover("42")).thenReturn(
+            new DatacomOnuDiscovery.Reading(first, 8, "DM4612", 1),
+            new DatacomOnuDiscovery.Reading(second, 8, null, 1, List.of("1/1/1", "1/1/2")),
+            new DatacomOnuDiscovery.Reading(List.of(), 8, null, 1))
+            .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
 
         assertThat(inventory.register(List.of("42", "42"))).isEqualTo(1);
         assertThat(inventory.register(List.of("42"))).isZero();
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 2, 0));
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 0, 1));
+        var summary = inventory.olts().getFirst();
+        assertThat(summary.model()).isEqualTo("DM4612");
+        assertThat(summary.ponCount()).isEqualTo(8);
+        assertThat(summary.onus()).isEqualTo(1);
+        assertThat(summary.online()).isZero();
+        assertThat(summary.offline()).isEqualTo(1);
+        assertThat(summary.activePons()).isEqualTo(1);
         var clients = inventory.clients();
-        var lastScan = inventory.olt("42").lastScan();
         assertThat(clients).extracting(FiberInventory.Onu::present).containsExactly(true, false);
         assertThat(clients.getFirst().serialNumber()).isEqualTo("DACMED8CF2E5");
         assertThat(clients.getFirst().operationalState()).isEqualTo("DOWN");
         assertThat(clients.getFirst().signal()).isEqualByComparingTo("-19.43");
+        var snapshot = inventory.oltOnus("42");
+        assertThat(snapshot.counts()).isEqualTo(new FiberInventory.OnuCounts(1, 0, 1));
+        assertThat(snapshot.ports()).containsExactly(
+            new FiberInventory.PonCounts("1/1/1", new FiberInventory.OnuCounts(1, 0, 1)),
+            new FiberInventory.PonCounts("1/1/2", new FiberInventory.OnuCounts(0, 0, 0)));
+        assertThat(inventory.oltOnus("42")).isEqualTo(snapshot);
+        verify(discovery, times(2)).discover("42");
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(0, 0, 0));
+        assertThat(inventory.olts().getFirst().onus()).isZero();
+        assertThat(inventory.olts().getFirst().activePons()).isEqualTo(1);
+        var lastScan = inventory.olt("42").lastScan();
         assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
-        assertThat(inventory.clients()).isEqualTo(clients);
+        assertThat(inventory.clients()).noneMatch(FiberInventory.Onu::present);
         assertThat(inventory.olt("42").lastScan()).isEqualTo(lastScan);
     }
 }

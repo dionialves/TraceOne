@@ -20,6 +20,8 @@ public class DatacomOnuDiscovery {
     private static final String PON = "[0-9]{1,3}(?:/[0-9]{1,3}){2}";
     private static final Pattern GPON_ROW = Pattern.compile(
         "(?im)^\\h*(?:gpon[-\\h]+)?([0-9]{1,3}\\h*/\\h*[0-9]{1,3}\\h*/\\h*[0-9]{1,3})(?=\\h|\\||$)");
+    private static final Pattern ACTIVE_TRANSCEIVER = Pattern.compile(
+        "(?im)^\\h*gpon[-\\h]+(" + PON + ")\\h*\\|\\h*No\\h*\\|[^\\r\\n]*$");
     private static final Pattern INTERFACE = Pattern.compile("(?m)^interface gpon (" + PON + ")[ \t]*$");
     private static final Pattern ONU = Pattern.compile("^([ \t]+)onu ([0-9]{1,4})[ \t]*$");
     private static final Pattern SERVICE = Pattern.compile(
@@ -50,7 +52,13 @@ public class DatacomOnuDiscovery {
         public String index() { return pon + ":" + number; }
     }
 
-    public List<Onu> discover(String hostId) {
+    public record Reading(List<Onu> onus, int ponCount, String model, int activePons, List<String> ports) {
+        public Reading(List<Onu> onus, int ponCount, String model, int activePons) {
+            this(onus, ponCount, model, activePons, onus.stream().map(Onu::pon).distinct().toList());
+        }
+    }
+
+    public Reading discover(String hostId) {
         var host = hosts.target(hostId);
         var credentials = hosts.credentials(hostId);
         if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
@@ -71,6 +79,9 @@ public class DatacomOnuDiscovery {
             return collect(cli);
         } catch (ResponseStatusException ex) {
             throw ex;
+        } catch (DatacomCli.CommandTimeoutException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                ex.getMessage() + " Os dados anteriores foram preservados.", ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Escaneamento SSH interrompido.", ex);
@@ -82,18 +93,28 @@ public class DatacomOnuDiscovery {
         }
     }
 
-    static List<Onu> collect(DatacomCli cli) throws Exception {
+    static Reading collect(DatacomCli cli) throws Exception {
         var ports = gponPorts(cli);
         var configured = new ArrayList<Onu>();
         for (String pon : ports) {
             configured.addAll(configuredOnus(pon, required(cli, "show running-config interface gpon " + pon)));
         }
-        if (configured.isEmpty()) return List.of();
-        var vlans = vlans(required(cli, "show running-config service-port"));
+        var vlans = configured.isEmpty() ? Map.<String, String>of()
+            : vlans(required(cli, "show running-config service-port"));
+        var activePorts = configured.stream().map(Onu::pon).collect(Collectors.toCollection(HashSet::new));
+        boolean detailAvailable = true;
+        try {
+            var status = ACTIVE_TRANSCEIVER.matcher(optional(cli, "show interface transceivers gpon status"));
+            while (status.find()) {
+                if (ports.contains(status.group(1))) activePorts.add(status.group(1));
+            }
+        } catch (IOException ex) {
+            // The provisioned ONUs still identify active ports.
+            detailAvailable = false;
+        }
 
         var result = new ArrayList<Onu>();
         long deadline = System.nanoTime() + Duration.ofSeconds(75).toNanos();
-        boolean detailAvailable = true;
         for (var onu : configured) {
             String mac = null;
             BigDecimal rx = null;
@@ -119,7 +140,15 @@ public class DatacomOnuDiscovery {
             }
             result.add(new Onu(onu.pon(), onu.number(), onu.description(), mac, rx, vlans.get(onu.index()), state, serial));
         }
-        return result;
+        String model = null;
+        if (detailAvailable) {
+            try {
+                model = DatacomData.overview(optional(cli, "show platform"), "", "", "", "").get("board-name");
+            } catch (IOException | IllegalArgumentException ex) {
+                // The platform model is optional; keep the ONU and PON inventory.
+            }
+        }
+        return new Reading(List.copyOf(result), ports.size(), model, activePorts.size(), ports);
     }
 
     private static List<String> gponPorts(DatacomCli cli) throws Exception {

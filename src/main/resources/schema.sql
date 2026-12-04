@@ -521,6 +521,11 @@ CREATE TABLE IF NOT EXISTS fiber_olt (
     last_scan_at BIGINT
 );
 
+ALTER TABLE fiber_olt ADD COLUMN IF NOT EXISTS model TEXT;
+ALTER TABLE fiber_olt ADD COLUMN IF NOT EXISTS pon_count INTEGER;
+ALTER TABLE fiber_olt ADD COLUMN IF NOT EXISTS active_pon_count INTEGER;
+ALTER TABLE fiber_olt ADD COLUMN IF NOT EXISTS pon_ports TEXT;
+
 CREATE TABLE IF NOT EXISTS fiber_onu (
     host_id VARCHAR(255) NOT NULL REFERENCES fiber_olt(host_id) ON DELETE CASCADE,
     onu_index VARCHAR(255) NOT NULL,

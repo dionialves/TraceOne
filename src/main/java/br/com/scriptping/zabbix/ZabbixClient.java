@@ -234,6 +234,23 @@ public class ZabbixClient {
         return List.copyOf(result);
     }
 
+    public synchronized JsonNode oltItems(String hostId) {
+        detectVersion();
+        if (session == null) login();
+        return authenticatedRequest("item.get", Map.of("hostids", List.of(hostId),
+            "filter", Map.of("status", 0, "state", 0),
+            "output", List.of("itemid", "key_", "name", "units", "value_type",
+                "lastvalue", "lastclock", "snmp_oid")));
+    }
+
+    public synchronized JsonNode numericHistory(int type, List<String> itemIds, long since) {
+        detectVersion();
+        if (session == null) login();
+        return authenticatedRequest("history.get", Map.of("history", type, "itemids", itemIds,
+            "time_from", since, "sortfield", "clock", "sortorder", "DESC",
+            "output", List.of("itemid", "clock", "value")));
+    }
+
     public record ItemReading(String itemId, String name, String value, String units, long collectedAt) {}
 
     public synchronized IncidentDetails incidentDetails(String eventId, List<String> hostIds) {

@@ -4,7 +4,7 @@
 <meta name="_csrf_header" th:if="${_csrf != null}" th:content="${_csrf.headerName}">
 <meta name="is-admin" th:content="${isAdmin}">
 <script src="/security.js?v=1" defer></script>
-<script src="/query-filters.js?v=20261201-segmented" defer></script>
+<script src="/query-filters.js?v=20261204-query-form" defer></script>
 </th:block>
 <svg th:fragment="icon(name)" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use th:href="${'/icons.svg#' + name}"></use></svg>
 <aside th:fragment="sidebar(active)" class="sidebar" id="sidebar" aria-label="Menu principal">
@@ -13,10 +13,20 @@
 <a href="/disponibilidade" title="Disponibilidade" th:classappend="${active == 'availability'} ? 'active'" th:attr="aria-current=${active == 'availability'} ? 'page' : null"><svg th:replace="~{shell :: icon('activity')}"></svg><span>Disponibilidade</span></a>
 <a href="/incidentes" title="Incidentes" th:classappend="${active == 'incidents'} ? 'active'" th:attr="aria-current=${active == 'incidents'} ? 'page' : null"><svg th:replace="~{shell :: icon('alert')}"></svg><span>Incidentes</span></a>
 <a href="/diagnostico/grupos" title="Grupo de Hosts" th:classappend="${active == 'diagnostics'} ? 'active'" th:attr="aria-current=${active == 'diagnostics'} ? 'page' : null"><svg th:replace="~{shell :: icon('activity')}"></svg><span>Grupo de Hosts</span></a>
-<a href="/ap" title="Access Point" th:classappend="${active == 'ap'} ? 'active'" th:attr="aria-current=${active == 'ap'} ? 'page' : null"><svg th:replace="~{shell :: icon('radio-tower')}"></svg><span>Access Point</span></a>
-<a href="/clientes/radio" title="Clientes Rádio" th:classappend="${active == 'radio-clients'} ? 'active'" th:attr="aria-current=${active == 'radio-clients'} ? 'page' : null"><svg th:replace="~{shell :: icon('wifi')}"></svg><span>Clientes Rádio</span></a>
-<a href="/olt" title="OLT" th:classappend="${active == 'olt'} ? 'active'" th:attr="aria-current=${active == 'olt'} ? 'page' : null"><svg th:replace="~{shell :: icon('network-device')}"></svg><span>OLT</span></a>
-<a href="/clientes/fibra" title="Clientes Fibra" th:classappend="${active == 'fiber-clients'} ? 'active'" th:attr="aria-current=${active == 'fiber-clients'} ? 'page' : null"><svg th:replace="~{shell :: icon('network')}"></svg><span>Clientes Fibra</span></a>
+<div class="sidebar-group" data-sidebar-group="access-network"
+     th:with="accessActive=${active == 'olt' or active == 'ap' or active == 'fiber-clients' or active == 'radio-clients'}">
+  <button type="button" class="sidebar-group-toggle" aria-controls="access-network-submenu"
+          th:attr="aria-expanded=${accessActive}" title="Rede de Acesso">
+    <svg th:replace="~{shell :: icon('network-device')}"></svg><span>Rede de Acesso</span>
+    <svg class="ui-icon nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="/icons.svg#chevron-right"></use></svg>
+  </button>
+  <div id="access-network-submenu" class="sidebar-submenu" th:hidden="${!accessActive}">
+    <a href="/olt" title="OLTs" th:classappend="${active == 'olt'} ? 'active'" th:attr="aria-current=${active == 'olt'} ? 'page' : null"><span>OLTs</span></a>
+    <a href="/ap" title="Access Point" th:classappend="${active == 'ap'} ? 'active'" th:attr="aria-current=${active == 'ap'} ? 'page' : null"><span>Access Point</span></a>
+    <a href="/clientes/fibra" title="Clientes Fibra" th:classappend="${active == 'fiber-clients'} ? 'active'" th:attr="aria-current=${active == 'fiber-clients'} ? 'page' : null"><span>Clientes Fibra</span></a>
+    <a href="/clientes/radio" title="Clientes Rádio" th:classappend="${active == 'radio-clients'} ? 'active'" th:attr="aria-current=${active == 'radio-clients'} ? 'page' : null"><span>Clientes Rádio</span></a>
+  </div>
+</div>
 <a href="/mapas" title="Mapas" th:classappend="${active == 'maps'} ? 'active'" th:attr="aria-current=${active == 'maps'} ? 'page' : null"><svg th:replace="~{shell :: icon('map')}"></svg><span>Mapas</span></a>
 <div class="sidebar-group" data-sidebar-group="ipam" th:if="${isAdmin}">
   <button type="button" class="sidebar-group-toggle" aria-controls="ipam-submenu" th:attr="aria-expanded=${active == 'ipam-prefixes' or active == 'ipam-vlans' or active == 'ipam-interfaces'}" title="IPAM">

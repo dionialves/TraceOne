@@ -1,10 +1,10 @@
 (() => {
-  function picker(kind, sourceId, name, label, onChange) {
+  function picker(kind, sourceId, name, label, onChange, labels = {}) {
     const source = document.getElementById(sourceId);
     const select = document.getElementById(`incident-${kind}`);
     select.name = name;
     select.append(source.content.cloneNode(true));
-    setupMultiPicker(kind, select, label, () => onChange?.(select), { allText: label });
+    setupMultiPicker(kind, select, label, () => onChange?.(select), { allText: label, ...labels });
     return select;
   }
 
@@ -29,6 +29,32 @@
     });
   }
 
+  const oltFilters = document.getElementById('olt-filters');
+  if (oltFilters) {
+    picker('olt-group', 'olt-group-source', 'groupId', 'Todos os grupos', undefined, {
+      preserveSelection: true,
+      selectedLabel: 'grupos selecionados',
+      allText: 'Selecionar todos os grupos',
+    });
+    picker('olt-host', 'olt-host-source', 'hostId', 'Todos os hosts', undefined, {
+      preserveSelection: true,
+      allText: 'Selecionar todos os hosts',
+    });
+
+    const initialQuery = new URLSearchParams(new FormData(oltFilters)).toString();
+    const submitChangedFilters = () => {
+      if (new URLSearchParams(new FormData(oltFilters)).toString() !== initialQuery) {
+        oltFilters.requestSubmit();
+      }
+    };
+    oltFilters.elements.onuStatus.addEventListener('change', submitChangedFilters);
+    for (const menu of oltFilters.querySelectorAll('details.incident-picker')) {
+      menu.addEventListener('toggle', () => {
+        if (!menu.open) submitChangedFilters();
+      });
+    }
+  }
+
   if (document.getElementById('fiber-filters')) {
     picker('fiber-olt', 'fiber-olt-options', 'oltId', 'Todas as OLTs');
   }
@@ -39,6 +65,6 @@
     button.disabled = true;
     button.setAttribute('aria-busy', 'true');
     button.classList.add('system-button-loading');
-    button.querySelector('span').textContent = 'Escaneando…';
+    button.querySelector('span').textContent = 'Atualizando…';
   });
 })();

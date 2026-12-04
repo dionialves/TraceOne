@@ -10,7 +10,9 @@
   <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
   <th:block th:replace="~{design-system :: picker}"></th:block>
   <link rel="stylesheet" href="/availability.css?v=20261127-table-states">
-  <script src="/shell.js?v=20261129-submenu" defer></script>
+  <th:block th:if="${olt != null}"><link th:replace="~{design-system :: donutStyles}"></th:block>
+  <link th:if="${olt != null}" rel="stylesheet" href="/olt-monitoring.css?v=24">
+  <script src="/shell.js?v=20261204-olt-active" defer></script>
   <script src="/multi-picker.js?v=20261204-clear-search" defer></script>
-  <script src="/fiber.js?v=1" defer></script>
+  <script src="/fiber.js?v=4" defer></script>
 </head>

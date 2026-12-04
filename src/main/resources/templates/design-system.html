@@ -7,7 +7,21 @@
 <link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261203-modal-background">
 <link th:fragment="picker" rel="stylesheet" href="/multi-picker.css?v=20261201-picker-width">
 <link th:fragment="analysisDialogStyles" rel="stylesheet" href="/analysis-dialog.css?v=20261127-table-review">
+<link th:fragment="donutStyles" rel="stylesheet" href="/donut-chart.css?v=2">
 </head><body>
+<div th:fragment="donutChart(stops, value, label, legend)" class="system-donut-chart">
+  <div th:if="${stops != null}" class="system-donut-ring" role="img"
+       th:aria-label="${label}" th:style="|background: conic-gradient(${stops})|">
+    <strong th:text="${value}"></strong>
+  </div>
+  <th:block th:replace="${legend}"></th:block>
+</div>
+<form th:fragment="queryFilterForm(formId, action, label, fields)" th:id="${formId}" th:action="${action}"
+      th:attr="aria-label=${label}" method="get" class="query-filter-bar" data-clear-query>
+  <div class="query-filter-row">
+    <th:block th:replace="${fields}"></th:block>
+  </div>
+</form>
 <div th:fragment="breadcrumbHeading(iconName, items, title, description, titleAdornment)" class="system-breadcrumb-heading">
   <th:block th:replace="~{design-system :: breadcrumb(${iconName}, ${items})}"></th:block>
   <div class="system-page-title">

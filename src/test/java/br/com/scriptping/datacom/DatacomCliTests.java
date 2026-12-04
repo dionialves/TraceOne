@@ -63,4 +63,35 @@ class DatacomCliTests {
             assertThat(cli.backupConfiguration(120)).isEqualTo("interface gpon 1/1/1");
         }
     }
+    @Test
+    void keepsReadingServicePortsWhileOutputArrivesWithinTheIdleWindow() throws Exception {
+        var session = mock(Session.class);
+        var channel = mock(ChannelShell.class);
+        var input = new Input();
+        var clock = new java.util.concurrent.atomic.AtomicLong(-1);
+        input.feed("OLT-42# ");
+        when(session.getTimeout()).thenReturn(10_000);
+        when(session.openChannel("shell")).thenReturn(channel);
+        when(channel.getInputStream()).thenReturn(input);
+        when(channel.getOutputStream()).thenReturn(new OutputStream() {
+            @Override public void write(int value) {}
+            @Override public void write(byte[] bytes, int offset, int length) {
+                clock.set(0);
+            }
+        });
+
+        try (var cli = new DatacomCli(session, () -> {
+            if (clock.get() < 0) return 0;
+            long seconds = clock.getAndAdd(5);
+            if (seconds == 15) input.feed("service-port 1\r\n");
+            if (seconds == 35) input.feed("service-port 2\r\n");
+            if (seconds == 55) input.feed("OLT-42# ");
+            return seconds * 1_000_000_000L;
+        })) {
+            assertThat(cli.command("show running-config service-port")).isEqualTo("service-port 1\nservice-port 2");
+        }
+        var socketTimeouts = inOrder(session);
+        socketTimeouts.verify(session).setTimeout(120_000);
+        socketTimeouts.verify(session).setTimeout(10_000);
+    }
 }

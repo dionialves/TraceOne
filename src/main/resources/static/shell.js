@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded', () => {
   links.forEach(link => {
     const target = new URL(link.href, window.location.href).pathname;
     const group = link.closest('[data-sidebar-group]');
-    const includesChildren = group || ['/diagnostico/grupos', '/ap'].includes(target);
+    const includesChildren = group || ['/diagnostico/grupos', '/ap', '/olt'].includes(target);
     const active = route === target || (includesChildren && route.startsWith(target + '/'));
     link.classList.toggle('active', active);
     if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');

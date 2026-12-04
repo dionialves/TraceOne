@@ -2,6 +2,7 @@ package br.com.scriptping.fiber;
 
 import br.com.scriptping.fiber.FiberInventory.Olt;
 import br.com.scriptping.fiber.FiberInventory.Onu;
+import br.com.scriptping.hosts.ManagedHost;
 import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -20,14 +21,38 @@ public class FiberController {
     private static final Pattern ACCENTS = Pattern.compile("\\p{M}+");
     private final FiberInventory inventory;
 
-    public FiberController(FiberInventory inventory) {
+    private final OltMonitoring monitoring;
+
+    public FiberController(FiberInventory inventory, OltMonitoring monitoring) {
         this.inventory = inventory;
+        this.monitoring = monitoring;
     }
 
     @GetMapping("/olt")
-    String list(Model model, org.springframework.security.core.Authentication authentication) {
+    String list(@RequestParam(defaultValue = "") List<String> groupId,
+                @RequestParam(defaultValue = "") List<String> hostId,
+                @RequestParam(defaultValue = "all") String onuStatus,
+                Model model, org.springframework.security.core.Authentication authentication) {
         var olts = inventory.olts();
-        model.addAttribute("olts", olts);
+        var selectedGroups = Set.copyOf(groupId);
+        var selectedHosts = Set.copyOf(hostId);
+        var groups = new LinkedHashMap<String, ManagedHost.Choice>();
+        olts.forEach(olt -> olt.groups().forEach(group -> groups.putIfAbsent(group.id(), group)));
+        var filtered = olts.stream()
+            .filter(olt -> selectedGroups.isEmpty() || olt.groups().stream().anyMatch(group -> selectedGroups.contains(group.id())))
+            .filter(olt -> selectedHosts.isEmpty() || selectedHosts.contains(olt.id()))
+            .filter(olt -> switch (onuStatus) {
+                case "online" -> olt.online() > 0;
+                case "offline" -> olt.offline() > 0;
+                default -> true;
+            }).toList();
+        model.addAttribute("olts", filtered);
+        model.addAttribute("oltOptions", olts);
+        model.addAttribute("groups", groups.values().stream()
+            .sorted(Comparator.comparing(ManagedHost.Choice::name, String.CASE_INSENSITIVE_ORDER)).toList());
+        model.addAttribute("selectedGroups", selectedGroups);
+        model.addAttribute("selectedHosts", selectedHosts);
+        model.addAttribute("onuStatus", Set.of("online", "offline").contains(onuStatus) ? onuStatus : "all");
         if (authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"))) {
             model.addAttribute("candidates", inventory.candidates(olts));
         }
@@ -48,7 +73,21 @@ public class FiberController {
     @GetMapping("/olt/{id}")
     String details(@PathVariable String id, Model model) {
         model.addAttribute("olt", inventory.olt(id));
+        model.addAttribute("onuData", inventory.oltOnus(id));
         return "fiber-olt";
+    }
+
+    @GetMapping("/olt/{id}/monitoramento")
+    @ResponseBody
+    OltMonitoring.Dashboard monitoring(@PathVariable String id, @RequestParam(required = false) String interfaceId) {
+        inventory.olt(id);
+        try {
+            return monitoring.read(id, interfaceId);
+        } catch (RuntimeException ex) {
+            LOG.warn("Falha ao consultar o Zabbix para a OLT {}", id, ex);
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY,
+                "Não foi possível consultar o Zabbix.");
+        }
     }
 
     @PostMapping("/olt/{id}/escanear")

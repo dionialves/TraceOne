@@ -5,29 +5,200 @@
 <aside th:replace="~{shell :: sidebar('olt')}"></aside>
 <div class="app-workspace">
   <header th:replace="~{shell :: topbar}"></header>
-  <main class="page-content availability-page">
+  <main class="page-content availability-page olt-dashboard">
     <div class="availability-heading page-action-heading">
       <div>
-        <a class="system-table-link" th:href="@{/olt}">OLT</a>
+        <p class="eyebrow">OLT</p>
         <h1 th:text="${olt.name}"></h1>
-        <p th:if="${!#strings.isEmpty(olt.ip)}" th:text="${olt.ip}"></p>
       </div>
       <form th:if="${isAdmin}" th:action="@{/olt/{id}/escanear(id=${olt.id})}" method="post"
             id="olt-scan-form" class="query-primary-action">
         <button type="submit" class="system-button system-button-primary">
-          <svg th:replace="~{shell :: icon('refresh')}"></svg><span>Escanear ONUs</span>
+          <svg th:replace="~{shell :: icon('refresh')}"></svg><span>Atualizar</span>
         </button>
       </form>
     </div>
     <p th:replace="~{fiber-olts :: feedback}"></p>
-    <div class="availability-grid">
-      <article th:replace="~{design-system :: indicatorValue('Última leitura bem-sucedida', 'olt-last-scan',
-          ${olt.scanLabel}, null, null, null)}"></article>
-    </div>
-    <a th:href="@{/clientes/fibra(oltId=${olt.id})}" class="system-button">
-      <svg th:replace="~{shell :: icon('network')}"></svg>Ver clientes desta OLT
-    </a>
+    <section id="olt-monitoring" th:data-url="@{/olt/{id}/monitoramento(id=${olt.id})}" aria-label="Monitoramento Zabbix">
+      <p data-zabbix-status role="status">Consultando o Zabbix…</p>
+      <div class="olt-grid olt-metrics app-surface-adaptive">
+        <article th:replace="~{fiber-olt :: metricCard('cpu', 'CPU', 'activity')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('memory', 'Memória', 'layers')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('temperature', 'Temperatura', 'pulse')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('uptime', 'Uptime', 'clock-3')}"></article>
+      </div>
+      <article class="olt-panel" data-chart="traffic">
+        <div class="olt-traffic-heading">
+          <h3><svg th:replace="~{shell :: icon('arrows-left-right')}"></svg>Tráfego por interface</h3>
+          <div class="olt-interface">
+            <label for="olt-traffic-interface">Interface</label>
+            <select id="olt-traffic-interface" disabled></select>
+          </div>
+        </div>
+        <div class="olt-traffic-plot">
+          <canvas hidden width="960" height="319" role="img" aria-label="Tráfego nas últimas 24 horas"></canvas>
+          <span class="olt-traffic-guide" aria-hidden="true" hidden></span>
+        </div>
+        <p data-values aria-live="polite">—</p>
+        <p data-history></p>
+      </article>
+      <div class="olt-pon-overview" th:if="${onuData != null and olt.lastScan != null}">
+        <section class="olt-panel olt-pon-chart" aria-labelledby="olt-pon-title">
+          <div class="olt-pon-heading">
+            <h3 id="olt-pon-title"><svg th:replace="~{shell :: icon('chart-column')}"></svg>Distribuição de ONUs por PON</h3>
+            <ul class="olt-legend" aria-label="Ocupação das posições">
+              <li class="olt-pon-online">ONUs online</li>
+              <li class="olt-pon-offline">ONUs offline</li>
+              <li class="olt-pon-free">Posições livres</li>
+              <li class="olt-pon-unknown" th:if="${onuData.counts.unknown() > 0}">Sem estado</li>
+            </ul>
+          </div>
+          <p th:if="${onuData.ports.isEmpty()}">Nenhuma PON encontrada na última coleta.</p>
+          <figure th:unless="${onuData.ports.isEmpty()}">
+            <div class="olt-pon-plot">
+              <div class="olt-pon-grid" aria-hidden="true">
+                <span th:each="tick : ${#numbers.sequence(1, 7)}" th:style="|left: ${tick * 12.5}%|"></span>
+              </div>
+              <ul class="olt-pon-bars">
+                <li th:each="port, row : ${onuData.ports}"
+                    th:with="counts=${port.counts}, free=${T(java.lang.Math).max(0L, 128L - counts.total)}, tooltipId=|olt-pon-tooltip-${row.index}|"
+                    class="olt-pon-row">
+                  <span class="olt-pon-label" th:text="${port.name}"></span>
+                  <div class="olt-pon-bar">
+                    <div class="olt-pon-track" tabindex="0" role="img" th:aria-label="|PON ${port.name}|"
+                         th:attr="aria-describedby=${tooltipId}">
+                      <span th:replace="~{fiber-olt :: ponSegment('olt-pon-online', ${counts.online})}"></span>
+                      <span th:replace="~{fiber-olt :: ponSegment('olt-pon-offline', ${counts.offline})}"></span>
+                      <span th:replace="~{fiber-olt :: ponSegment('olt-pon-unknown', ${counts.unknown()})}"></span>
+                      <span th:replace="~{fiber-olt :: ponSegment('olt-pon-free', ${free})}"></span>
+                    </div>
+                    <div class="olt-chart-tooltip olt-pon-tooltip" th:id="${tooltipId}" role="tooltip">
+                      <ul class="olt-legend">
+                        <li class="olt-pon-online" th:text="|Online: ${counts.online}|"></li>
+                        <li class="olt-pon-offline" th:text="|Offline: ${counts.offline}|"></li>
+                        <li class="olt-pon-unknown" th:if="${counts.unknown() > 0}" th:text="|Sem estado: ${counts.unknown()}|"></li>
+                        <li class="olt-pon-free" th:text="|Livres: ${free}|"></li>
+                      </ul>
+                    </div>
+                  </div>
+                </li>
+              </ul>
+            </div>
+            <div class="olt-pon-row" aria-hidden="true">
+              <div class="olt-pon-axis"><span th:each="tick : ${#numbers.sequence(0, 8)}"
+                  th:style="|left: ${tick * 12.5}%|" th:text="${tick * 16}"></span></div>
+            </div>
+          </figure>
+        </section>
+        <section class="olt-panel olt-rx-distribution" aria-labelledby="olt-rx-distribution-title"
+                 th:with="signal=${onuData.signals}, total=${signal.total()}">
+          <h3 id="olt-rx-distribution-title"><svg th:replace="~{shell :: icon('chart-column')}"></svg>Potência RX das ONUs</h3>
+          <p th:if="${total == 0}">Nenhuma leitura de potência RX na escala.</p>
+          <th:block th:if="${total > 0}"
+                    th:with="greenEnd=${signal.green * 100.0 / total},
+                             blueEnd=${(signal.green + signal.blue) * 100.0 / total},
+                             orangeEnd=${(signal.green + signal.blue + signal.orange) * 100.0 / total},
+                             stops=|var(--olt-rx-green) 0 ${greenEnd}%, var(--olt-rx-blue) ${greenEnd}% ${blueEnd}%, var(--olt-rx-orange) ${blueEnd}% ${orangeEnd}%, var(--olt-rx-red) ${orangeEnd}% 100%|">
+            <div th:replace="~{design-system :: donutChart(${stops}, ${total},
+                |${total} ONUs com leitura de potência RX na escala|,
+                ~{fiber-olt :: rxDistributionLegend(${signal})})}"></div>
+          </th:block>
+        </section>
+        <section class="olt-panel olt-capacity" aria-labelledby="olt-capacity-title"
+                 th:with="capacity=${olt.onuCapacity()}, counts=${onuData.counts}">
+          <h3 id="olt-capacity-title"><svg th:replace="~{shell :: icon('layers')}"></svg>Capacidade de ONUs</h3>
+          <th:block th:with="valid=${capacity != null and counts.total <= capacity},
+                             online=${valid ? counts.online * 100.0 / capacity : 0},
+                             offlineEnd=${valid ? (counts.online + counts.offline) * 100.0 / capacity : 0},
+                             occupied=${valid ? counts.total * 100.0 / capacity : 0},
+                             percent=|${#numbers.formatDecimal(online, 1, 'POINT', 1, 'COMMA')}%|,
+                             stops=|var(--olt-capacity-online) 0 ${online}%, var(--olt-capacity-offline) ${online}% ${offlineEnd}%, var(--olt-unknown) ${offlineEnd}% ${occupied}%, var(--olt-track) ${occupied}% 100%|">
+            <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent},
+                |${percent} da capacidade com ONUs online|,
+                ~{fiber-olt :: capacityLegend(${counts}, ${capacity}, ${valid})})}"></div>
+          </th:block>
+          <p th:if="${capacity != null and counts.total > capacity}">O total de ONUs excede a capacidade registrada.</p>
+        </section>
+      </div>
+    </section>
+    <div id="olt-chart-tooltip" class="olt-chart-tooltip olt-floating-tooltip" role="tooltip" hidden></div>
   </main>
 </div>
+<template th:remove="all">
+  <ul th:fragment="rxDistributionLegend(signal)" class="system-donut-legend">
+    <li class="olt-rx-green" th:text="|0,00 a −16,99 dBm: ${signal.green}|"></li>
+    <li class="olt-rx-blue" th:text="|−17,00 a −24,99 dBm: ${signal.blue}|"></li>
+    <li class="olt-rx-orange" th:text="|−25,00 a −27,99 dBm: ${signal.orange}|"></li>
+    <li class="olt-rx-red" th:text="|≤ −28,00 dBm: ${signal.red}|"></li>
+  </ul>
+  <ul th:fragment="capacityLegend(counts, capacity, valid)" class="system-donut-legend">
+    <li class="olt-online" th:text="|Online: ${counts.online}|"></li>
+    <li class="olt-offline" th:text="|Offline: ${counts.offline}|"></li>
+    <li class="olt-unknown" th:if="${counts.unknown() > 0}" th:text="|Sem estado: ${counts.unknown()}|"></li>
+    <li class="olt-capacity-free" th:if="${valid}" th:text="|Disponível: ${capacity - counts.total}|"></li>
+  </ul>
+  <article th:fragment="metricCard(key, label, icon)" class="olt-panel" th:data-chart="${key}">
+    <h3>
+      <th:block th:if="${key == 'temperature'}" th:insert="~{fiber-olt :: thermometer}"></th:block>
+      <th:block th:unless="${key == 'temperature'}" th:insert="~{shell :: icon(${icon})}"></th:block>
+      <span th:text="${label}"></span>
+    </h3>
+    <div class="olt-instant-reading">
+      <span data-no-reading>Sem dados</span>
+      <th:block th:switch="${key}">
+        <div th:case="'temperature'" class="olt-temperature" data-instant hidden>
+          <svg viewBox="0 0 220 118" aria-hidden="true">
+            <defs><path id="olt-temperature-arc" d="M34 104 A76 76 0 0 1 186 104" pathLength="80"></path></defs>
+            <g class="olt-temperature-bands">
+              <use href="#olt-temperature-arc" stroke="#5da3f5" stroke-dasharray="10 80"></use>
+              <use href="#olt-temperature-arc" stroke="#22c55e" stroke-dasharray="0 10 40 80"></use>
+              <use href="#olt-temperature-arc" stroke="#eab308" stroke-dasharray="0 50 10 80"></use>
+              <use href="#olt-temperature-arc" stroke="#f97316" stroke-dasharray="0 60 10 80"></use>
+              <use href="#olt-temperature-arc" stroke="#ef4444" stroke-dasharray="0 70 10 80"></use>
+            </g>
+            <g class="olt-temperature-scale">
+              <text x="12" y="108">0°</text><text x="20" y="65">10°</text>
+              <text x="148" y="16">50°</text><text x="180" y="36">60°</text>
+              <text x="201" y="68">70°</text><text x="208" y="108">80°</text>
+            </g>
+            <g class="olt-temperature-marker" data-temperature-marker>
+              <path class="olt-temperature-marker-outline" d="M22 104H46"></path>
+              <path class="olt-temperature-marker-line" d="M22 104H46"></path>
+            </g>
+          </svg>
+          <strong data-temperature></strong>
+        </div>
+        <div th:case="'uptime'" class="olt-uptime" data-instant hidden>
+          <div><strong data-time-part></strong><span>dias</span></div>
+          <div><strong data-time-part></strong><span>horas</span></div>
+          <div><strong data-time-part></strong><span>min</span></div>
+        </div>
+        <th:block th:case="*" th:insert="~{fiber-olt :: gauge(${key})}"></th:block>
+      </th:block>
+    </div>
+  </article>
+  <div th:fragment="gauge(key)" class="olt-metric-summary" data-instant hidden>
+    <div th:replace="~{design-system :: donutChart(
+        'var(--olt-used-color) 0 var(--used, 0%), var(--olt-free-color) var(--used, 0%) 100%',
+        '', '', ~{fiber-olt :: metricLegend(${key})})}"></div>
+  </div>
+  <ul th:fragment="metricLegend(key)" class="system-donut-legend">
+    <li th:if="${key == 'memory'}" class="olt-metric-total">Total: <span data-metric-total></span></li>
+    <li th:if="${key == 'memory'}" class="olt-metric-free">Livre: <span data-metric-free></span></li>
+    <li class="olt-metric-used">Em uso: <span data-metric-used></span></li>
+    <li th:unless="${key == 'memory'}" class="olt-metric-free">Livre: <span data-metric-free></span></li>
+  </ul>
+  <svg th:fragment="thermometer" class="ui-icon olt-thermometer" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0Z" fill="none"
+          stroke="currentColor" stroke-width="1.6"></path>
+    <path d="M12 8v10" fill="none" stroke="var(--olt-online)" stroke-width="2" stroke-linecap="round"></path>
+    <circle cx="12" cy="18" r="2.1" fill="var(--olt-online)"></circle>
+  </svg>
+  <th:block th:fragment="ponSegment(state, count)">
+    <span th:if="${count > 0}" th:class="${state}" th:style="|width: ${count * 100.0 / 128}%|"
+          aria-hidden="true"></span>
+  </th:block>
+</template>
+<script th:src="@{/olt-monitoring.js(v=15)}" defer></script>
 </body>
 </html>
