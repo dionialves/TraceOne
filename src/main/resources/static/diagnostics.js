@@ -81,7 +81,12 @@
       const name = document.createElement('a'); name.textContent = host.name;
       name.className = 'availability-host-name';
       nameCell.append(dot, name);
-      window.HostMenu.attach(name, nameCell, { ip: host.ip, hostId: host.id });
+      window.HostMenu.attach(name, nameCell, {
+        ip: host.ip,
+        hostId: host.id,
+        groupUrl: `/diagnostico/grupos/${encodeURIComponent(groupId)}`,
+        fallbackUrl: null
+      });
       textCell(tr, host.ip || 'Sem IP');
       textCell(tr, equipment.model || 'Não informado');
       const version = textCell(tr, equipment.version || 'Não informado');

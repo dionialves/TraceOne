@@ -15,6 +15,8 @@
 <a href="/diagnostico/grupos" title="Grupo de Hosts" th:classappend="${active == 'diagnostics'} ? 'active'" th:attr="aria-current=${active == 'diagnostics'} ? 'page' : null"><svg th:replace="~{shell :: icon('activity')}"></svg><span>Grupo de Hosts</span></a>
 <a href="/ap" title="Access Point" th:classappend="${active == 'ap'} ? 'active'" th:attr="aria-current=${active == 'ap'} ? 'page' : null"><svg th:replace="~{shell :: icon('radio-tower')}"></svg><span>Access Point</span></a>
 <a href="/clientes/radio" title="Clientes Rádio" th:classappend="${active == 'radio-clients'} ? 'active'" th:attr="aria-current=${active == 'radio-clients'} ? 'page' : null"><svg th:replace="~{shell :: icon('wifi')}"></svg><span>Clientes Rádio</span></a>
+<a href="/olt" title="OLT" th:classappend="${active == 'olt'} ? 'active'" th:attr="aria-current=${active == 'olt'} ? 'page' : null"><svg th:replace="~{shell :: icon('network-device')}"></svg><span>OLT</span></a>
+<a href="/clientes/fibra" title="Clientes Fibra" th:classappend="${active == 'fiber-clients'} ? 'active'" th:attr="aria-current=${active == 'fiber-clients'} ? 'page' : null"><svg th:replace="~{shell :: icon('network')}"></svg><span>Clientes Fibra</span></a>
 <a href="/mapas" title="Mapas" th:classappend="${active == 'maps'} ? 'active'" th:attr="aria-current=${active == 'maps'} ? 'page' : null"><svg th:replace="~{shell :: icon('map')}"></svg><span>Mapas</span></a>
 <div class="sidebar-group" data-sidebar-group="ipam" th:if="${isAdmin}">
   <button type="button" class="sidebar-group-toggle" aria-controls="ipam-submenu" th:attr="aria-expanded=${active == 'ipam-prefixes' or active == 'ipam-vlans' or active == 'ipam-interfaces'}" title="IPAM">

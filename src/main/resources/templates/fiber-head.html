@@ -1,0 +1,16 @@
+<head xmlns:th="http://www.thymeleaf.org" th:fragment="head(title)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="|${title} • TraceOne|"></title>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <th:block th:replace="~{design-system :: filters}"></th:block>
+  <th:block th:replace="~{design-system :: actions}"></th:block>
+  <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
+  <th:block th:replace="~{design-system :: picker}"></th:block>
+  <link rel="stylesheet" href="/availability.css?v=20261127-table-states">
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+  <script src="/multi-picker.js?v=20261204-clear-search" defer></script>
+  <script src="/fiber.js?v=1" defer></script>
+</head>

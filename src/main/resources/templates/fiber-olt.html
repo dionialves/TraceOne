@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fiber-head :: head(${olt.name})}"></head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('olt')}"></aside>
+<div class="app-workspace">
+  <header th:replace="~{shell :: topbar}"></header>
+  <main class="page-content availability-page">
+    <div class="availability-heading page-action-heading">
+      <div>
+        <a class="system-table-link" th:href="@{/olt}">OLT</a>
+        <h1 th:text="${olt.name}"></h1>
+        <p th:if="${!#strings.isEmpty(olt.ip)}" th:text="${olt.ip}"></p>
+      </div>
+      <form th:if="${isAdmin}" th:action="@{/olt/{id}/escanear(id=${olt.id})}" method="post"
+            id="olt-scan-form" class="query-primary-action">
+        <button type="submit" class="system-button system-button-primary">
+          <svg th:replace="~{shell :: icon('refresh')}"></svg><span>Escanear ONUs</span>
+        </button>
+      </form>
+    </div>
+    <p th:replace="~{fiber-olts :: feedback}"></p>
+    <div class="availability-grid">
+      <article th:replace="~{design-system :: indicatorValue('Última leitura bem-sucedida', 'olt-last-scan',
+          ${olt.scanLabel}, null, null, null)}"></article>
+    </div>
+    <a th:href="@{/clientes/fibra(oltId=${olt.id})}" class="system-button">
+      <svg th:replace="~{shell :: icon('network')}"></svg>Ver clientes desta OLT
+    </a>
+  </main>
+</div>
+</body>
+</html>

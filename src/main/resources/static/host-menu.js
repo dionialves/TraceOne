@@ -30,6 +30,19 @@ window.HostMenu = (() => {
     }
   }
 
+  async function openHostGroup(hostId) {
+    try {
+      const response = await fetch(`/api/hosts/${encodeURIComponent(hostId)}/groups`);
+      if (!response.ok) throw new Error('Não foi possível consultar os grupos do host.');
+      const groups = await response.json();
+      const groupId = groups[0]?.id;
+      if (!groupId) throw new Error('Este host não pertence a um grupo.');
+      window.location.href = `/diagnostico/grupos/${encodeURIComponent(groupId)}`;
+    } catch (error) {
+      window.notify?.(error.message, 'error');
+    }
+  }
+
   function attach(link, container, {
     ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen, availabilityUrl
   } = {}) {
@@ -129,6 +142,7 @@ window.HostMenu = (() => {
         }
         if (availabilityUrl) action(host, 'Disponibilidade', availabilityUrl, 'activity');
         action(host, 'Incidentes', `/incidentes?hostId=${encodeURIComponent(hostId)}`, 'alert');
+        action(host, 'Grupo', groupUrl, 'activity', groupUrl ? undefined : () => openHostGroup(hostId));
         if (canConfigure) {
           action(host, 'Configurações', null, 'settings', () => window.HostConfiguration.open(hostId, link));
         }

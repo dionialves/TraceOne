@@ -515,3 +515,23 @@ CREATE TABLE IF NOT EXISTS ipam_manual_interface_address (
     updated_at BIGINT NOT NULL,
     UNIQUE (host_id, interface_name, address)
 );
+
+CREATE TABLE IF NOT EXISTS fiber_olt (
+    host_id VARCHAR(255) PRIMARY KEY REFERENCES app_host(host_id) ON DELETE CASCADE,
+    last_scan_at BIGINT
+);
+
+CREATE TABLE IF NOT EXISTS fiber_onu (
+    host_id VARCHAR(255) NOT NULL REFERENCES fiber_olt(host_id) ON DELETE CASCADE,
+    onu_index VARCHAR(255) NOT NULL,
+    mac TEXT,
+    rx_dbm DECIMAL(16,8),
+    description TEXT,
+    pon TEXT,
+    vlan TEXT,
+    present BOOLEAN NOT NULL,
+    PRIMARY KEY (host_id, onu_index)
+);
+
+ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS operational_state VARCHAR(4);
+ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS serial_number VARCHAR(64);

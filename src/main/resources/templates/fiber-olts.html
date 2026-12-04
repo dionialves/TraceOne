@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fiber-head :: head('OLT')}"></head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('olt')}"></aside>
+<div class="app-workspace">
+  <header th:replace="~{shell :: topbar}"></header>
+  <main class="page-content availability-page">
+    <div class="availability-heading page-action-heading">
+      <h1>OLT</h1>
+      <button th:if="${isAdmin}" type="button" id="olt-import" class="system-button system-button-primary query-primary-action"
+              aria-haspopup="dialog" aria-controls="olt-dialog">
+        <svg th:replace="~{shell :: icon('download')}"></svg>Importar
+      </button>
+    </div>
+    <p th:replace="~{fiber-olts :: feedback}"></p>
+    <section class="card availability-host-section" aria-labelledby="olt-list-title">
+      <div th:replace="~{design-system :: tableHeading('olt-list-title', 'OLTs cadastradas', 'network-device', 'olt-rows')}"></div>
+      <div th:replace="~{design-system :: dataTable('OLTs cadastradas', ~{fiber-olts :: sections})}"></div>
+      <nav th:replace="~{design-system :: tablePagination('Paginação de OLTs', 'olt-pages', 'registros', 'olt-rows', 50)}"></nav>
+    </section>
+  </main>
+</div>
+<th:block th:if="${isAdmin}">
+  <dialog th:replace="~{design-system :: standardModal('olt-dialog', 'olt-modal-form', 'Importar OLTs', null,
+      'olt-close', null, ~{}, null, ~{fiber-olts :: importBody}, null, ~{fiber-olts :: importActions})}"></dialog>
+</th:block>
+<th:block th:fragment="feedback">
+  <p th:if="${notice}" th:text="${notice}" role="status"></p>
+  <p th:if="${error}" th:text="${error}" role="alert"></p>
+</th:block>
+<template th:remove="all">
+  <th:block th:fragment="sections">
+    <thead><tr><th scope="col">Nome</th><th scope="col">IP</th><th scope="col">Última leitura</th></tr></thead>
+    <tbody id="olt-rows">
+      <tr th:each="olt : ${olts}">
+        <td><a class="system-table-link" th:href="@{/olt/{id}(id=${olt.id})}" th:text="${olt.name}"></a></td>
+        <td th:text="${olt.ip ?: '—'}"></td>
+        <td th:attr="data-sort-value=${olt.lastScan ?: 0}" th:text="${olt.scanLabel}"></td>
+      </tr>
+    </tbody>
+  </th:block>
+  <th:block th:fragment="importBody">
+    <div class="modal-form-sections modal-outlined-controls">
+      <p th:if="${candidates.isEmpty()}">Todos os hosts disponíveis já foram importados.</p>
+      <div th:replace="~{multi-picker :: checklist('fiber-host', 'Hosts', 'server', 'Selecione os hosts', 'Pesquisar por nome ou IP')}"></div>
+      <template id="olt-candidates">
+        <option th:each="host : ${candidates}" th:value="${host.id}"
+                th:text="${#strings.isEmpty(host.ip) ? host.name : host.name + ' · ' + host.ip}"></option>
+      </template>
+    </div>
+  </th:block>
+  <th:block th:fragment="importActions">
+    <button th:replace="~{design-system :: modalButton('olt-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('olt-save', null, 'Importar', 'download', true, true)}"></button>
+  </th:block>
+</template>
+<form th:if="${isAdmin}" id="olt-import-target" th:action="@{/olt}" method="post" hidden></form>
+</body>
+</html>

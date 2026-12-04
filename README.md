@@ -519,6 +519,21 @@ acesso. O arquivo interno de proteção é criado automaticamente em
 `app_data`, em `/var/lib/routiva/ap-secrets.key`. Preserve esse arquivo junto com
 os backups do banco; ele é necessário para recuperar as senhas armazenadas.
 
+### OLT e Clientes Fibra
+
+Configure o fabricante **Datacom** e valide as credenciais SSH no cadastro do
+host. Em **OLT → Importar**, selecione o host e abra seu painel para executar
+**Escanear ONUs**. A consulta lê as ONUs provisionadas nas portas GPON pelo DmOS
+e associa as VLANs de serviço configuradas nos service-ports. O identificador
+combina a porta PON com o número da ONU.
+
+O escaneamento usa comandos de consulta pelo SSH do host. MAC e potência RX
+da ONU aparecem quando o equipamento fornece esses campos. Em OLTs grandes,
+a leitura complementar de MAC e RX tem um limite de tempo. Uma falha de
+inventário ou resposta vazia preserva os registros anteriores. Na primeira
+leitura via SSH, registros antigos identificados pelo índice SNMP ficam como
+**Não encontrada**, pois o índice SSH usa a porta e o número da ONU.
+
 ### Cadastro de Hosts
 
 Administradores podem acessar **Configuração → Hosts** no menu (`/configuracao/hosts`) para criar e editar hosts no Zabbix.

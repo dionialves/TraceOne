@@ -94,7 +94,10 @@
       }
     });
     listen(menu, 'toggle', () => {
-      if (menu.open) { refresh(); search.focus(); }
+      if (!menu.open) return;
+      search.value = '';
+      refresh();
+      search.focus();
     });
     listen(menu, 'keydown', event => {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

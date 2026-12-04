@@ -56,6 +56,10 @@ public class HostController {
     public HostAuthentication.View authentication(@PathVariable String id, @RequestBody HostAuthentication.Input input) { return authentication.save(id, input); }
     @PostMapping("/api/host-configurations/{id}/authentication/test") @ResponseBody
     public HostAuthentication.Result test(@PathVariable String id, @RequestBody HostAuthentication.Input input) { return authentication.test(id, input); }
+    @GetMapping("/api/hosts/{id}/groups") @ResponseBody
+    public List<ManagedHost.Choice> groups(@PathVariable String id) {
+        return catalog.require(id).groups();
+    }
     @GetMapping("/api/hosts/{id}/terminal-access") @ResponseBody
     public HostAuthentication.TerminalAccess terminalAccess(@PathVariable String id) {
         return authentication.terminalAccess(id);

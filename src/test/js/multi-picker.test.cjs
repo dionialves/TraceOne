@@ -46,8 +46,35 @@ for (const kind of ['group', 'host']) {
     assert.equal(ui.menu.querySelector().focused, true);
     assert.equal(event.prevented, true);
     assert.equal(event.stopped, true);
+    ui.menu.open = true;
+    ui.menu.listeners.toggle();
+    assert.equal(ui.search.value, '');
+    assert.equal(ui.container.children.find(row => row.children[1].textContent === 'Outro').hidden, false);
+    assert.equal(ui.changes(), 1);
   });
 }
+
+test('reopening after a mouse selection clears the search and keeps the selected options', () => {
+  const ui = surface();
+  ui.menu.open = true;
+  ui.search.value = 'POP A';
+  ui.search.listeners.input();
+  const row = ui.container.children.find(label => label.children[1].textContent === 'POP A');
+  row.children[0].checked = true;
+  row.children[0].listeners.change();
+  assert.equal(ui.menu.open, true);
+  assert.equal(ui.search.value, 'POP A');
+
+  ui.menu.open = false;
+  ui.menu.listeners.toggle();
+  ui.menu.open = true;
+  ui.menu.listeners.toggle();
+
+  assert.equal(ui.search.value, '');
+  assert.deepEqual(ui.options.map(option => option.selected), [true, false, true, false]);
+  assert.equal(ui.container.children.find(label => label.children[1].textContent === 'POP B').hidden, false);
+  assert.equal(ui.changes(), 1);
+});
 
 test('Enter with no matches preserves the selection without triggering a change', () => {
   const ui = surface();

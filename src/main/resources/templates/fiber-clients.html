@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fiber-head :: head('Clientes Fibra')}"></head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('fiber-clients')}"></aside>
+<div class="app-workspace">
+  <header th:replace="~{shell :: topbar}"></header>
+  <main class="page-content availability-page">
+    <div class="availability-heading"><h1>Clientes Fibra</h1></div>
+    <form id="fiber-filters" class="query-filter-bar" th:action="@{/clientes/fibra}" method="get" data-clear-filters="false">
+      <div class="query-filter-row">
+        <div th:replace="~{multi-picker :: checklist('fiber-olt', 'OLT', 'network-device', 'Todas as OLTs', 'Pesquisar OLT')}"></div>
+        <template id="fiber-olt-options">
+          <option th:each="olt : ${olts}" th:value="${olt.id}" th:text="${olt.name}"
+                  th:selected="${selected.contains(olt.id)}"></option>
+        </template>
+        <div class="query-filter-field">
+          <label class="query-filter-label" for="fiber-pon"><svg th:replace="~{shell :: icon('network')}"></svg>Interface PON</label>
+          <select id="fiber-pon" name="pon">
+            <option value="">Todas as interfaces</option>
+            <option th:if="${!pon.isEmpty() and !interfaces.contains(pon)}" th:value="${pon}" th:text="${pon}" selected></option>
+            <option th:each="item : ${interfaces}" th:value="${item}" th:text="${item}" th:selected="${pon == item}"></option>
+          </select>
+        </div>
+        <div class="query-filter-field">
+          <label class="query-filter-label" for="fiber-search"><svg th:replace="~{shell :: icon('search')}"></svg>MAC ou descrição</label>
+          <input type="search" id="fiber-search" name="search" th:value="${search}">
+        </div>
+        <div class="settings-actions">
+          <button type="submit" class="system-button system-button-primary">Aplicar</button>
+          <a th:href="@{/clientes/fibra}" class="system-button">Limpar</a>
+        </div>
+      </div>
+    </form>
+    <section class="card availability-host-section" aria-labelledby="fiber-title">
+      <div th:replace="~{design-system :: tableHeading('fiber-title', 'ONUs', 'network', 'fiber-rows')}"></div>
+      <div th:replace="~{design-system :: dataTable('ONUs', ~{fiber-clients :: sections})}"></div>
+      <nav th:replace="~{design-system :: tablePagination('Paginação de ONUs', 'fiber-pages', 'registros', 'fiber-rows', 50)}"></nav>
+    </section>
+  </main>
+</div>
+<template th:remove="all">
+  <th:block th:fragment="sections">
+    <thead><tr>
+      <th scope="col">MAC</th><th scope="col">RX ONU (dBm)</th><th scope="col">Descrição</th>
+      <th scope="col">OLT</th><th scope="col">Interface PON</th><th scope="col">VLAN</th><th scope="col">Estado operacional</th><th scope="col">Na descoberta</th>
+    </tr></thead>
+    <tbody id="fiber-rows">
+      <tr th:each="onu : ${clients}">
+        <td th:text="${onu.mac ?: (onu.serialNumber ?: '—')}"></td>
+        <td th:attr="data-sort-value=${onu.signal}" th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
+        <td th:text="${onu.description ?: '—'}"></td>
+        <td><a class="system-table-link" th:href="@{/olt/{id}(id=${onu.hostId})}" th:text="${oltNames[onu.hostId].name}"></a></td>
+        <td th:text="${onu.pon ?: '—'}"></td>
+        <td th:text="${onu.vlan ?: '—'}"></td>
+        <td th:text="${onu.operationalState ?: '—'}"></td>
+        <td th:text="${onu.present ? 'Encontrada' : 'Não encontrada'}"></td>
+      </tr>
+    </tbody>
+  </th:block>
+</template>
+</body>
+</html>

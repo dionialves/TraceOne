@@ -48,7 +48,7 @@ class DatacomDataTests {
     }
     @Test void permitsOnlyReadOnlyCommandsAndNeverOnuQueriesOrInjectedCommands() {
         assertThat(DatacomCli.allowed("show interface gpon 1/1/1 statistics")).isTrue();
-        for (String command : List.of("config", "show running-config", "show interface gpon 1/1/1 onu 1", "show platform; reboot", "show interface gigabit-ethernet 1/1/1\nshutdown"))
+        for (String command : List.of("config", "show running-config", "show interface gpon 1/1/1 onu 1 reset", "show platform; reboot", "show interface gigabit-ethernet 1/1/1\nshutdown"))
             assertThat(DatacomCli.allowed(command)).as(command).isFalse();
         assertThatThrownBy(() -> DatacomData.cliName("ge1; reboot")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> DatacomData.links("syntax error")).isInstanceOf(IllegalArgumentException.class);

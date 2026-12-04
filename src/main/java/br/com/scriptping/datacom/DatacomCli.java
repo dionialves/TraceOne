@@ -7,14 +7,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** DmOS operational CLI only; never enters configuration mode or queries ONUs. */
+/** DmOS operational CLI only; never enters configuration mode. */
 public class DatacomCli implements AutoCloseable {
     private static final int COMMAND_TIMEOUT_SECONDS = 10;
     private static final Set<String> COMMANDS = Set.of("show platform", "show firmware", "show system cpu",
         "show system memory", "show system uptime", "show interface link",
-        "show ip interface vrf all brief", "show ip interface brief", "show ipv6 interface brief");
+        "show interface gpon brief", "show running-config service-port", "show ip interface vrf all brief", "show ip interface brief", "show ipv6 interface brief");
     static final String PORT = "(?:gigabit-ethernet|ten-gigabit-ethernet|twenty-five-gigabit-ethernet|twenty-five-g-ethernet|forty-gigabit-ethernet|fifty-gigabit-ethernet|hundred-gigabit-ethernet|two-hundred-gigabit-ethernet|four-hundred-gigabit-ethernet|gpon|xgs-pon) [0-9]{1,3}/[0-9]{1,3}/[0-9]{1,3}";
     private static final Pattern PORT_COMMAND = Pattern.compile("show interface " + PORT + "(?: statistics)?");
+    private static final Pattern ONU_COMMAND = Pattern.compile(
+        "(?:show running-config interface gpon [0-9]{1,3}(?:/[0-9]{1,3}){2}"
+            + "|show interface gpon [0-9]{1,3}(?:/[0-9]{1,3}){2} onu [0-9]{1,4}(?: optical-info)?)");
     private final ChannelShell channel;
     private final InputStream input;
     private final OutputStream output;
@@ -33,7 +36,7 @@ public class DatacomCli implements AutoCloseable {
             prompt = greeting.substring(greeting.lastIndexOf('\n') + 1).trim();
         } catch (Exception ex) { channel.disconnect(); throw ex; }
     }
-    static boolean allowed(String command) { return COMMANDS.contains(command) || PORT_COMMAND.matcher(command).matches(); }
+    static boolean allowed(String command) { return COMMANDS.contains(command) || PORT_COMMAND.matcher(command).matches() || ONU_COMMAND.matcher(command).matches(); }
     public String command(String command) throws Exception {
         if (!allowed(command)) throw new IllegalArgumentException("Unsupported DmOS command");
         return readCommand(command, COMMAND_TIMEOUT_SECONDS);
