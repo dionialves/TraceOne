@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -30,6 +31,10 @@ final class EquipmentAddressReaders {
     private static final Pattern IFCONFIG_IPV4 = Pattern.compile("^inet\\s+(?:addr:\\s*)?(" + IPV4 + ").*?(?:Mask:|netmask\\s+)(" + IPV4 + ")");
     private static final Pattern IFCONFIG_IPV6 = Pattern.compile("^inet6\\s+(?:addr:\\s*)?([0-9a-fA-F:]+)(?:/(\\d{1,3})|\\s+prefixlen\\s+(\\d{1,3}))");
     private static final Pattern AIROS_VLAN = Pattern.compile("^\\s*([^|]+?)\\s*\\|\\s*(\\d{1,4})\\s*\\|");
+    private static final Pattern VSOLUTION_PORT = Pattern.compile("(?i)^(?:epon|(?:ten)?gigabitethernet|fastethernet) [0-9]+/[0-9]+$");
+    private static final Pattern VSOLUTION_VLAN = Pattern.compile("(?i)^vlan ([0-9]{1,4})$");
+    private static final Pattern VSOLUTION_ADDRESS = Pattern.compile(
+        "(?i)^(?:ip|ipv6) address\\s+(" + CIDR + "|" + IPV4 + "\\s+" + IPV4 + ")(?:\\s+secondary)?$");
     private EquipmentAddressReaders() {}
 
     static Map<String, Integer> ciscoVlans(String output) {
@@ -107,6 +112,36 @@ final class EquipmentAddressReaders {
         }
         if (output.lines().filter(line -> DMOS_ADDRESS.matcher(line).find()).count() != rows.size()) throw unknown("Digistar");
         return rows;
+    }
+
+    record VsolutionInterfaces(List<Address> addresses, List<String> physicalPorts) {}
+
+    static VsolutionInterfaces vsolution(String configuration) {
+        var addresses = new ArrayList<Address>();
+        var ports = new LinkedHashSet<String>();
+        String name = null;
+        Integer vlan = null;
+        for (String raw : configuration.lines().toList()) {
+            String line = raw.strip();
+            if (line.startsWith("interface ")) {
+                name = line.substring("interface ".length()).strip();
+                var svi = VSOLUTION_VLAN.matcher(name);
+                vlan = svi.matches() ? vid(svi.group(1)) : null;
+                if (VSOLUTION_PORT.matcher(name).matches()) ports.add(name);
+            } else if (line.equals("exit") || line.equals("end") || line.startsWith("!")) {
+                name = null;
+                vlan = null;
+            } else if (name != null) {
+                var address = VSOLUTION_ADDRESS.matcher(line);
+                if (address.matches()) {
+                    String[] fields = address.group(1).split("\\s+");
+                    String cidr = fields.length == 1 ? fields[0] : withMask(fields[0], fields[1]);
+                    addresses.add(new Address(name, cidr, vlan));
+                }
+            }
+        }
+        if (ports.isEmpty() && addresses.isEmpty()) throw unknown("V-Solution");
+        return new VsolutionInterfaces(List.copyOf(addresses), List.copyOf(ports));
     }
 
     static Map<String, Integer> airOsVlans(String vlanOutput, String bridgeOutput) {

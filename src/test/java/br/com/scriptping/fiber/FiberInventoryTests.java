@@ -36,7 +36,7 @@ class FiberInventoryTests {
         when(credentials.manufacturer()).thenReturn("Datacom");
         when(hosts.credentials("42")).thenReturn(credentials);
         var digistar = mock(DigistarOnuDiscovery.class);
-        var inventory = new FiberInventory(jdbc, hosts, discovery, digistar,
+        var inventory = new FiberInventory(jdbc, hosts, discovery, digistar, null,
             new TransactionTemplate(new DataSourceTransactionManager(data)));
         var first = List.of(
             new ScannedOnu("1/1/1", "7", null, null, null, null, null, null),

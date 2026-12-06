@@ -10,6 +10,46 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class EquipmentAddressReadersTests {
     @Test
+    void vsolutionSeparatesManagementAddressesAndDeduplicatesConfiguredPorts() {
+        var inventory = EquipmentAddressReaders.vsolution("""
+            !
+            hostname OLT-EXEMPLO
+            !
+            interface aux
+            ip address 192.0.2.100 255.255.255.0
+            exit
+            !
+            vlan 632
+            exit
+            interface vlan 632
+            ip address 198.51.100.42/24
+            interface aux
+            exit
+            !
+            interface gigabitethernet 0/1
+            switchport hybrid vlan 632 tagged
+            exit
+            !
+            interface epon 0/1
+            exit
+            interface epon 0/1
+            exit
+            !
+            """);
+
+        assertThat(inventory.addresses()).containsExactly(
+            new Address("aux", "192.0.2.100/24", null),
+            new Address("vlan 632", "198.51.100.42/24", 632));
+        assertThat(inventory.physicalPorts()).containsExactly("gigabitethernet 0/1", "epon 0/1");
+    }
+
+    @Test
+    void vsolutionRejectsAnUnrecognizedInventory() {
+        assertThatThrownBy(() -> EquipmentAddressReaders.vsolution("!\nhostname OLT-EXEMPLO\n!"))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void ciscoUsesEncapsulationVidAndKeepsSecondaryAddresses() {
         var vlans = EquipmentAddressReaders.ciscoVlans("""
             GigabitEthernet2/3.5432 is down, line protocol is down (notconnect)

@@ -2,6 +2,7 @@ package br.com.scriptping.hosts;
 
 import br.com.scriptping.equipment.EquipmentProvider;
 import br.com.scriptping.swos.SwosHttp;
+import br.com.scriptping.vsolution.VsolutionTelnet;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.http.HttpStatus;
@@ -49,6 +50,10 @@ public class HostAuthentication {
         return "Ubiquiti".equals(manufacturer) || "Datacom".equals(manufacturer) || "Cisco".equals(manufacturer) || "Digistar".equals(manufacturer);
     }
 
+    public static boolean usesTelnet(String manufacturer) {
+        return VsolutionTelnet.MANUFACTURER.equals(manufacturer);
+    }
+
     private HostRepository.TerminalPorts requestedPorts(String id, Input input) {
         var saved = repository.terminalPorts(id);
         Integer ssh = input.sshPort();
@@ -78,7 +83,7 @@ public class HostAuthentication {
         return "ACTIVE".equals(credentials.status()) && Objects.equals(credentials.verifiedIp(), address) ? "ACTIVE" : "ERROR";
     }
     private EquipmentProvider provider(String name) {
-        if (!Set.of("MikroTik", "Ubiquiti", "Datacom", "Mimosa", "Cisco", "Digistar", SwosHttp.MANUFACTURER).contains(Objects.toString(name, "")))
+        if (!Set.of("MikroTik", "Ubiquiti", "Datacom", "Mimosa", "Cisco", "Digistar", SwosHttp.MANUFACTURER, VsolutionTelnet.MANUFACTURER).contains(Objects.toString(name, "")))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione um Fabricante");
         return providers.stream().filter(p -> p.manufacturer().equals(name)).findFirst().orElseThrow(() ->
             new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fabricante não suportado."));
@@ -88,7 +93,7 @@ public class HostAuthentication {
         var ports = repository.terminalPorts(id);
         boolean stale = c != null && "ACTIVE".equals(c.status()) && !Objects.equals(c.verifiedIp(), h.ip());
         return new View(id, h.name(), h.ip(), c == null ? null : c.manufacturer(), c == null ? null : c.login(),
-            c == null || usesSsh(c.manufacturer()) ? null : c.port(), c != null, c != null && c.encryptedPassword() != null,
+            c == null || usesSsh(c.manufacturer()) || usesTelnet(c.manufacturer()) ? null : c.port(), c != null, c != null && c.encryptedPassword() != null,
             c == null ? "PENDING" : stale ? "CONNECTION_FAILED" : c.status(),
             c == null ? "Configure a autenticação do host." : stale ? "Endereço alterado. Teste e salve novamente a autenticação." : c.message(),
             c != null && c.tls(), c == null ? null : c.testedAt(), ports.sshPort(), ports.telnetPort());
@@ -98,6 +103,7 @@ public class HostAuthentication {
         provider(input.manufacturer());
         String login = "Mimosa".equals(input.manufacturer()) ? "configure" : input.login();
         Integer port = usesSsh(input.manufacturer()) ? Integer.valueOf(ports.sshPort()) : input.port();
+        if (usesTelnet(input.manufacturer())) port = ports.telnetPort();
         if (login == null || login.isBlank() || login.length() > 255 || port == null
             || !validPort(port) || (input.password() != null && input.password().length() > 4096))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe usuário e porta válida (1–65535).");
@@ -158,7 +164,7 @@ public class HostAuthentication {
         String encryptedPassword = connection.password() == null || connection.password().isEmpty()
             ? saved.encryptedPassword() : secrets.encrypt(connection.password());
         repository.configure(id, new HostRepository.Credentials(input.manufacturer(), connection.login(), encryptedPassword,
-            usesSsh(input.manufacturer()) ? null : connection.port(), true, result.success() ? "ACTIVE" : "CONNECTION_FAILED",
+            usesSsh(input.manufacturer()) || usesTelnet(input.manufacturer()) ? null : connection.port(), true, result.success() ? "ACTIVE" : "CONNECTION_FAILED",
             result.message(), result.success() ? target.ip() : null, connection.tls(), System.currentTimeMillis()), ports);
         if (!result.success()) {
             LOGGER.warn("Host {} ({}) salvo com erro de conexão. {}",

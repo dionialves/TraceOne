@@ -10,6 +10,7 @@ import br.com.scriptping.mimosa.MimosaHttps;
 import br.com.scriptping.swos.SwosHttp;
 import br.com.scriptping.ubiquiti.UbiquitiSsh;
 import br.com.scriptping.zabbix.Host;
+import br.com.scriptping.vsolution.VsolutionTelnet;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,7 +34,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 class IpamInterfaceDiscovery {
-    private static final Set<String> SUPPORTED = Set.of("MikroTik", "Mimosa", "Digistar", "Datacom", "Ubiquiti", "Cisco", SwosHttp.MANUFACTURER);
+    private static final Set<String> SUPPORTED = Set.of("MikroTik", "Mimosa", "Digistar", "Datacom", "Ubiquiti", "Cisco", SwosHttp.MANUFACTURER, VsolutionTelnet.MANUFACTURER);
     private static final IpPrefix IPV4_LINK_LOCAL = IpPrefix.parse("169.254.0.0/16");
     private static final IpPrefix IPV6_LINK_LOCAL = IpPrefix.parse("fe80::/10");
     private static final Logger LOG = LoggerFactory.getLogger(IpamInterfaceDiscovery.class);
@@ -43,6 +44,7 @@ class IpamInterfaceDiscovery {
     private final UbiquitiSsh ssh;
     private final MimosaHttps mimosa;
     private final SwosHttp swos;
+    private final VsolutionTelnet vsolution;
     private final ObjectMapper json;
     private final IpamAddressRepository addresses;
     private final TransactionTemplate transactions;
@@ -50,13 +52,14 @@ class IpamInterfaceDiscovery {
     private final Set<String> scanning = ConcurrentHashMap.newKeySet();
 
     IpamInterfaceDiscovery(HostRepository hosts, HostConnections connections, UbiquitiSsh ssh,
-                           MimosaHttps mimosa, SwosHttp swos, ObjectMapper json, IpamAddressRepository addresses,
+                           MimosaHttps mimosa, SwosHttp swos, VsolutionTelnet vsolution, ObjectMapper json, IpamAddressRepository addresses,
                            TransactionTemplate transactions, IpamDiscoveryRules discoveryRules) {
         this.hosts = hosts;
         this.connections = connections;
         this.ssh = ssh;
         this.mimosa = mimosa;
         this.swos = swos;
+        this.vsolution = vsolution;
         this.json = json;
         this.addresses = addresses;
         this.transactions = transactions;
@@ -121,6 +124,7 @@ class IpamInterfaceDiscovery {
             String protocol = switch (manufacturer) {
                 case SwosHttp.MANUFACTURER -> "HTTP";
                 case "Mimosa" -> "HTTPS";
+                case VsolutionTelnet.MANUFACTURER -> "Telnet";
                 default -> "SSH";
             };
             LOG.info("Descoberta IPAM do host {} ({}): conectando via {} na porta {}", hostId, manufacturer, protocol, credentials.port());
@@ -130,6 +134,7 @@ class IpamInterfaceDiscovery {
                 result = switch (manufacturer) {
                     case SwosHttp.MANUFACTURER -> readSwos(target, credentials);
                     case "Mimosa" -> readMimosa(target, credentials);
+                    case VsolutionTelnet.MANUFACTURER -> readVsolution(target, credentials);
                     default -> readSsh(target, manufacturer, credentials);
                 };
             } catch (InterruptedException ex) {
@@ -163,6 +168,8 @@ class IpamInterfaceDiscovery {
                     "Falha ao ler endereços ou VLANs de " + manufacturer + " via " + protocol + " na porta "
                         + credentials.port() + ". Verifique a conexão, as credenciais e as permissões de consulta.");
             }
+            // The V-Solution configuration lists configured addresses only, so it cannot prove an address was removed.
+            if (VsolutionTelnet.MANUFACTURER.equals(manufacturer)) return applyRules(result);
             var observedInterfaces = result.rows().stream().map(IpamAddressRepository.Discovered::interfaceName)
                 .collect(Collectors.toUnmodifiableSet());
             return applyRules(new Result(result.rows(), result.ipv6Read(), false, result.vlanRead(),
@@ -220,6 +227,14 @@ class IpamInterfaceDiscovery {
                 default -> throw new IllegalArgumentException("Fabricante sem suporte.");
             };
         }
+    }
+
+    private Result readVsolution(Host host, Connection credentials) throws IOException {
+        var inventory = EquipmentAddressReaders.vsolution(
+            vsolution.runningConfiguration(host.ip(), credentials, () -> {}, 120));
+        var rows = normalize(host.id(), inventory.addresses());
+        boolean ipv6 = inventory.addresses().stream().anyMatch(row -> row.cidr().contains(":"));
+        return new Result(rows, ipv6, false, true, null, Set.of(), inventory.physicalPorts());
     }
 
     private Result readSwos(Host host, Connection credentials) throws IOException {

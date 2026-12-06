@@ -61,7 +61,7 @@ class BackupTests {
         var hosts = org.mockito.Mockito.mock(HostRepository.class);
         var connections = org.mockito.Mockito.mock(br.com.scriptping.hosts.HostConnections.class);
         var ssh = org.mockito.Mockito.mock(br.com.scriptping.ubiquiti.UbiquitiSsh.class);
-        var capture = new BackupCapture(hosts, connections, ssh, null, null, null, 120);
+        var capture = new BackupCapture(hosts, connections, ssh, null, null, null, null, 120);
         var host = new br.com.scriptping.zabbix.Host("1", "Switch", "192.0.2.10", List.of());
         var saved = new HostRepository.Credentials("Datacom", "backup", "encrypted", null, true,
             "ACTIVE", null, host.ip(), false, 1L);
@@ -99,7 +99,7 @@ class BackupTests {
         when(swos.backup(eq(host.ip()), eq(connection), any(), eq(120))).thenReturn(backup);
         var events = new java.util.ArrayList<String>();
 
-        var result = new BackupCapture(hosts, connections, null, null, null, swos, 120).capture("1", events::add);
+        var result = new BackupCapture(hosts, connections, null, null, null, swos, null, 120).capture("1", events::add);
 
         assertThat(events).contains("Conectando ao host via HTTP na porta 8080");
         assertThat(result.extension()).isEqualTo(".swb");

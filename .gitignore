@@ -4,3 +4,4 @@ data/
 .idea/
 *.log
 logs/
+ap-secrets.key

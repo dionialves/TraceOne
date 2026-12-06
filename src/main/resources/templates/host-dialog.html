@@ -5,7 +5,7 @@
 <th:block th:replace="~{design-system :: picker}"></th:block>
 <link rel="stylesheet" href="/hosts.css?v=20261203-observations-height">
 <script src="/multi-picker.js?v=20261204-clear-search" defer></script>
-<script src="/hosts.js?v=20261203-swos" defer></script>
+<script src="/hosts.js?v=20261206-vsolution-telnet" defer></script>
 </th:block></head><body>
 <th:block th:fragment="dialogs">
 <dialog th:replace="~{design-system :: standardModal('host-dialog', 'host-form', 'Novo host',
@@ -57,7 +57,7 @@
         <h3 id="host-auth-section-title" class="modal-section-title">Autenticação do app</h3>
         <div class="host-section-fields">
           <fieldset id="host-auth-fields" class="host-auth-fields">
-            <div class="host-auth-field host-auth-manufacturer"><label for="host-auth-manufacturer">Fabricante</label><select id="host-auth-manufacturer"><option value="">Selecione</option><option value="MikroTik">MikroTik RouterOS</option><option>MikroTik SwOS</option><option>Ubiquiti</option><option>Datacom</option><option>Cisco</option><option>Mimosa</option><option>Digistar</option></select></div>
+            <div class="host-auth-field host-auth-manufacturer"><label for="host-auth-manufacturer">Fabricante</label><select id="host-auth-manufacturer"><option value="">Selecione</option><option value="MikroTik">MikroTik RouterOS</option><option>MikroTik SwOS</option><option>Ubiquiti</option><option>Datacom</option><option>Cisco</option><option>Mimosa</option><option>Digistar</option><option>V-Solution</option></select></div>
             <div id="host-auth-login-field" class="host-auth-field host-auth-user"><label id="host-auth-login-label" for="host-auth-login">Usuário</label><input id="host-auth-login" maxlength="255" autocomplete="off"></div>
             <div class="host-auth-field host-auth-password"><label for="host-auth-password">Senha</label><div class="host-password-control"><input id="host-auth-password" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="host-auth-password-help"><button id="host-auth-password-toggle" type="button" class="host-password-toggle" aria-label="Mostrar senha" aria-pressed="false"><svg th:replace="~{shell :: icon('eye')}"></svg></button></div><small id="host-auth-password-help">Informe a senha do equipamento.</small></div>
             <div id="host-auth-ports" class="host-auth-ports">

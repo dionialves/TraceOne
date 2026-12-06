@@ -250,6 +250,7 @@
     const mikrotik = manufacturer === 'MikroTik';
     const swos = manufacturer === 'MikroTik SwOS';
     const mimosa = manufacturer === 'Mimosa';
+    const vsolution = manufacturer === 'V-Solution';
     $('host-auth-test').disabled = !authLoaded || !current || !manufacturer;
     $('host-auth-ports').classList.toggle('host-auth-ports-mikrotik', mikrotik);
     $('host-auth-port-label').textContent = mimosa ? 'Porta HTTPS' : swos ? 'Porta HTTP' : 'Porta API';
@@ -258,8 +259,8 @@
     $('host-auth-tls-row').hidden = !mikrotik;
     $('host-auth-tls').disabled = !mikrotik;
     for (const protocol of ['ssh', 'telnet']) {
-      $(`host-${protocol}-port-row`).hidden = mimosa || swos;
-      $(`host-${protocol}-port`).disabled = mimosa || swos;
+      $(`host-${protocol}-port-row`).hidden = mimosa || swos || (vsolution && protocol === 'ssh');
+      $(`host-${protocol}-port`).disabled = mimosa || swos || (vsolution && protocol === 'ssh');
     }
     $('host-auth-login-field').hidden = mimosa;
     if (mimosa) $('host-auth-login').value = 'configure';

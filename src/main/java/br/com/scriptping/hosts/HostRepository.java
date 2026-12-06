@@ -1,6 +1,7 @@
 package br.com.scriptping.hosts;
 
 import br.com.scriptping.zabbix.Host;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,8 +20,20 @@ public class HostRepository {
         @Override public String toString() { return "Host credentials [redacted]"; }
     }
     private ManagedHost read(String payload) {
-        try { return json.readValue(secrets.decrypt(payload), ManagedHost.class); }
-        catch (Exception ex) { throw new IllegalStateException("Não foi possível ler o cadastro local de hosts."); }
+        String decrypted;
+        try {
+            decrypted = secrets.decrypt(payload);
+        } catch (IllegalStateException ex) {
+            throw new IllegalStateException("Não foi possível descriptografar o cadastro local de hosts. "
+                + "Confira se AP_SECRETS_KEY_FILE aponta para a chave original deste banco.", ex);
+        }
+        try {
+            return json.readValue(decrypted, ManagedHost.class);
+        } catch (JsonProcessingException ex) {
+            // Jackson's exception may contain values from the decrypted record.
+            throw new IllegalStateException("O cadastro local de hosts foi descriptografado, "
+                + "mas seu conteúdo é incompatível com a versão atual do TraceOne.");
+        }
     }
     public Set<String> availabilityDisabledIds() {
         return Set.copyOf(jdbc.queryForList("SELECT host_id FROM app_host WHERE availability_enabled=FALSE", String.class));
@@ -102,6 +115,10 @@ public class HostRepository {
         var previous = terminalPorts(id);
         if (jdbc.update("UPDATE app_host SET ssh_port=?, telnet_port=? WHERE host_id=?",
             ports.sshPort(), ports.telnetPort(), id) == 0) throw hostNotFound();
+        if (previous.telnetPort() != ports.telnetPort()) {
+            jdbc.update("UPDATE host_authentication SET connection_status='CONNECTION_FAILED', connection_message=?, verified_ip=NULL WHERE host_id=? AND manufacturer=?",
+                "Porta Telnet alterada. Teste e salve novamente a autenticação.", id, br.com.scriptping.vsolution.VsolutionTelnet.MANUFACTURER);
+        }
         if (previous.sshPort() != ports.sshPort()) {
             jdbc.update("UPDATE host_authentication SET api_port=NULL, connection_status='CONNECTION_FAILED', connection_message=?, verified_ip=NULL WHERE host_id=? AND manufacturer IN ('Ubiquiti','Datacom','Cisco')",
                 "Porta SSH alterada. Teste e salve novamente a autenticação.", id);

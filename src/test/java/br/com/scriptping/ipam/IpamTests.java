@@ -3,6 +3,8 @@ package br.com.scriptping.ipam;
 import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.maps.MapZabbixReadings;
+import br.com.scriptping.equipment.EquipmentProvider.Connection;
+import br.com.scriptping.vsolution.VsolutionTelnet;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
@@ -37,7 +39,44 @@ class IpamTests {
     @MockitoBean MapZabbixReadings interfaces;
     @MockitoBean br.com.scriptping.ubiquiti.UbiquitiSsh ssh;
     @MockitoBean br.com.scriptping.mimosa.MimosaHttps mimosa;
+    @MockitoBean VsolutionTelnet vsolution;
     @Autowired br.com.scriptping.hosts.HostSecrets secrets;
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void previewsAndImportsVsolutionConfigurationViaTheSavedTelnetPort() throws Exception {
+        String hostId = "406";
+        String ip = "192.0.2.6";
+        hosts.put(new ManagedHost(hostId, "OLT EPON", "OLT EPON", List.of(), List.of(), null,
+            ip, "", true, "161", 2, "", true, null, true, 0, 0, "", ""));
+        hosts.configure(hostId, new HostRepository.Credentials("V-Solution", "teste", secrets.encrypt("senha"),
+            null, true, "ACTIVE", null, ip, false, null), new HostRepository.TerminalPorts(22, 2323));
+        when(vsolution.runningConfiguration(org.mockito.ArgumentMatchers.eq(ip),
+                org.mockito.ArgumentMatchers.eq(new Connection("teste", "senha", 2323)),
+                org.mockito.ArgumentMatchers.any(Runnable.class), org.mockito.ArgumentMatchers.anyInt()))
+            .thenReturn("""
+                !
+                interface vlan 632
+                ip address 198.51.100.6/24
+                exit
+                !
+                interface epon 0/1
+                exit
+                !
+                """);
+
+        assertThat(page("/ipam/ipaddresses").split("id=\"ipam-scan-dialog\"", 2)[1]).contains(">OLT EPON</option>");
+        var session = new MockHttpSession();
+        String body = mvc.perform(post("/api/ipam/interface-discovery").session(session).with(csrf()).param("hostId", hostId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.zabbixFallback").value(false))
+            .andExpect(jsonPath("$.rows[0].cidr").value("198.51.100.6/24"))
+            .andExpect(jsonPath("$.rows[0].vid").value(632))
+            .andExpect(jsonPath("$.physicalPorts[0]").value("epon 0/1"))
+            .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        include(session, com.jayway.jsonpath.JsonPath.read(body, "$.token"), "0", 1);
+        assertThat(page("/ipam/ipaddresses/rows")).contains("198.51.100.6/24", "vlan 632");
+    }
 
     @Test
     void scheduledDiscoveryImportsEquipmentVlansAndUsesZabbixForUnverifiedCredentials() throws Exception {

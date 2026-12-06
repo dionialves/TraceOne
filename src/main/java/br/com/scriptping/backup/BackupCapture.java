@@ -5,6 +5,7 @@ import br.com.scriptping.hosts.HostConnections;
 import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.mimosa.MimosaHttps;
 import br.com.scriptping.swos.SwosHttp;
+import br.com.scriptping.vsolution.VsolutionTelnet;
 import br.com.scriptping.ubiquiti.UbiquitiSsh;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -17,18 +18,19 @@ import org.springframework.stereotype.Component;
 
 @Component
 class BackupCapture {
-    private static final Set<String> SUPPORTED = Set.of("MikroTik", "Ubiquiti", "Cisco", "Datacom", "Mimosa", "Digistar", SwosHttp.MANUFACTURER);
+    private static final Set<String> SUPPORTED = Set.of("MikroTik", "Ubiquiti", "Cisco", "Datacom", "Mimosa", "Digistar", SwosHttp.MANUFACTURER, VsolutionTelnet.MANUFACTURER);
     private final HostRepository hosts;
     private final HostConnections connections;
     private final UbiquitiSsh ssh;
     private final MimosaHttps mimosa;
     private final DigistarBackup digistar;
     private final SwosHttp swos;
+    private final VsolutionTelnet vsolution;
     private final int timeoutSeconds;
 
     record Result(String hostName, String manufacturer, String extension, byte[] content, boolean text) {}
 
-    BackupCapture(HostRepository hosts, HostConnections connections, UbiquitiSsh ssh, MimosaHttps mimosa, DigistarBackup digistar, SwosHttp swos,
+    BackupCapture(HostRepository hosts, HostConnections connections, UbiquitiSsh ssh, MimosaHttps mimosa, DigistarBackup digistar, SwosHttp swos, VsolutionTelnet vsolution,
                   @org.springframework.beans.factory.annotation.Value("${BACKUP_EXPORT_TIMEOUT_SECONDS:120}") int timeoutSeconds) {
         if (timeoutSeconds < 1 || timeoutSeconds > Integer.MAX_VALUE / 1000) {
             throw new IllegalArgumentException("BACKUP_EXPORT_TIMEOUT_SECONDS fora do intervalo suportado.");
@@ -40,6 +42,7 @@ class BackupCapture {
         this.mimosa = mimosa;
         this.digistar = digistar;
         this.swos = swos;
+        this.vsolution = vsolution;
     }
 
     static boolean supports(String manufacturer) {
@@ -55,11 +58,16 @@ class BackupCapture {
         String vendor = saved.manufacturer();
         var credentials = vendor.equals("MikroTik") ? connections.requireSsh(host, saved) : connections.require(host, saved);
         Integer sshPort = switch (vendor) {
-            case "Mimosa", SwosHttp.MANUFACTURER -> null;
+            case "Mimosa", SwosHttp.MANUFACTURER, VsolutionTelnet.MANUFACTURER -> null;
             case "MikroTik" -> credentials.port();
             default -> hosts.terminalPorts(hostId).sshPort();
         };
-        String transport = SwosHttp.MANUFACTURER.equals(vendor) ? "HTTP" : sshPort == null ? "HTTPS" : "SSH";
+        String transport = switch (vendor) {
+            case SwosHttp.MANUFACTURER -> "HTTP";
+            case VsolutionTelnet.MANUFACTURER -> "Telnet";
+            case "Mimosa" -> "HTTPS";
+            default -> "SSH";
+        };
         try {
             int port = sshPort == null ? credentials.port() : sshPort;
             progress.accept("Conectando ao host via " + transport + " na porta " + port);
@@ -114,6 +122,10 @@ class BackupCapture {
 
     private Result capture(br.com.scriptping.zabbix.Host host, String vendor, Connection credentials, Integer sshPort,
                            Runnable connected, Consumer<String> progress) throws Exception {
+        if (VsolutionTelnet.MANUFACTURER.equals(vendor)) {
+            return new Result(host.name(), vendor, ".cfg",
+                vsolution.backup(host.ip(), credentials, connected, timeoutSeconds), true);
+        }
         if (SwosHttp.MANUFACTURER.equals(vendor)) {
             byte[] content = swos.backup(host.ip(), credentials, connected, timeoutSeconds);
             return new Result(host.name(), vendor, ".swb", content, false);

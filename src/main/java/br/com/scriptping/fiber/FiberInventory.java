@@ -4,6 +4,7 @@ import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.datacom.DatacomOnuDiscovery;
 import br.com.scriptping.digistar.DigistarOnuDiscovery;
+import br.com.scriptping.vsolution.VsolutionOnuDiscovery;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,16 +22,18 @@ public class FiberInventory {
     private final HostRepository hosts;
     private final DatacomOnuDiscovery datacom;
     private final DigistarOnuDiscovery digistar;
+    private final VsolutionOnuDiscovery vsolution;
     private final TransactionTemplate transaction;
     private final Set<String> scanning = ConcurrentHashMap.newKeySet();
 
     public FiberInventory(JdbcTemplate jdbc, HostRepository hosts, DatacomOnuDiscovery datacom,
-                          DigistarOnuDiscovery digistar,
+                          DigistarOnuDiscovery digistar, VsolutionOnuDiscovery vsolution,
                           TransactionTemplate transaction) {
         this.jdbc = jdbc;
         this.hosts = hosts;
         this.datacom = datacom;
         this.digistar = digistar;
+        this.vsolution = vsolution;
         this.transaction = transaction;
     }
 
@@ -206,8 +209,9 @@ public class FiberInventory {
             var reading = switch (manufacturer.toLowerCase(Locale.ROOT)) {
                 case "datacom" -> datacom.discover(id);
                 case "digistar" -> digistar.discover(id, credentials);
+                case "v-solution" -> vsolution.discover(id, credentials);
                 default -> throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Configure o fabricante Datacom ou Digistar e valide o acesso SSH nas configurações do host.");
+                    "Configure Datacom, Digistar ou V-Solution e valide o acesso nas configurações do host.");
             };
             var readings = reading.onus().stream()
                 .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber()))
@@ -216,7 +220,7 @@ public class FiberInventory {
                 return transaction.execute(status -> save(id, readings, reading));
             } catch (DataAccessException | TransactionException ex) {
                 throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
-                    "A consulta SSH terminou, mas ocorreu um erro ao salvar as ONUs no banco de dados.", ex);
+                    "A consulta da OLT terminou, mas ocorreu um erro ao salvar as ONUs no banco de dados.", ex);
             }
         } finally {
             scanning.remove(id);
