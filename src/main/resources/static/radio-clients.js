@@ -187,28 +187,95 @@
     setupPicker('status', [['normal','Normal'], ['attention','Atenção'], ['critical','Crítico'], ['unknown','Sem informação']], 'Todas as conexões', 'condições selecionadas');
   }
   const tableFormat = (value, unit = '') => value == null ? '-' : format(value, unit);
+  const selectAll = $('radio-select-all');
+  const deleteButton = $('radio-delete');
+  const clientDeleteButton = $('radio-client-delete');
+  const clientRows = $('radio-rows');
+  let deleting = false;
+  const rowBoxes = () => [...clientRows.querySelectorAll('input[type="checkbox"]')];
+  function updateSelection() {
+    if (!selectAll) return;
+    const boxes = rowBoxes();
+    const count = boxes.filter(box => box.checked).length;
+    selectAll.checked = count > 0 && count === boxes.length;
+    selectAll.indeterminate = count > 0 && !selectAll.checked;
+    selectAll.disabled = deleting || boxes.length === 0;
+    deleteButton.disabled = deleting || count === 0;
+    clientDeleteButton.disabled = deleting;
+    for (const box of boxes) box.disabled = deleting;
+  }
+  selectAll?.addEventListener('change', () => {
+    for (const box of rowBoxes()) box.checked = selectAll.checked;
+    updateSelection();
+  });
+  clientRows.addEventListener('change', updateSelection);
+  async function deleteClients(ids, message) {
+    if (deleting || !ids.length || !window.confirm(message)) return;
+    const dialog = $('radio-dialog');
+    deleting = true;
+    updateSelection();
+    try {
+      const { deleted } = await request('/excluir', { ids });
+      const removed = new Set(ids);
+      if (dialog.open && removed.has(selected?.id)) dialog.close();
+      clients = clients.filter(client => !removed.has(client.id));
+      setupFilters();
+      render();
+      window.notify(`Clientes Rádio excluídos: ${deleted}.`);
+    } catch (error) {
+      if (dialog.open && ids.includes(selected?.id)) $('radio-dialog-state').textContent = error.message;
+      else window.notify(error.message, 'error');
+    } finally {
+      deleting = false;
+      updateSelection();
+    }
+  }
+  deleteButton?.addEventListener('click', () => {
+    const ids = rowBoxes().filter(box => box.checked).map(box => box.value);
+    deleteClients(ids, `Deseja excluir os ${ids.length} cliente(s) Rádio selecionado(s) e seus históricos?`);
+  });
+  clientDeleteButton?.addEventListener('click', () => {
+    if (!selected) return;
+    const name = selected.login || selected.provisional_mac || selected.lastSeen?.mac || 'Cliente Rádio';
+    deleteClients([selected.id], `Deseja excluir ${name} e seu histórico?`);
+  });
   function render() {
     const visible = filterClients(clients, marked('client'), marked('ap'), marked('status'), marked('group'))
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
     TablePagination.render('radio-pagination', clientPage, 50, pagination.total, target => { clientPage = target; render(); });
-    $('radio-rows').replaceChildren(...pagination.rows.map(client => {
+    clientRows.replaceChildren(...pagination.rows.map(client => {
       const row = document.createElement('tr'), v = tableValues(client);
+      if (selectAll) {
+        const cell = document.createElement('td'), checkbox = document.createElement('input');
+        cell.className = 'table-selection-cell';
+        checkbox.type = 'checkbox';
+        checkbox.value = client.id;
+        checkbox.setAttribute('aria-label', `Selecionar cliente ${v.client}`);
+        cell.append(checkbox);
+        row.append(cell);
+      }
       const heading = document.createElement('th'), link = document.createElement('a');
       heading.scope = 'row'; link.href = '#radio-dialog'; link.className = 'availability-host-name'; link.textContent = v.client;
       link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-dialog');
       link.onclick = event => { event.preventDefault(); open(client, link); }; heading.append(link); row.append(heading);
       const values = [v.ap || '-', v.observed == null ? '-' : date(v.observed), v.statusLabel,
         tableFormat(v.signal, 'dBm'), tableFormat(v.snr, 'dB'), tableFormat(v.ccq, '%'), tableFormat(v.latency, 'ms'), tableFormat(v.loss, '%')];
-      for (const value of values) { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); }
-      addSignalBars(row.children[4], client.latest);
-      row.children[4].dataset.connection = v.status;
+      const cells = values.map(value => {
+        const cell = document.createElement('td');
+        cell.textContent = value;
+        return cell;
+      });
+      addSignalBars(cells[3], client.latest);
+      cells[3].dataset.connection = v.status;
+      row.append(...cells);
       return row;
     }));
     document.querySelectorAll('[data-radio-sort]').forEach(button => {
       const active = button.dataset.radioSort === sortKey;
       button.closest('th').setAttribute('aria-sort', active ? (direction === 1 ? 'ascending' : 'descending') : 'none');
     });
+    updateSelection();
     globalThis.TableState?.done('radio-rows');
   }
   async function load() {

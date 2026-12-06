@@ -149,6 +149,31 @@ public class FiberInventory {
         });
     }
 
+    public int deleteOnus(List<String> selection) {
+        var keys = new TreeSet<>(selection);
+        if (keys.isEmpty() || keys.size() > 50 || keys.stream().anyMatch(key -> {
+            int separator = key.indexOf('/');
+            return separator < 1 || separator == key.length() - 1;
+        })) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione de 1 a 50 ONUs.");
+        }
+        return transaction.execute(status -> {
+            int deleted = 0;
+            String lockedHost = null;
+            for (String key : keys) {
+                int separator = key.indexOf('/');
+                String hostId = key.substring(0, separator);
+                if (!hostId.equals(lockedHost)) {
+                    jdbc.queryForList("SELECT host_id FROM fiber_olt WHERE host_id = ? FOR UPDATE", String.class, hostId);
+                    lockedHost = hostId;
+                }
+                deleted += jdbc.update("DELETE FROM fiber_onu WHERE host_id = ? AND onu_index = ?",
+                    hostId, key.substring(separator + 1));
+            }
+            return deleted;
+        });
+    }
+
     public List<Onu> clients() {
         return jdbc.query("""
             SELECT host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number

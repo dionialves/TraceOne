@@ -63,6 +63,49 @@
     }
   }
 
+  const onuDeleteForm = document.getElementById('fiber-delete-form');
+  if (onuDeleteForm) {
+    const rows = document.getElementById('fiber-rows');
+    const selectAll = document.getElementById('fiber-select-all');
+    const deleteButton = document.getElementById('fiber-delete');
+    const visibleBoxes = () => [...rows.querySelectorAll('tr:not([data-pagination-off-page]) input[name="onu"]')];
+
+    function updateSelection() {
+      const boxes = visibleBoxes();
+      const selected = boxes.filter(box => box.checked).length;
+      selectAll.disabled = boxes.length === 0;
+      selectAll.checked = selected > 0 && selected === boxes.length;
+      selectAll.indeterminate = selected > 0 && selected < boxes.length;
+      deleteButton.disabled = selected === 0;
+    }
+
+    function syncPage() {
+      for (const box of rows.querySelectorAll('input[name="onu"]')) {
+        box.disabled = box.closest('tr').hasAttribute('data-pagination-off-page');
+        if (box.disabled) box.checked = false;
+      }
+      updateSelection();
+    }
+
+    new MutationObserver(syncPage).observe(rows, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-pagination-off-page'],
+    });
+    syncPage();
+    rows.addEventListener('change', updateSelection);
+    selectAll.addEventListener('change', () => {
+      for (const box of visibleBoxes()) box.checked = selectAll.checked;
+      updateSelection();
+    });
+    onuDeleteForm.addEventListener('submit', event => {
+      syncPage();
+      const count = visibleBoxes().filter(box => box.checked).length;
+      if (!count || !window.confirm(`Deseja excluir ${count} ONU(s) selecionada(s)?`)) event.preventDefault();
+    });
+  }
+
   const deleteForm = document.getElementById('olt-delete-form');
   document.getElementById('olt-delete')?.addEventListener('click', () => {
     const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;

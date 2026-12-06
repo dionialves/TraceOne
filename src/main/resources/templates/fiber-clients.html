@@ -8,10 +8,19 @@
   <main class="page-content availability-page">
     <div class="availability-heading"><h1>Clientes Fibra</h1></div>
     <form th:replace="~{design-system :: queryFilterForm('fiber-filters', @{/clientes/fibra}, 'Filtros de Clientes Fibra', ~{fiber-clients :: filterFields})}"></form>
+    <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
+    <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>
     <section class="card availability-host-section" aria-labelledby="fiber-title">
       <div th:replace="~{design-system :: tableHeading('fiber-title', 'ONUs', 'network', 'fiber-rows')}"></div>
       <div th:replace="~{design-system :: dataTable('ONUs', ~{fiber-clients :: sections})}"></div>
-      <nav th:replace="~{design-system :: tablePagination('Paginação de ONUs', 'fiber-pages', 'registros', 'fiber-rows', 50)}"></nav>
+      <div class="table-selection-footer">
+        <form th:if="${isAdmin}" id="fiber-delete-form" th:action="@{/clientes/fibra/excluir}" method="post">
+          <button id="fiber-delete" type="submit" class="system-button system-button-danger" disabled>
+            <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
+          </button>
+        </form>
+        <nav th:replace="~{design-system :: tablePagination('Paginação de ONUs', 'fiber-pages', 'registros', 'fiber-rows', 50)}"></nav>
+      </div>
     </section>
   </main>
 </div>
@@ -27,11 +36,18 @@
   </th:block>
   <th:block th:fragment="sections">
     <thead><tr>
+      <th th:if="${isAdmin}" scope="col" class="table-selection-cell" data-sort-disabled>
+        <input id="fiber-select-all" type="checkbox" aria-label="Selecionar todas as ONUs desta página" disabled>
+      </th>
       <th scope="col">MAC</th><th scope="col">RX ONU (dBm)</th><th scope="col">Descrição</th>
       <th scope="col">OLT</th><th scope="col">Interface PON</th><th scope="col">VLAN</th><th scope="col">Estado operacional</th>
     </tr></thead>
     <tbody id="fiber-rows">
       <tr th:each="onu : ${clients}">
+        <td th:if="${isAdmin}" class="table-selection-cell">
+          <input type="checkbox" name="onu" form="fiber-delete-form" disabled
+                 th:value="|${onu.hostId}/${onu.index}|" th:aria-label="|Selecionar ONU ${onu.mac ?: (onu.serialNumber ?: onu.index)}|">
+        </td>
         <td th:text="${onu.mac ?: (onu.serialNumber ?: '—')}"></td>
         <td th:attr="data-sort-value=${onu.signal}" th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
         <td th:text="${onu.description ?: '—'}"></td>

@@ -23,6 +23,11 @@ public class RadioClientController {
         return org.springframework.http.ResponseEntity.ok().header("X-Total-Count", Long.toString(clients.historyCount(id)))
             .body(clients.history(id, page, sort, "descending".equals(direction)));
     }
+    public record Deletion(List<String> ids) {}
+    @PostMapping("/api/clients/radio/excluir") @ResponseBody
+    public Map<String, Integer> delete(@RequestBody Deletion request) {
+        return Map.of("deleted", clients.delete(request.ids()));
+    }
     public record Binding(String login, boolean confirm) {}
     @PostMapping("/api/clients/radio/{id}/binding") @ResponseBody
     public Object bind(@PathVariable String id, @RequestBody Binding request, Principal operator) {

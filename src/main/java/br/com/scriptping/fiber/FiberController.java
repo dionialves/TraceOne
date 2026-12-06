@@ -112,6 +112,18 @@ public class FiberController {
         return "redirect:/olt/{id}";
     }
 
+    @PostMapping("/clientes/fibra/excluir")
+    String deleteOnus(@RequestParam org.springframework.util.MultiValueMap<String, String> form,
+                      RedirectAttributes redirect) {
+        try {
+            int deleted = inventory.deleteOnus(form.getOrDefault("onu", List.of()));
+            redirect.addFlashAttribute("notice", "ONUs excluídas: " + deleted + ".");
+        } catch (ResponseStatusException ex) {
+            redirect.addFlashAttribute("error", ex.getReason());
+        }
+        return "redirect:/clientes/fibra";
+    }
+
     @GetMapping("/clientes/fibra")
     String clients(@RequestParam(defaultValue = "") List<String> oltId,
                    @RequestParam(defaultValue = "") List<String> groupId,

@@ -35,10 +35,14 @@ class FiberInventoryTests {
         assertThatThrownBy(() -> inventory.delete("42")).hasMessageContaining("ONUs vinculadas");
         assertThat(inventory.clients()).hasSize(1);
 
-        jdbc.update("DELETE FROM fiber_onu WHERE host_id = '42'");
+        jdbc.update("INSERT INTO app_host(host_id, payload, synced_at) VALUES ('43', '{}', 0)");
+        jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('43')");
+        jdbc.update("INSERT INTO fiber_onu(host_id, onu_index, present) VALUES ('43', '1', TRUE)");
+        assertThat(inventory.deleteOnus(List.of("42/1"))).isEqualTo(1);
+        assertThat(inventory.clients()).extracting(FiberInventory.Onu::hostId).containsExactly("43");
         inventory.delete("42");
-        assertThat(jdbc.queryForList("SELECT host_id FROM fiber_olt", String.class)).isEmpty();
-        assertThat(jdbc.queryForList("SELECT host_id FROM app_host", String.class)).containsExactly("42");
+        assertThat(jdbc.queryForList("SELECT host_id FROM fiber_olt", String.class)).containsExactly("43");
+        assertThat(jdbc.queryForList("SELECT host_id FROM app_host", String.class)).containsExactlyInAnyOrder("42", "43");
     }
 
     @Test void rescansWithoutDuplicatesAndSupportsAnOltWithOnlyAnActiveTransceiver() throws Exception {

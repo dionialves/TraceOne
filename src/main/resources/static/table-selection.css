@@ -1,0 +1,4 @@
+.table-selection-cell { width:42px; }
+.table-selection-cell input[type=checkbox] { accent-color:var(--cyan); margin:0; vertical-align:middle; }
+.table-selection-footer { display:flex; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap; }
+.table-selection-footer > .system-pagination:not([hidden]) { margin:0 0 0 auto; min-width:0; }

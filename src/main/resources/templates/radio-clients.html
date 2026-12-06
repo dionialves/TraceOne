@@ -10,8 +10,9 @@
   <link rel="stylesheet" href="/availability.css?v=20261127-table-states">
   <th:block th:replace="~{design-system :: filters}"></th:block>
   <th:block th:replace="~{design-system :: picker}"></th:block>
+  <link rel="stylesheet" href="/table-selection.css?v=1">
   <link rel="stylesheet" href="/radio-clients.css?v=20261203-history-ap-width">
-  <script src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261203-history-date" defer></script>
+  <script src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261206-modal-delete" defer></script>
 </head><body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('radio-clients')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
@@ -28,8 +29,16 @@
 <div th:replace="~{design-system :: tableHeading('radio-list-title', 'Clientes cadastrados', 'wifi', 'radio-rows')}"></div>
 
 <div th:replace="~{design-system :: dataTable('Clientes Rádio', ~{radio-clients :: sections})}">
-<th:block th:fragment="sections"><thead><tr><th scope="col" aria-sort="none"><button type="button" data-radio-sort="client" class="system-table-sort">Cliente / MAC</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ap" class="system-table-sort">AP</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="observed" class="system-table-sort">Última observação</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="status" class="system-table-sort">Conexão</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="signal" class="system-table-sort">Sinal</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="snr" class="system-table-sort">SNR</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ccq" class="system-table-sort">TX CCQ</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="latency" class="system-table-sort">Latência</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="loss" class="system-table-sort">Perda de pacotes</button></th></tr></thead><tbody id="radio-rows"></tbody></th:block></div>
-<nav th:replace="~{design-system :: tablePagination('Paginação de clientes', 'radio-pagination', 'clientes', 'radio-rows', null)}"></nav>
+<th:block th:fragment="sections"><thead><tr>
+<th th:if="${isAdmin}" scope="col" class="table-selection-cell" data-sort-disabled>
+  <input id="radio-select-all" type="checkbox" aria-label="Selecionar todos os clientes desta página" disabled>
+</th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="client" class="system-table-sort">Cliente / MAC</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ap" class="system-table-sort">AP</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="observed" class="system-table-sort">Última observação</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="status" class="system-table-sort">Conexão</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="signal" class="system-table-sort">Sinal</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="snr" class="system-table-sort">SNR</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ccq" class="system-table-sort">TX CCQ</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="latency" class="system-table-sort">Latência</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="loss" class="system-table-sort">Perda de pacotes</button></th></tr></thead><tbody id="radio-rows"></tbody></th:block></div>
+<div class="table-selection-footer">
+  <button th:if="${isAdmin}" id="radio-delete" type="button" class="system-button system-button-danger" disabled>
+    <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
+  </button>
+  <nav th:replace="~{design-system :: tablePagination('Paginação de clientes', 'radio-pagination', 'clientes', 'radio-rows', null)}"></nav>
+</div>
 </section></main></div>
 <dialog th:replace="~{design-system :: standardModal('radio-dialog', null, 'Cliente Rádio',
     'Identificação do cliente e informações de conexão.', 'radio-close', 'Dados do cliente',
@@ -68,7 +77,9 @@
 <p id="radio-dialog-state" role="status" aria-live="polite"></p>
 </th:block>
 <th:block th:fragment="clientActions">
-  <button id="radio-delete" type="button" class="system-button system-button-danger" title="Exclusão indisponível para clientes rádio" disabled><svg th:replace="~{shell :: icon('trash-2')}"></svg>Excluir</button>
+  <button th:if="${isAdmin}" id="radio-client-delete" type="button" class="system-button system-button-danger">
+    <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
+  </button>
   <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Cancelar', 'close', false, false)}"></button>
 </th:block>
 </dialog>

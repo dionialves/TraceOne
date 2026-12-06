@@ -293,6 +293,50 @@ public class RadioClientService {
         }
         return result;
     }
+    public int delete(List<String> ids) {
+        if (ids == null || ids.isEmpty() || ids.size() > 50
+                || ids.stream().anyMatch(id -> id == null || id.isBlank() || id.length() > 36)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione de 1 a 50 clientes rádio.");
+        }
+        return locked(() -> {
+            int deleted = 0;
+            for (String client : new LinkedHashSet<>(ids)) {
+                var latencies = rows("""
+                    SELECT l.* FROM radio_latency l
+                    WHERE EXISTS (SELECT 1 FROM radio_observation o
+                        WHERE o.client_id = ? AND o.visit_id = l.visit_id AND o.mac = l.mac)
+                    OR EXISTS (SELECT 1 FROM radio_collection c
+                        WHERE c.client_id = ? AND c.visit_id = l.visit_id AND c.mac = l.mac)
+                    """, client, client);
+                db.update("DELETE FROM radio_collection WHERE client_id = ?", client);
+                db.update("DELETE FROM radio_observation WHERE client_id = ?", client);
+                db.update("DELETE FROM radio_mac_binding WHERE client_id = ?", client);
+                for (var latency : latencies) deleteUnreferencedLatency(latency);
+                deleted += db.update("DELETE FROM radio_client WHERE id = ?", client);
+            }
+            return deleted;
+        });
+    }
+
+    private void deleteUnreferencedLatency(Map<String, Object> latency) {
+        Object visit = latency.get("visit_id"), mac = latency.get("mac");
+        Object observation = decode(latency.get("data")).get("observationAt");
+        // Reused MACs can have collections for different clients in the same visit.
+        boolean shared;
+        if (observation instanceof Number at) {
+            shared = one("SELECT id FROM radio_observation WHERE visit_id = ? AND mac = ? AND measured_at = ?",
+                visit, mac, at.longValue()) != null || one("""
+                SELECT id FROM radio_collection
+                WHERE visit_id = ? AND mac = ? AND observed_from <= ? AND observed_to >= ?
+                """, visit, mac, at.longValue(), at.longValue()) != null;
+        } else {
+            shared = one("SELECT id FROM radio_collection WHERE visit_id = ? AND mac = ?", visit, mac) != null
+                || one("SELECT id FROM radio_observation WHERE visit_id = ? AND mac = ?", visit, mac) != null;
+        }
+        if (!shared) db.update("DELETE FROM radio_latency WHERE visit_id = ? AND mac = ? AND tested_at = ?",
+            visit, mac, latency.get("tested_at"));
+    }
+
     public long historyCount(String client) {
         var visible = visibleHosts();
         return rows("SELECT host_id FROM radio_collection WHERE client_id = ?", client).stream().filter(row -> visible.contains(row.get("host_id"))).count();

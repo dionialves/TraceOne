@@ -54,6 +54,26 @@ class RadioClientServiceTests {
         service.persistCollection(batch, resolved);
     }
     @SuppressWarnings("unchecked") Map<String, Object> data(Map<String, Object> collection) { return (Map<String, Object>) collection.get("data"); }
+    @Test void deletesClientHistoryAndKeepsOtherClientsInTheSameVisit() {
+        var visit = batch("ap1", List.of(sample(MAC, now - 10000, "-60", "alice"),
+            sample(MAC, now, "-61", "alice"), sample(OTHER, now - 10000, "-70", "bob"),
+            sample(OTHER, now, "-71", "bob")));
+        persist(visit);
+        for (String mac : List.of(MAC, OTHER)) {
+            db.update("INSERT INTO radio_latency(visit_id, mac, tested_at, data) VALUES (?, ?, ?, ?)",
+                visit.id(), mac, now, "{}");
+        }
+        String alice = db.queryForObject("SELECT id FROM radio_client WHERE login = 'alice'", String.class);
+        assertThat(service.historyCount(alice)).isEqualTo(1);
+        assertThat(service.delete(List.of(alice))).isEqualTo(1);
+        assertThat(service.historyCount(alice)).isZero();
+        for (String table : List.of("radio_mac_binding", "radio_observation", "radio_collection", "radio_latency")) {
+            assertThat(db.queryForList("SELECT DISTINCT mac FROM " + table, String.class))
+                .as(table).containsExactly(OTHER);
+        }
+        assertThat(db.queryForList("SELECT login FROM radio_client", String.class)).containsExactly("bob");
+    }
+
     @Test void listUsesFiveQueriesRegardlessOfHistorySizeAndMatchesHistoryDetails() {
         for (int i = 0; i < 25; i++) {
             complete("ap1", MAC, now - 50000 + i * 1000, "alice");

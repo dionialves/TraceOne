@@ -25,8 +25,8 @@ class RadioClientPageTests {
         assertThat(html).contains("Clientes Rádio", "hosts-table", "form-dialog", "role=\"tablist\"", "aria-controls=\"radio-history\"", "Vincular login");
         assertThat(html).contains("Informações do cliente", "Visão geral", "Histórico", "Sinal (RSSI)",
             "id=\"radio-summary-signal\"", "id=\"radio-summary-status\"", "id=\"radio-summary-latency\"", "id=\"radio-summary-loss\"");
-        assertThat(html).contains("form-dialog-footer", "id=\"radio-cancel\"",
-            "id=\"radio-delete\"", "system-button-danger", "Exclusão indisponível para clientes rádio");
+        assertThat(html).contains("form-dialog-footer", "id=\"radio-cancel\"")
+            .doesNotContain("id=\"radio-delete\"", "id=\"radio-select-all\"", "id=\"radio-client-delete\"");
         assertThat(html).doesNotContain("Copiar todos", "radio-copy-all", "Identificação e status", "Métricas por coleta", "id=\"radio-summary-ap\"", "id=\"radio-summary-date\"",
             "id=\"radio-summary-connection\"", "id=\"radio-summary-interface\"");
         assertThat(html.split("id=\"radio-overview\"", -1)).hasSize(2);
@@ -36,6 +36,18 @@ class RadioClientPageTests {
             "form-dialog-footer", "id=\"radio-collection-cancel\"");
         assertThat(html).doesNotContain("id=\"radio-collection-delete\"");
     }
+    @Test @WithMockUser(roles = "ADMIN")
+    void administratorCanSelectAndDeleteClients() throws Exception {
+        String html = mvc.perform(get("/clientes/radio")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(html).contains("id=\"radio-select-all\"", "id=\"radio-delete\"", "id=\"radio-pagination\"");
+        assertThat(html).containsSubsequence("form-dialog-footer", "id=\"radio-client-delete\"", "id=\"radio-cancel\"");
+        org.mockito.Mockito.when(clients.delete(java.util.List.of("client-1"))).thenReturn(1);
+        mvc.perform(post("/api/clients/radio/excluir")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .contentType("application/json").content("{\"ids\":[\"client-1\"]}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(1));
+    }
+
     @Test void bindingStartsAtConfirmationEvenIfAnOlderClientSendsADate() throws Exception {
         long before = System.currentTimeMillis();
         mvc.perform(post("/api/clients/radio/client-1/binding")
