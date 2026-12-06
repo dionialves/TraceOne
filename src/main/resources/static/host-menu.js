@@ -44,7 +44,8 @@ window.HostMenu = (() => {
   }
 
   function attach(link, container, {
-    ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen, availabilityUrl, onApConnection, onApLatency, showWinBox = true
+    ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen,
+    availabilityUrl, onApConnection, onApLatency, onApDelete, showWinBox = true
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
@@ -74,6 +75,7 @@ window.HostMenu = (() => {
       activity: '<use href="/icons.svg#activity"></use>',
       alert: '<use href="/icons.svg#alert"></use>',
       refresh: '<use href="/icons.svg#refresh"></use>',
+      trash: '<use href="/icons.svg#trash"></use>',
       pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>'
     };
     function action(group, label, href, icon, handler) {
@@ -128,6 +130,9 @@ window.HostMenu = (() => {
         const ap = section('Access Point');
         action(ap, 'Conectar', null, 'refresh', onApConnection).id = 'ap-menu-connect';
         action(ap, 'Executar avaliação de latência', null, 'pulse', onApLatency);
+        if (onApDelete) {
+          action(ap, 'Excluir', null, 'trash', onApDelete).classList.add('equipment-action-danger');
+        }
       } else if (hostId && window.AccessPointLinks) {
         const ap = section('Access Point');
         ap.hidden = true;
