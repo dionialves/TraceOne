@@ -37,56 +37,23 @@
     <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>
     <section id="olt-monitoring" th:data-url="@{/olt/{id}/monitoramento(id=${olt.id})}" th:data-availability-url="@{/api/hosts/{id}/availability(id=${olt.id},minutes=1440)}"
              th:with="hasOnuCollection=${onuData != null and olt.lastScan != null}" aria-label="Indicadores da OLT">
-      <div class="olt-summary equipment-metrics">
+      <div class="olt-summary">
         <section th:replace="~{availability-components :: metrics}"></section>
-        <section class="olt-panel olt-rx-distribution" aria-labelledby="olt-rx-distribution-title">
-          <h3 id="olt-rx-distribution-title"><svg th:replace="~{shell :: icon('chart-column')}"></svg>Potência RX das ONUs</h3>
-          <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
-          <th:block th:if="${hasOnuCollection}" th:with="signal=${onuData.signals}, total=${signal.total()}">
-            <p th:if="${total == 0}">Nenhuma leitura de potência RX na escala.</p>
-            <th:block th:if="${total > 0}"
-                      th:with="greenEnd=${signal.green * 100.0 / total},
-                               blueEnd=${(signal.green + signal.blue) * 100.0 / total},
-                               orangeEnd=${(signal.green + signal.blue + signal.orange) * 100.0 / total},
-                               stops=|var(--olt-rx-green) 0 ${greenEnd}%, var(--olt-rx-blue) ${greenEnd}% ${blueEnd}%, var(--olt-rx-orange) ${blueEnd}% ${orangeEnd}%, var(--olt-rx-red) ${orangeEnd}% 100%|">
-              <div th:replace="~{design-system :: donutChart(${stops}, ${total}, 'ONUs',
-                  |${total} ONUs com leitura de potência RX na escala|,
-                  ~{fiber-olt :: rxDistributionLegend(${signal})})}"></div>
-            </th:block>
-          </th:block>
-        </section>
-        <section class="olt-panel olt-capacity" aria-labelledby="olt-capacity-title">
-          <h3 id="olt-capacity-title"><svg th:replace="~{shell :: icon('layers')}"></svg>Capacidade de ONUs</h3>
-          <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
-          <th:block th:if="${hasOnuCollection}" th:with="capacity=${olt.onuCapacity()}, counts=${onuData.counts}">
-            <th:block th:with="valid=${capacity != null and counts.total <= capacity},
-                               online=${valid ? counts.online * 100.0 / capacity : 0},
-                               offlineEnd=${valid ? (counts.online + counts.offline) * 100.0 / capacity : 0},
-                               occupied=${valid ? counts.total * 100.0 / capacity : 0},
-                               percent=|${#numbers.formatDecimal(online, 1, 'POINT', 1, 'COMMA')}%|,
-                               stops=|var(--olt-capacity-online) 0 ${online}%, var(--olt-capacity-offline) ${online}% ${offlineEnd}%, var(--olt-unknown) ${offlineEnd}% ${occupied}%, var(--olt-track) ${occupied}% 100%|">
-              <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent}, 'online',
-                  |${percent} da capacidade com ONUs online|,
-                  ~{fiber-olt :: capacityLegend(${counts}, ${capacity}, ${valid})})}"></div>
-            </th:block>
-            <p th:if="${capacity != null and counts.total > capacity}">O total de ONUs excede a capacidade registrada.</p>
-          </th:block>
-        </section>
       </div>
       <div class="olt-host-history">
         <section th:replace="~{availability-components :: equipmentAvailabilityChart}"></section>
         <section th:replace="~{availability-components :: equipmentLatencyChart}"></section>
       </div>
       <div class="olt-grid olt-metrics app-surface-adaptive">
-        <article th:replace="~{fiber-olt :: metricCard('cpu', 'CPU', 'activity')}"></article>
-        <article th:replace="~{fiber-olt :: metricCard('memory', 'Memória', 'layers')}"></article>
-        <article th:replace="~{fiber-olt :: metricCard('temperature', 'Temperatura', 'pulse')}"></article>
-        <article th:replace="~{fiber-olt :: metricCard('uptime', 'Uptime', 'clock-3')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('cpu', 'CPU')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('memory', 'Memória')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('temperature', 'Temperatura')}"></article>
+        <article th:replace="~{fiber-olt :: metricCard('uptime', 'Uptime')}"></article>
       </div>
       <div class="olt-network-charts">
         <article class="olt-panel" data-chart="traffic">
           <div class="olt-traffic-heading">
-            <h3><svg th:replace="~{shell :: icon('arrows-left-right')}"></svg>Tráfego por interface</h3>
+            <h3>Tráfego por interface</h3>
             <div class="olt-interface">
               <label for="olt-traffic-interface">Interface</label>
               <select id="olt-traffic-interface" disabled></select>
@@ -102,7 +69,7 @@
         <th:block th:if="${hasOnuCollection}">
           <section class="olt-panel olt-pon-chart" aria-labelledby="olt-pon-title">
             <div class="olt-pon-heading">
-              <h3 id="olt-pon-title"><svg th:replace="~{shell :: icon('chart-column')}"></svg>Distribuição de ONUs por PON</h3>
+              <h3 id="olt-pon-title">Distribuição de ONUs por PON</h3>
               <ul class="olt-legend" aria-label="Ocupação das posições">
                 <li class="olt-pon-online">ONUs online</li>
                 <li class="olt-pon-offline">ONUs offline</li>
@@ -148,6 +115,39 @@
             </figure>
           </section>
         </th:block>
+        <section class="olt-panel olt-rx-distribution" aria-labelledby="olt-rx-distribution-title">
+          <h3 id="olt-rx-distribution-title">Potência RX das ONUs</h3>
+          <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
+          <th:block th:if="${hasOnuCollection}" th:with="signal=${onuData.signals}, total=${signal.total()}">
+            <p th:if="${total == 0}">Nenhuma leitura de potência RX na escala.</p>
+            <th:block th:if="${total > 0}"
+                      th:with="greenEnd=${signal.green * 100.0 / total},
+                               blueEnd=${(signal.green + signal.blue) * 100.0 / total},
+                               orangeEnd=${(signal.green + signal.blue + signal.orange) * 100.0 / total},
+                               stops=|var(--olt-rx-green) 0 ${greenEnd}%, var(--olt-rx-blue) ${greenEnd}% ${blueEnd}%, var(--olt-rx-orange) ${blueEnd}% ${orangeEnd}%, var(--olt-rx-red) ${orangeEnd}% 100%|">
+              <div th:replace="~{design-system :: donutChart(${stops}, ${total}, '',
+                  |${total} ONUs com leitura de potência RX na escala|,
+                  ~{fiber-olt :: rxDistributionLegend(${signal})})}"></div>
+            </th:block>
+          </th:block>
+        </section>
+        <section class="olt-panel olt-capacity" aria-labelledby="olt-capacity-title">
+          <h3 id="olt-capacity-title">Capacidade de ONUs</h3>
+          <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
+          <th:block th:if="${hasOnuCollection}" th:with="capacity=${olt.onuCapacity()}, counts=${onuData.counts}">
+            <th:block th:with="valid=${capacity != null and counts.total <= capacity},
+                               online=${valid ? counts.online * 100.0 / capacity : 0},
+                               offlineEnd=${valid ? (counts.online + counts.offline) * 100.0 / capacity : 0},
+                               occupied=${valid ? counts.total * 100.0 / capacity : 0},
+                               percent=|${#numbers.formatDecimal(online, 1, 'POINT', 1, 'COMMA')}%|,
+                               stops=|var(--olt-capacity-online) 0 ${online}%, var(--olt-capacity-offline) ${online}% ${offlineEnd}%, var(--olt-unknown) ${offlineEnd}% ${occupied}%, var(--olt-track) ${occupied}% 100%|">
+              <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent}, '',
+                  |${percent} da capacidade com ONUs online|,
+                  ~{fiber-olt :: capacityLegend(${counts}, ${capacity}, ${valid})})}"></div>
+            </th:block>
+            <p th:if="${capacity != null and counts.total > capacity}">O total de ONUs excede a capacidade registrada.</p>
+          </th:block>
+        </section>
       </div>
     </section>
     <div id="olt-chart-tooltip" class="olt-chart-tooltip olt-floating-tooltip" role="tooltip" hidden></div>
@@ -171,12 +171,8 @@
       <li th:replace="~{design-system :: donutCount('olt-capacity-free', 'Disponível', ${capacity - counts.total}, ${total})}"></li>
     </th:block>
   </ul>
-  <article th:fragment="metricCard(key, label, icon)" class="olt-panel" th:data-chart="${key}">
-    <h3>
-      <th:block th:if="${key == 'temperature'}" th:insert="~{fiber-olt :: thermometer}"></th:block>
-      <th:block th:unless="${key == 'temperature'}" th:insert="~{shell :: icon(${icon})}"></th:block>
-      <span th:text="${label}"></span>
-    </h3>
+  <article th:fragment="metricCard(key, label)" class="olt-panel" th:data-chart="${key}">
+    <h3 th:text="${label}"></h3>
     <div class="olt-instant-reading">
       <span data-no-reading>Sem dados</span>
       <th:block th:switch="${key}">
@@ -222,12 +218,6 @@
     <li class="olt-metric-used"><span>Em uso</span><strong data-metric-used></strong></li>
     <li th:unless="${key == 'memory'}" class="olt-metric-free"><span>Livre</span><strong data-metric-free></strong></li>
   </ul>
-  <svg th:fragment="thermometer" class="ui-icon olt-thermometer" viewBox="0 0 24 24" aria-hidden="true">
-    <path d="M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0Z" fill="none"
-          stroke="currentColor" stroke-width="1.6"></path>
-    <path d="M12 8v10" fill="none" stroke="var(--olt-online)" stroke-width="2" stroke-linecap="round"></path>
-    <circle cx="12" cy="18" r="2.1" fill="var(--olt-online)"></circle>
-  </svg>
   <th:block th:fragment="ponSegment(state, count)">
     <span th:if="${count > 0}" th:class="${state}" th:style="|width: ${count * 100.0 / 128}%|"
           aria-hidden="true"></span>

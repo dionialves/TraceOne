@@ -65,9 +65,9 @@ class FiberPageTests {
             .andExpect(content().string(containsString("/api/hosts/42/availability?minutes=1440")))
             .andExpect(content().string(matchesPattern("(?s).*olt-summary.*Disponibilidade Operacional"
                 + ".*Disponibilidade Técnica.*Perda de Pacotes.*Média de Latência"
-                + ".*Potência RX das ONUs.*Capacidade de ONUs.*olt-host-history.*Disponibilidade Técnica e Operacional"
+                + ".*olt-host-history.*Disponibilidade Técnica e Operacional"
                 + ".*Latência e Perda de Pacotes.*data-chart=\"cpu\".*olt-network-charts"
-                + ".*Tráfego por interface.*Distribuição de ONUs por PON.*")))
+                + ".*Tráfego por interface.*Distribuição de ONUs por PON.*Potência RX das ONUs.*Capacidade de ONUs.*")))
             .andExpect(content().string(containsString("data-chart=\"cpu\"")))
             .andExpect(content().string(containsString("data-metric-total")))
             .andExpect(content().string(containsString("data-metric-free")))
