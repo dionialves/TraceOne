@@ -59,6 +59,13 @@ public class AccessPointController {
     }
     @GetMapping("/api/ap/{id}/configuration") @ResponseBody
     public ResponseEntity<?> configuration(@PathVariable String id) { return fresh(service.configuration(id)); }
+    @GetMapping("/api/ap/{id}/latest") @ResponseBody
+    public ResponseEntity<?> latest(@PathVariable String id) { return fresh(service.latestReadings(id)); }
+    @GetMapping("/api/ap/{id}/wireless/latest") @ResponseBody
+    public ResponseEntity<?> latestWireless(@PathVariable String id) {
+        return service.latestWireless(id).map(this::fresh)
+            .orElseGet(() -> ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build());
+    }
     @DeleteMapping("/api/ap/{id}") @ResponseBody
     public ResponseEntity<?> delete(@PathVariable String id) { service.delete(id); return fresh(Map.of("deleted", true)); }
     private ResponseEntity<?> fresh(Object body) { return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body); }

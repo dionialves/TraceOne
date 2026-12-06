@@ -102,6 +102,14 @@ public class AccessPointService {
         return configuration(id);
     }
     public synchronized void delete(String id) { pageHost(id); repository.delete(id); }
+    public Optional<EquipmentProvider.Snapshot> latestWireless(String id) {
+        return Optional.ofNullable(latestReadings(id).wireless());
+    }
+    public AccessPointRepository.LatestReadings latestReadings(String id) {
+        pageHost(id);
+        return repository.latestReadings(id);
+    }
+
     public EquipmentProvider.Snapshot read(String id, String section, String selectedInterface) {
         var host = host(id);
         var c = authentication.view(id);
@@ -116,9 +124,8 @@ public class AccessPointService {
         if (!provider.capabilities().contains(section)) throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Recurso não suportado.");
         var result = provider.read(host, section, selectedInterface);
         if (result.warning() == null || result.warning().isBlank()) {
-            String model = section.equals("overview") && !result.rows().isEmpty() ? result.rows().getFirst().get("board-name") : null;
-            if (section.equals("overview") || section.equals("wireless"))
-                repository.observation(id, model, section.equals("wireless") ? (int) result.rows().stream().filter(row -> !"disconnected".equals(row.get("connection-status"))).count() : null, result.measuredAt());
+            if (section.equals("overview") || section.equals("interfaces")) repository.sectionObservation(id, section, result);
+            if (section.equals("wireless")) repository.wirelessObservation(id, result);
         }
         return result;
     }

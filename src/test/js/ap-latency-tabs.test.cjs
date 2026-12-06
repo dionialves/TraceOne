@@ -65,7 +65,7 @@ function harness() {
   };
   installPagination(context, nodes, {'latency-pagination': [], 'latency-final-pagination': []});
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/ap-latency.js', 'utf8'), context);
-  return { nodes, queue, timers, requests, async tick(delay) {
+  return { nodes, queue, timers, requests, open:context.window.ApLatency.open, async tick(delay) {
     const entry = [...timers].find(([, timer]) => timer.delay === delay);
     assert.ok(entry, `timer ${delay} not found`);
     timers.delete(entry[0]); await entry[1].callback(); await flush();
@@ -80,7 +80,7 @@ const view = (id = 'one', samples = true) => ({ id, startedAt: 100000, endsAt: 1
 ] });
 async function openAndStart(h) {
   h.queue.push({ body: [ap, customer], time: 100000 });
-  await h.nodes['ap-latency-open'].fire('click');
+  await h.open();
   assert.equal(h.nodes['latency-results-tab'].disabled, true);
   h.queue.push({ body: view('one', false), time: 100000 }, { body: view(), time: 101000 });
   await h.nodes['ap-latency-start'].fire('click'); await flush();
@@ -129,7 +129,7 @@ test('expiration clears results and disables results tab after five minutes', as
 test('cancelling invalidates a late final response and keeps results disabled', async () => {
   const h = harness();
   h.queue.push({ body: [ap, customer], time: 100000 });
-  await h.nodes['ap-latency-open'].fire('click');
+  await h.open();
   let resolve;
   const wait = new Promise(done => { resolve = done; });
   h.queue.push({ body: view('one', false), time: 100000 }, { wait, time: 164000 });
@@ -176,7 +176,7 @@ test('results retain all 23 clients and the AP through filtering and tab navigat
 test('selected packet count is sent to backend, locked during execution and restored after completion', async () => {
   const h = harness();
   h.queue.push({ body: [ap, customer], time: 100000 });
-  await h.nodes['ap-latency-open'].fire('click');
+  await h.open();
   h.nodes['latency-packets'].value = '5';
   await h.nodes['latency-packets'].fire('change');
   assert.equal(h.nodes['latency-packet-target'].textContent, '5');

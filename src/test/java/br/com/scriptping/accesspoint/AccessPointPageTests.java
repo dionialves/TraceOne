@@ -16,7 +16,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
-import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 @WebMvcTest(AccessPointController.class)
@@ -38,7 +37,7 @@ class AccessPointPageTests {
             .andExpect(content().string(containsString("3 clientes com maior latência adicional")))
             .andExpect(content().string(containsString("/ap/42")));
     }
-    @Test void rendersUbiquitiWithoutVersionChoiceAndHidesWinbox() throws Exception {
+    @Test void rendersUbiquitiWithoutVersionChoiceAndUsesSharedMenu() throws Exception {
         when(service.pageHost("42")).thenReturn(new Host("42", "LiteBeam", "192.0.2.42", List.of()));
         when(service.configuration("42")).thenReturn(new AccessPointService.ConfigurationView(
             "42", "LiteBeam", "192.0.2.42", "Ubiquiti", "reader", 22, true, true, "ACTIVE", "", false));
@@ -47,7 +46,8 @@ class AccessPointPageTests {
             .andExpect(content().string(containsString("Ubiquiti · Access Point")))
             .andExpect(content().string(not(containsString("id=\"ap-config-host-link\""))))
             .andExpect(content().string(not(containsString("RouterOS 6.x"))))
-            .andExpect(content().string(matchesPattern("(?s).*<button[^>]*id=\"ap-winbox\"[^>]*hidden=\"hidden\"[^>]*>.*")));
+            .andExpect(content().string(containsString("/ap-actions.js")))
+            .andExpect(content().string(not(containsString("id=\"ap-settings-menu\""))));
     }
 
     @Test void rendersHostAndSharedNavigationWithoutExposingCredentials() throws Exception {

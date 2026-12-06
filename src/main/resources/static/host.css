@@ -17,7 +17,6 @@
 .host-chart svg { width:100%; height:170px; display:block; }
 .host-chart { margin-top:20px; background:#122130; padding:15px; border-radius:10px; }
 .host-chart p,.host-note { font-size:.85rem; opacity:.75; }
-#live-error { background:#502c32; color:#ffd6da; padding:16px; border-radius:8px; }
 .host-page [hidden] { display:none !important; }
 
 .interface-table tbody tr { cursor:pointer; }
@@ -32,7 +31,6 @@
 
 .host-page .availability-heading { margin-top:16px; }
 .host-page .metric-card { padding:20px; }
-.host-page #host-period-filter label { display:flex; flex-direction:column; align-items:stretch; }
 
 .host-page #host-overview > .availability-timeseries { margin:0 0 20px; }
 .host-page .diagnostic-charts .chart-card { margin-top:0; }
@@ -50,6 +48,8 @@
 .host-page .wireless-table td:nth-child(n+3) { font-variant-numeric:tabular-nums; }
 .host-page .wireless-table td:first-child button:hover { color:#06b6d4; }
 .host-page .host-list-panel .host-heading { margin-bottom:14px; }
+.host-page .host-list-panel .host-heading > .system-table-heading { margin:0; }
+.host-page .host-list-panel .host-heading > .system-button { margin-inline-start:auto; }
 @media(max-width:760px) { .host-page .host-list-panel { padding:14px; } }
 
 .wireless-modal #wireless-modal-subtitle { color:#a8bdd0; font-size:13px; }
@@ -75,7 +75,7 @@
 .host-hero > div { flex:1; min-width:0; }
 .host-hero { display:flex; justify-content:space-between; align-items:center; gap:24px; }
 .host-hero h1 { font-size:28px; margin:6px 0; }
-.host-hero p { font-size:12px; color:#a8bdd0; margin:6px 0; }
+.host-hero p:where(.eyebrow, .host-meta > p, .equipment-kind) { font-size:12px; color:#a8bdd0; margin:6px 0; }
 .host-page .equipment-identity { display:flex; align-items:center; gap:14px; width:35%; min-width:240px; padding:12px 16px; margin:0; border:1px solid #164253; background:#082231; border-radius:10px; }
 .equipment-icon svg { width:28px; height:28px; color:#22d3ee; }
 .equipment-identity h2 { font-size:16px; margin:0; }
@@ -84,8 +84,6 @@
 .equipment-status { display:inline-block; border:0; border-radius:0; padding:0; background:transparent; color:#a8bdd0; font-size:12px; line-height:18px; }
 [data-api="online"] #equipment-api,#equipment-online[data-state="online"] { color:#59dfbb; }
 [data-api="unavailable"] #equipment-api,#equipment-online[data-state="offline"] { color:#ffa3a3; }
-.host-page #host-period-filter { display:flex; align-items:center; margin:8px 0 0; padding:6px 10px; min-height:0; }
-.host-page #host-period-filter label { flex-direction:row; flex-wrap:nowrap; align-items:center; width:auto; }
 .host-metrics { margin-top:12px; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; }
 .host-page .host-metrics .availability-grid,.host-live-metrics { display:contents; }
 .host-page .host-metrics .metric-card {
@@ -207,11 +205,6 @@
   .host-page .host-hero { align-items:stretch; }
 }
 .host-metrics { grid-auto-rows:1fr; }
-.host-page #host-period-filter { flex-direction:row; gap:8px; }
-.host-page #history-range { align-self:center; margin:0; }
-@media(max-width:700px) {
-  .host-page #history-range { flex-basis:100%; padding:0; border:0; }
-}
 
 @container (max-width:280px) {
   #signal-distribution { grid-template-columns:minmax(0,1fr); align-content:center; }

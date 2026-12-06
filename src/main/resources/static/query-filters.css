@@ -7,8 +7,7 @@
   background:linear-gradient(110deg,#092334,#081e2d);
   overflow:visible;
 }
-.availability-page .query-filter-row,
-.host-page #host-period-filter.query-filter-row {
+.availability-page .query-filter-row {
   display:flex;
   flex-wrap:wrap;
   align-items:end;
@@ -17,8 +16,7 @@
 }
 .availability-page .query-filter-row { margin-bottom:0; }
 .availability-page form.query-filter-bar { margin-bottom:24px; }
-.availability-page .query-filter-row > .query-filter-field,
-.host-page #host-period-filter .query-filter-field {
+.availability-page .query-filter-row > .query-filter-field {
   position:relative;
   display:flex;
   flex-direction:column;
@@ -68,8 +66,7 @@
 }
 .availability-page .query-filter-row .query-filter-field > select,
 .availability-page .query-filter-row .query-filter-field > details > summary,
-.availability-page .query-filter-row .group-picker-trigger,
-.host-page #host-period-filter .query-filter-field > select {
+.availability-page .query-filter-row .group-picker-trigger {
   box-sizing:border-box;
   width:100%;
   min-width:0;
@@ -103,14 +100,11 @@
   text-overflow:ellipsis;
 }
 .query-filter-row .group-picker-trigger > svg { flex-shrink:0; }
-.host-page #host-period-filter.query-filter-bar { padding:16px 26px; margin:8px 0 24px; }
 .availability-page .query-filter-row > .availability-range { flex:1 1 260px; }
 @media(max-width:760px) {
   .availability-page .query-filter-bar { padding:16px; }
-  .availability-page .query-filter-row,
-  .host-page #host-period-filter.query-filter-row { gap:18px; }
-  .availability-page .query-filter-row > .query-filter-field,
-  .host-page #host-period-filter .query-filter-field { flex:1 1 100%; width:100%; }
+  .availability-page .query-filter-row { gap:18px; }
+  .availability-page .query-filter-row > .query-filter-field { flex:1 1 100%; width:100%; }
   .query-filter-row > .query-filter-field + .query-filter-field::before { display:none; }
 }
 

@@ -44,7 +44,7 @@ window.HostMenu = (() => {
   }
 
   function attach(link, container, {
-    ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen, availabilityUrl
+    ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen, availabilityUrl, onApConnection, onApLatency, showWinBox = true
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
@@ -73,6 +73,7 @@ window.HostMenu = (() => {
       map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15"/>',
       activity: '<use href="/icons.svg#activity"></use>',
       alert: '<use href="/icons.svg#alert"></use>',
+      refresh: '<use href="/icons.svg#refresh"></use>',
       pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>'
     };
     function action(group, label, href, icon, handler) {
@@ -112,7 +113,7 @@ window.HostMenu = (() => {
       const url = winboxUrl(ip);
       const browser = action(access, 'Navegador', url?.replace(/^winbox:/, 'http:'), 'browser');
       if (url) { browser.target = '_blank'; browser.rel = 'noopener noreferrer'; }
-      const winbox = action(access, 'WinBox', url, 'window');
+      if (showWinBox) action(access, 'WinBox', url, 'window').disabled = !url;
       for (const [label, protocol] of [['SSH', 'ssh'], ['Telnet', 'telnet']]) {
         const item = action(access, label, null, 'terminal', () => openTerminal(protocol, hostId));
         item.disabled = !hostId;
@@ -122,8 +123,12 @@ window.HostMenu = (() => {
         try { await navigator.clipboard.writeText(String(ip).trim()); window.notify?.('IP copiado'); }
         catch { window.notify?.('Não foi possível copiar o IP. Verifique a permissão da área de transferência.', 'error'); }
       });
-      for (const item of [browser, winbox, copy]) item.disabled = !url;
-      if (hostId && window.AccessPointLinks) {
+      for (const item of [browser, copy]) item.disabled = !url;
+      if (hostId && onApConnection) {
+        const ap = section('Access Point');
+        action(ap, 'Conectar', null, 'refresh', onApConnection).id = 'ap-menu-connect';
+        action(ap, 'Executar avaliação de latência', null, 'pulse', onApLatency);
+      } else if (hostId && window.AccessPointLinks) {
         const ap = section('Access Point');
         ap.hidden = true;
         const details = action(ap, 'Abrir painel', '#', 'window');
@@ -161,7 +166,7 @@ window.HostMenu = (() => {
       if (event.key === 'End') next = items.length - 1;
       if (next !== undefined) { event.preventDefault(); items[next]?.focus(); }
     });
-    link.href = fallbackUrl || '#';
+    if (link.tagName !== 'BUTTON') link.href = fallbackUrl || '#';
     link.setAttribute('class', `${link.getAttribute?.('class') || link.className?.baseVal || link.className || ''} host-action-link`);
     link.setAttribute('aria-haspopup', 'menu');
     link.setAttribute('aria-expanded', 'false');

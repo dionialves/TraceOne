@@ -5,12 +5,16 @@ import br.com.scriptping.ingestion.CollectorClient;
 import br.com.scriptping.ixc.IxcClient;
 import java.util.*;
 import java.time.Clock;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @org.springframework.stereotype.Service
 public class LatencyAssessmentService {
+    private static final Logger log = LoggerFactory.getLogger(LatencyAssessmentService.class);
     private final AccessPointService aps;
     private final IxcClient ixc;
     private final ClientPingSessions pings;
@@ -62,6 +66,12 @@ public class LatencyAssessmentService {
         var snapshot = aps.read(host, "wireless", null);
         if (snapshot.warning() != null && !snapshot.warning().isBlank())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, snapshot.warning());
+        // The scheduled radio collection also uses this preparation. Capture overview once per assessment.
+        try {
+            aps.read(host, "overview", null);
+        } catch (ResponseStatusException | DataAccessException error) {
+            log.warn("Não foi possível atualizar a visão geral do AP {} durante a avaliação: {}", host, error.getMessage());
+        }
         var macs = new LinkedHashSet<String>();
         var unidentified = new ArrayList<Target>();
         for (var row : snapshot.rows()) {

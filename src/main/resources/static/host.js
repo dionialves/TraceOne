@@ -5,7 +5,8 @@
   const base = '/api/hosts/' + encodeURIComponent(root.dataset.hostId);
   let ccqLabel = root.dataset.manufacturer === 'Ubiquiti' ? 'CCQ' : 'TX CCQ';
   const signalPolicy = window.HostSignal.policy();
-  let initialTab = true, overviewAt = 0, wirelessAvailable = false;
+  let liveEnabled = false;
+  let overviewAt = 0, wirelessAvailable = false, hasLiveWirelessReading = false;
   let lastValidAt = null, interfacesAt = 0, interfacesAvailable = false;
   let tab = 'interfaces', interfaces = [], clients = [], traffic = [];
   let interfaceCounters = new Map();
@@ -46,7 +47,7 @@
     }
     return value;
   }
-  let previousSummary = null;
+  let previousSummary = null, recordedClientCount = null;
   function clientTrend(id, delta, change) {
     const trend = $(id);
     trend.hidden = !delta;
@@ -56,22 +57,23 @@
     trend.dataset.change = change;
   }
   function signalSummary() {
+    const hasReading = wirelessMeasuredAt != null;
     const summary = signalPolicy.summarize(clients);
-    $('connected-clients').textContent = wirelessAvailable ? summary.total : '—';
-    $('weak-clients').textContent = wirelessAvailable ? summary.counts[2] + summary.counts[3] : '—';
+    $('connected-clients').textContent = hasReading ? summary.total : recordedClientCount ?? '—';
+    $('weak-clients').textContent = hasReading ? summary.counts[2] + summary.counts[3] : '—';
     const weak = summary.counts[2] + summary.counts[3];
     const comparable = wirelessAvailable && previousSummary && wirelessMeasuredAt > previousSummary.at;
     const connectedDelta = comparable ? summary.total - previousSummary.total : null;
     const weakDelta = comparable && !summary.missing && !previousSummary.missing ? weak - previousSummary.weak : null;
     clientTrend('connected-trend', connectedDelta, 'neutral');
     clientTrend('weak-trend', weakDelta, weakDelta > 0 ? 'worse' : 'better');
-    previousSummary = wirelessAvailable ? { ...summary, weak, at:wirelessMeasuredAt } : null;
+    previousSummary = hasReading ? { ...summary, weak, at:wirelessMeasuredAt } : null;
     $('weak-description').textContent = 'Clientes em estado ruim ou crítico';
     const badges = $('wireless-summary');
     badges.replaceChildren();
     const counts = [[summary.total, 'conectados', null], [summary.counts[3], 'críticos', 3],
       [summary.counts[2], 'ruins', 2], [summary.counts[1], 'em atenção', 1]];
-    if (wirelessAvailable) {
+    if (hasLiveWirelessReading) {
       for (const [count, label, quality] of counts) {
         const badge = document.createElement('button');
         badge.type = 'button';
@@ -89,18 +91,18 @@
         };
         badges.append(badge);
       }
-    } else badges.textContent = 'Registration Table indisponível';
+    } else badges.textContent = '';
 
     const box = $('signal-distribution'), donut = document.createElement('div');
     donut.className = 'signal-donut';
     const center = document.createElement('span'), total = document.createElement('strong');
-    total.textContent = wirelessAvailable ? summary.total : '—';
+    total.textContent = hasReading ? summary.total : '—';
     center.append(total, document.createTextNode('clientes'));
     donut.append(center);
     const legend = document.createElement('ul'), segments = [], description = [];
     let offset = 0;
     const categories = signalPolicy.names.map((name, i) => [name, summary.counts[i], signalPolicy.colors[i]]);
-    if (wirelessAvailable && summary.missing) categories.push(['Indisponível', summary.missing, '#94a3b8']);
+    if (hasReading && summary.missing) categories.push(['Indisponível', summary.missing, '#94a3b8']);
     for (const [name, count, color] of categories) {
       const share = summary.total ? count / summary.total * 100 : 0;
       if (count) segments.push(`${color} ${offset}% ${offset + share}%`);
@@ -109,24 +111,24 @@
       const value = document.createElement('strong');
       label.textContent = name;
       label.style.borderColor = color;
-      value.textContent = wirelessAvailable ? `${count} (${number(share)}%)` : '—';
+      value.textContent = hasReading ? `${count} (${number(share)}%)` : '—';
       item.append(label, value);
       legend.append(item);
       description.push(name + ' ' + value.textContent);
     }
-    if (wirelessAvailable && segments.length) donut.style.background = `conic-gradient(${segments.join(',')})`;
+    if (hasReading && segments.length) donut.style.background = `conic-gradient(${segments.join(',')})`;
     box.replaceChildren(donut, legend);
     box.setAttribute('aria-label', description.join(', '));
-    $('signal-missing').textContent = wirelessAvailable ? '' : 'Aguardando dados válidos da API';
+    $('signal-missing').textContent = hasReading ? '' : 'Sem leitura wireless registrada';
   }
   async function request(path, options = {}) {
-    const response = await fetch((/^\/(overview|interfaces|traffic|wireless)(?:\?|$)/.test(path) ? '/api/ap/' + encodeURIComponent(root.dataset.hostId) : base) + path, { cache:'no-store', ...options, headers:{ ...options.headers } });
+    const response = await fetch((/^\/(overview|interfaces|traffic|latest|wireless(?:\/latest)?)(?:\?|$)/.test(path) ? '/api/ap/' + encodeURIComponent(root.dataset.hostId) : base) + path, { cache:'no-store', ...options, headers:{ ...options.headers } });
     if (!response.ok) {
       let message = 'Não foi possível consultar o equipamento.';
       try { const body = await response.json(); message = body.message || body.detail || message; } catch (_) { /* Empty response. */ }
       const error = new Error(message); error.status = response.status; throw error;
     }
-    return response.json();
+    return response.status === 204 ? null : response.json();
   }
   const number = value => value == null ? 'Sem dados' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits:2 });
   const tableRadioNumber = value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits:0 });
@@ -179,26 +181,23 @@
     badge.title = root.dataset.api === 'online' ? 'O equipamento respondeu à API.'
       : recent ? 'Disponibilidade ICMP no intervalo da última medição.' : 'Sem confirmação recente de alcance.';
   }
-  let historyGeneration = 0, displayedHistoryPeriod = null;
+  let historyGeneration = 0, hasHistory = false;
   async function history(background = false) {
-    const period = $('history-period').value;
-    const preserve = background === true && displayedHistoryPeriod === period;
+    const preserve = background && hasHistory;
     const ownGeneration = ++historyGeneration;
     historyController?.abort(); historyController = new AbortController();
     if (!preserve) {
-      displayedHistoryPeriod = null;
       $('history-state').textContent = 'Carregando histórico…'; window.HostHistoryCharts.clear();
-      $('history-range').textContent = 'Carregando período…'; historyMetrics(null);
+      historyMetrics(null);
     }
     try {
-      const report = await request('/availability?minutes=' + period, { signal:historyController.signal });
+      const report = await request('/availability?minutes=1440', { signal:historyController.signal });
       if (ownGeneration !== historyGeneration) return;
-      displayedHistoryPeriod = period;
+      hasHistory = true;
       historyMetrics(report);
       lastPingAt = report.lastSampleAt;
       lastBucketLoss = report.series.find(p => p.from <= lastPingAt && p.to > lastPingAt)?.metrics.loss;
       equipmentState();
-      $('history-range').textContent = `${new Date(report.from).toLocaleString('pt-BR')} — ${new Date(report.to).toLocaleString('pt-BR')}`;
       $('history-state').textContent = '';
       window.HostHistoryCharts.update(report);
     } catch (error) {
@@ -208,7 +207,6 @@
           return;
         }
         historyMetrics(null); window.HostHistoryCharts.clear('Histórico indisponível.');
-        $('history-range').textContent = 'Período indisponível';
         $('history-state').textContent = 'Histórico indisponível: ' + error.message;
       }
     }
@@ -526,33 +524,38 @@
     $('wireless-traffic-state').textContent = message;
   }
   const loginNames = new Map();
-  let loadingNames = false;
+  let loginNamesController;
   const macKey = mac => String(mac || '').replace(/[:.\-]/g, '').toUpperCase();
   function pppoeName(client) {
     const entry = loginNames.get(macKey(client['mac-address']));
     if (entry?.names) return entry.names.join(' / ') || 'Sem login vinculado';
+    if (!liveEnabled) return client['recorded-login'] || '—';
     return entry?.error ? 'IXC indisponível' : 'Consultando IXC…';
   }
   async function loadLoginNames() {
-    if (loadingNames || document.hidden || tab !== 'wireless') return;
+    if (loginNamesController || document.hidden || tab !== 'wireless') return;
     const active = new Map(clients.map(client => [macKey(client['mac-address']), client['mac-address']])
       .filter(([key]) => /^[0-9A-F]{12}$/.test(key)));
     for (const key of loginNames.keys()) if (!active.has(key)) loginNames.delete(key);
     if (![...active.keys()].some(key => !loginNames.has(key) || Date.now() - loginNames.get(key).at >= 60000)) return;
-    loadingNames = true;
+    const lookup = loginNamesController = new AbortController();
     try {
-      const result = await request('/ixc/login-names');
+      const result = await request('/ixc/login-names', { signal:lookup.signal });
+      if (lookup.signal.aborted) return;
       const byMac = new Map(Object.entries(result).map(([mac, names]) => [macKey(mac), names]));
       for (const key of active.keys()) loginNames.set(key, { names:byMac.get(key) || [], at:Date.now() });
       $('wireless-ixc-state').textContent = '';
     } catch (error) {
+      if (lookup.signal.aborted) return;
       for (const key of active.keys()) {
         loginNames.set(key, { names:loginNames.get(key)?.names, error:error.message, at:Date.now() });
       }
       $('wireless-ixc-state').textContent = 'Consulta de logins PPPoE indisponível. Nova tentativa em até 60 segundos. ' + error.message;
     } finally {
-      loadingNames = false;
-      wireless();
+      if (loginNamesController === lookup) {
+        loginNamesController = null;
+        wireless();
+      }
     }
   }
   const wirelessTooltip = window.HostWirelessTooltip?.create();
@@ -604,6 +607,7 @@
     }
   }
   function wireless(measuredAt) {
+    if (!hasLiveWirelessReading) return;
     const fragment = document.createDocumentFragment();
     for (const client of sortedClients()) {
       const tr = document.createElement('tr');
@@ -646,8 +650,13 @@
             else resetWirelessBandwidth(status);
             $('wireless-live-state').textContent = live ? 'Dados ao vivo · atualização a cada 1 segundo' : status;
             $('wireless-modal').showModal();
-            loadClientIdentity();
-            startClientPing();
+            if (liveEnabled) {
+              loadClientIdentity();
+              startClientPing();
+            } else {
+              $('wireless-ping-state').textContent = 'Disponível no monitoramento ao vivo.';
+              $('wireless-ping-retry').hidden = true;
+            }
           }; td.append(button);
         } else if (key === 'signal') {
           const bars = document.createElement('span'); bars.className = 'signal-bars'; bars.setAttribute('aria-hidden', 'true');
@@ -672,6 +681,7 @@
         if (typeof measuredAt === 'number') wirelessBandwidth(selected, measuredAt);
         if (typeof measuredAt === 'number') $('wireless-live-state').textContent = 'Atualizado às ' + new Date(measuredAt).toLocaleTimeString('pt-BR');
       } else {
+        if (!liveEnabled) return;
         resetWirelessBandwidth('Cliente desconectado.');
         wirelessQualityChart({}, measuredAt);
         $('wireless-live-state').textContent = 'Este cliente não consta mais na lista de conectados.';
@@ -842,7 +852,7 @@
         $('interface-updated-at').textContent = 'Aguardando leitura';
         $('traffic-chart').replaceChildren();
         interfaceChart();
-        $('interface-live-state').textContent = 'Consultando utilização ao vivo…';
+        $('interface-live-state').textContent = liveEnabled ? 'Consultando utilização ao vivo…' : 'Dados da última leitura registrada.';
         $('interface-modal').showModal();
         restart();
       };
@@ -863,12 +873,13 @@
     return $('wireless-modal').open || $('interface-modal').open;
   }
   function livePollingEnabled() {
-    return !document.hidden || liveModalOpen();
+    return liveEnabled && (!document.hidden || liveModalOpen());
   }
   async function poll() {
     if (!livePollingEnabled()) return;
     const ownGeneration = generation;
-    globalThis.TableState?.loading(tab === 'wireless' ? 'wireless-clients' : 'interface-rows');
+    const connecting = root.dataset.api === 'connecting';
+    globalThis.TableState?.loading('wireless-clients');
     controller = new AbortController();
     try {
       const section = tab;
@@ -877,58 +888,65 @@
         if (Date.now() - overviewAt >= 10000) {
           overview = await request('/overview', { signal:controller.signal });
           if (generation !== ownGeneration) return;
-          const resource = overview.rows[0] || {};
-          details('resource-details', { ...resource, frequency:resource.channel || resource.frequency }, ['identity','board-name','version','uptime','cpu-load','free-memory','total-memory','frequency','ssid']);
-          $('equipment-model').textContent = resource['board-name'] || 'Access Point';
+          if (connecting && overview.warning?.trim()) throw new Error(overview.warning);
+          renderOverview(overview);
           overviewAt = Date.now();
         }
       } catch (error) {
         if (error.name === 'AbortError' || generation !== ownGeneration) return;
+        if (connecting) throw error;
         overviewError = error;
       }
-      // Wireless drives the live indicators even while the interfaces tab is selected.
-      let wirelessResult;
+      // Wireless drives the indicators even while the interfaces tab is selected.
+      let wirelessResult, wirelessError;
       try {
         wirelessResult = await request('/wireless', { signal:controller.signal });
-        if (generation !== ownGeneration) return;
-        wirelessAvailable = !wirelessResult.warning;
-        if (wirelessAvailable) {
-          clients = wirelessResult.rows;
-          wirelessMeasuredAt = wirelessResult.measuredAt;
-        }
-
-        signalSummary();
-        if (initialTab) {
-          initialTab = false;
-          if (wirelessAvailable && signalPolicy.summarize(clients).total) { document.querySelectorAll('[data-tab]').forEach(b => { if (b.dataset.tab === 'wireless') b.onclick(); }); return; }
-        }
       } catch (error) {
         if (error.name === 'AbortError') throw error;
-        wirelessAvailable = false; signalSummary();
-        globalThis.TableState?.error('wireless-clients', error.message);
+        wirelessError = error;
       }
-      let interfaceResult;
-      if (section === 'interfaces' || Date.now() - interfacesAt >= 5000) {
+      if (generation !== ownGeneration) return;
+      wirelessAvailable = Boolean(wirelessResult && !wirelessResult.warning?.trim());
+      let wirelessReading = wirelessAvailable ? wirelessResult : null;
+      if (!wirelessAvailable && wirelessMeasuredAt == null) {
         try {
-          if (section !== 'interfaces') globalThis.TableState?.loading('interface-rows');
+          wirelessReading = await request('/wireless/latest', { signal:controller.signal });
+        } catch (error) {
+          if (error.name === 'AbortError') throw error;
+        }
+        if (generation !== ownGeneration) return;
+      }
+      if (wirelessReading && (wirelessMeasuredAt == null || wirelessReading.measuredAt >= wirelessMeasuredAt)) {
+        clients = wirelessReading.rows;
+        wirelessMeasuredAt = wirelessReading.measuredAt;
+      }
+      if (wirelessAvailable) hasLiveWirelessReading = true;
+      signalSummary();
+      if (wirelessAvailable) {
+        wireless(wirelessResult.measuredAt);
+        globalThis.TableState?.done('wireless-clients');
+      }
+      if (connecting && !wirelessAvailable) throw wirelessError || new Error(wirelessResult.warning);
+      if (wirelessError) globalThis.TableState?.error('wireless-clients', wirelessError.message);
+      let interfaceResult, interfaceError;
+      if (connecting || section === 'interfaces' || Date.now() - interfacesAt >= 5000) {
+        try {
+          globalThis.TableState?.loading('interface-rows');
           interfaceResult = await request('/interfaces', { signal:controller.signal });
           if (generation !== ownGeneration) return;
           interfacesAt = Date.now(); interfacesAvailable = true;
         } catch (error) {
           interfacesAvailable = false;
+          interfaceError = error;
           globalThis.TableState?.error('interface-rows', error.message);
           if (section === 'interfaces' || error.name === 'AbortError') throw error;
         }
       }
       const result = section === 'wireless' ? wirelessResult : interfaceResult;
-      if (!result) throw new Error('Registration Table indisponível');
       if (generation !== ownGeneration) return;
-      if (section === 'wireless') {
-        wireless(result.warning ? undefined : result.measuredAt);
-        if (result.warning) globalThis.TableState?.error('wireless-clients', result.warning);
-        else globalThis.TableState?.done('wireless-clients');
-        if (result.warning && $('wireless-modal').open) $('wireless-live-state').textContent = 'Dados desatualizados';
-        loadLoginNames();
+      if (wirelessResult?.warning) {
+        globalThis.TableState?.error('wireless-clients', wirelessResult.warning);
+        if ($('wireless-modal').open) $('wireless-live-state').textContent = 'Dados desatualizados';
       }
       if (interfaceResult) {
         const nextCounters = new Map();
@@ -975,14 +993,19 @@
           }
         }
       }
-      if (overviewError) throw overviewError;
-      document.querySelectorAll('[data-tab]').forEach(b => { b.textContent = b.dataset.tab === 'wireless' ? `Clientes wireless (${wirelessAvailable ? signalPolicy.summarize(clients).total : '—'})` : `Interfaces (${interfacesAvailable ? interfaces.length : '—'})`; });
+      if (overviewError || wirelessError || interfaceError) throw overviewError || wirelessError || interfaceError;
+      if (wirelessResult?.warning?.trim() || interfaceResult?.warning?.trim())
+        throw new Error(wirelessResult?.warning?.trim() || interfaceResult.warning.trim());
+      if (!result) throw new Error('Registration Table indisponível');
+      if (section === 'wireless' && hasLiveWirelessReading) loadLoginNames();
+      document.querySelectorAll('[data-tab]').forEach(b => { b.textContent = b.dataset.tab === 'wireless' ? `Clientes wireless (${hasLiveWirelessReading ? signalPolicy.summarize(clients).total : '—'})` : `Interfaces (${interfacesAvailable ? interfaces.length : '—'})`; });
       if (!result.warning) lastValidAt = result.measuredAt;
+      if (root.dataset.api !== 'online') window.notify?.('Conexão com o Access Point estabelecida.');
       root.dataset.api = 'online';
+      updateConnectButtons();
       equipmentState();
       $('equipment-api').textContent = 'Conexão estabelecida';
       $('host-updated').textContent = 'Última leitura válida: ' + (lastValidAt ? new Date(lastValidAt).toLocaleString('pt-BR') : '—');
-      $('live-error').hidden = true;
     } catch (error) {
       if (error.name !== 'AbortError' && generation === ownGeneration) {
         if ($('wireless-modal').open) { resetWirelessBandwidth('Consulta de tráfego indisponível.'); $('wireless-live-state').textContent = 'Atualização indisponível · dados anteriores podem estar desatualizados'; }
@@ -991,16 +1014,97 @@
           if (!wirelessAvailable) wireless();
         }
         if ($('interface-modal').open) interfaceGap();
+        liveEnabled = false;
+        wirelessAvailable = false;
+        globalThis.TableState?.error('wireless-clients', error.message);
+        globalThis.TableState?.error('interface-rows', error.message);
+        window.notify?.('Falha ao conectar ao Access Point. ' + error.message, 'error');
         root.dataset.api = 'unavailable';
+        updateConnectButtons();
         equipmentState();
         $('equipment-api').textContent = 'Conexão indisponível';
-        $('live-error').textContent = error.message; $('live-error').hidden = false;
       }
     } finally { if (generation === ownGeneration && livePollingEnabled()) liveTimer = setTimeout(poll, 1000); }
   }
-  function restart() { generation++; controller?.abort(); clearTimeout(liveTimer); poll(); }
+  function renderOverview(snapshot, savedModel) {
+    const resource = snapshot?.rows[0] || {};
+    details('resource-details', { ...resource, frequency:resource.channel || resource.frequency },
+      ['identity','board-name','version','uptime','cpu-load','free-memory','total-memory','frequency','ssid']);
+    $('equipment-model').textContent = resource['board-name'] || savedModel || 'Access Point';
+  }
+  async function loadSavedReadings() {
+    const ownGeneration = generation;
+    globalThis.TableState?.done('interface-rows', 'Clique em Conectar para consultar o AP.');
+    globalThis.TableState?.done('wireless-clients', 'Clique em Conectar para consultar o AP.');
+    try {
+      const saved = await request('/latest');
+      if (generation !== ownGeneration) return;
+      renderOverview(saved.overview, saved.model);
+      recordedClientCount = saved.connectedClients;
+      if (saved.wireless) {
+        clients = saved.wireless.rows;
+        wirelessMeasuredAt = saved.wireless.measuredAt;
+      }
+      signalSummary();
+      lastValidAt = Math.max(saved.overview?.measuredAt || 0, saved.interfaces?.measuredAt || 0, wirelessMeasuredAt || 0);
+      $('host-updated').textContent = 'Última leitura válida: ' + (lastValidAt ? new Date(lastValidAt).toLocaleString('pt-BR') : '—');
+      $('equipment-api').textContent = lastValidAt ? 'Dados da última leitura' : 'Sem leitura registrada';
+    } catch (error) {
+      if (generation !== ownGeneration) return;
+      $('equipment-api').textContent = 'Leitura registrada indisponível';
+      window.notify?.(error.message, 'error');
+    }
+  }
+  const connectButtons = [$('ap-monitor-live'), $('ap-connect-wireless')];
+  function updateConnectButtons() {
+    const connected = root.dataset.api === 'online';
+    const menuButton = $('ap-menu-connect');
+    const buttons = menuButton ? [...connectButtons, menuButton] : connectButtons;
+    for (const button of buttons) {
+      button.disabled = root.dataset.api === 'connecting';
+      button.querySelector('span').textContent = connected ? 'Desconectar' : 'Conectar';
+      button.querySelector('use').setAttribute('href', connected ? '/icons.svg#plug-off' : '/icons.svg#refresh');
+    }
+  }
+  function disconnect() {
+    liveEnabled = false;
+    wirelessAvailable = false;
+    generation++;
+    controller?.abort();
+    loginNamesController?.abort();
+    loginNamesController = null;
+    clearTimeout(liveTimer);
+    stopClientPing();
+    wirelessTooltip?.hide();
+    root.dataset.api = 'disconnected';
+    updateConnectButtons();
+    equipmentState();
+    signalSummary();
+    wireless();
+    globalThis.TableState?.done('wireless-clients');
+    globalThis.TableState?.done('interface-rows');
+    $('equipment-api').textContent = 'Desconectado';
+  }
+  function toggleConnection() {
+    if (root.dataset.api === 'online') {
+      disconnect();
+      return;
+    }
+    if (liveEnabled) return;
+    liveEnabled = true;
+    root.dataset.api = 'connecting';
+    updateConnectButtons();
+    overviewAt = 0;
+    interfaceCounters.clear();
+    $('equipment-api').textContent = 'Conexão em andamento';
+    poll();
+  }
+  for (const button of connectButtons) button.onclick = toggleConnection;
+  function restart() {
+    if (!liveEnabled || root.dataset.api === 'connecting') return;
+    generation++; controller?.abort(); clearTimeout(liveTimer); poll();
+  }
   document.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => {
-    initialTab = false;
     interfaceCounters.clear();
     tab = button.dataset.tab;
     if (tab !== 'wireless') wirelessTooltip?.hide();
@@ -1043,15 +1147,13 @@
       wireless();
     };
   });
-  $('history-period').onchange = history;
-  $('host-period-filter').onsubmit = event => event.preventDefault();
   document.addEventListener('visibilitychange', () => {
-    if (liveModalOpen()) return;
+    if (!liveEnabled || root.dataset.api === 'connecting' || liveModalOpen()) return;
     if (document.hidden) {
       interfaceCounters.clear(); generation++; controller?.abort(); clearTimeout(liveTimer);
     } else restart();
   });
   window.addEventListener('pagehide', () => { generation++; controller?.abort(); historyController?.abort(); clearTimeout(liveTimer); clearInterval(historyTimer); });
   historyTimer = setInterval(() => { if (!document.hidden) history(true); }, 60000);
-  history(); poll();
+  history(); loadSavedReadings();
 })();

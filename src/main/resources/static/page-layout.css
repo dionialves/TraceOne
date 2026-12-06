@@ -23,7 +23,7 @@ main.page-content.settings-page { padding-top:20px; }
 }
 .page-content .availability-heading p,
 .page-content > .page-heading p,
-.page-content .host-hero p {
+.page-content .host-hero p:where(.eyebrow, .host-meta > p, .equipment-kind) {
   margin:0;
   font-size:15px;
   line-height:normal;
@@ -39,19 +39,16 @@ main.page-content.settings-page { padding-top:20px; }
 .page-content .page-action-heading > .query-primary-action { margin-top:0; }
 .page-content .page-action-heading.equipment-list-heading { align-items:center; }
 .page-content .equipment-list-heading h1 { margin:0 0 4px; }
-.availability-page .query-filter-bar,
-.host-page #host-period-filter.query-filter-bar {
+.availability-page .query-filter-bar {
   min-height:var(--page-filter-height);
   padding:16px 26px;
   margin:0 0 24px;
 }
-.availability-page .query-filter-row,
-.host-page #host-period-filter.query-filter-row {
+.availability-page .query-filter-row {
   align-items:end;
   gap:24px 50px;
 }
-.availability-page .query-filter-row .query-filter-field,
-.host-page #host-period-filter .query-filter-field {
+.availability-page .query-filter-row .query-filter-field {
   gap:8px;
 }
 .availability-page .query-filter-row .query-filter-label,
@@ -68,13 +65,11 @@ main.page-content.settings-page { padding-top:20px; }
   .page-content .host-hero h1 { font-size:27px; }
   .page-content .availability-heading p,
   .page-content > .page-heading p,
-  .page-content .host-hero p { font-size:13px; line-height:1.6; }
+  .page-content .host-hero p:where(.eyebrow, .host-meta > p, .equipment-kind) { font-size:13px; line-height:1.6; }
 }
 @media(max-width:760px) {
-  .availability-page .query-filter-bar,
-  .host-page #host-period-filter.query-filter-bar { padding:16px; }
-  .availability-page .query-filter-row,
-  .host-page #host-period-filter.query-filter-row { gap:18px; }
+  .availability-page .query-filter-bar { padding:16px; }
+  .availability-page .query-filter-row { gap:18px; }
 }
 
 .system-breadcrumb-heading { min-width: 0; }

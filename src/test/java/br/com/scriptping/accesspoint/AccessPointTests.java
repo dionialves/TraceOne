@@ -18,6 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 class AccessPointTests {
     AccessPointRepository repository;
+    JdbcTemplate db;
     AccessPointService service;
     ZabbixService inventory;
     EquipmentProvider provider;
@@ -37,7 +38,8 @@ class AccessPointTests {
     @BeforeEach void setup() {
         var source = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(source);
-        repository = new AccessPointRepository(new JdbcTemplate(source));
+        db = new JdbcTemplate(source);
+        repository = new AccessPointRepository(db, new com.fasterxml.jackson.databind.ObjectMapper());
         inventory = mock(ZabbixService.class); provider = mock(EquipmentProvider.class);
         when(inventory.hosts()).thenReturn(List.of(host));
         when(provider.manufacturer()).thenReturn("MikroTik");
@@ -92,6 +94,86 @@ class AccessPointTests {
         assertEquals(1, repository.all().getFirst().connectedClients());
         assertEquals(123L, repository.all().getFirst().lastCollectedAt());
     }
+    @Test void servesLatestValidWirelessReadingWithoutConnectingToEquipment() throws Exception {
+        service.define(List.of("42"));
+        mvc.perform(get("/api/ap/42/wireless/latest")).andExpect(status().isNoContent());
+        service.save("42", valid);
+        when(provider.read(host, "wireless", null)).thenReturn(
+            new EquipmentProvider.Snapshot(123, List.of(Map.of("mac-address", "AA", "quality-severity", "2")), null),
+            new EquipmentProvider.Snapshot(122, List.of(), null),
+            new EquipmentProvider.Snapshot(124, List.of(), "Indisponível"),
+            new EquipmentProvider.Snapshot(125, List.of(), null));
+        for (int i = 0; i < 3; i++) service.read("42", "wireless", null);
+        when(inventory.hosts()).thenReturn(List.of());
+        clearInvocations(provider);
+        mvc.perform(get("/api/ap/42/wireless/latest"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.measuredAt").value(123))
+            .andExpect(jsonPath("$.rows[0]['quality-severity']").value("2"));
+        verifyNoInteractions(provider);
+        when(inventory.hosts()).thenReturn(List.of(host));
+        service.read("42", "wireless", null);
+        mvc.perform(get("/api/ap/42/wireless/latest"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.measuredAt").value(125))
+            .andExpect(jsonPath("$.rows").isEmpty());
+    }
+    @Test void reconstructsSavedWirelessFromLatestRadioObservationForTheAp() throws Exception {
+        service.define(List.of("42"));
+        db.update("INSERT INTO radio_client(id, login, created_at) VALUES ('client-a', 'cliente.pppoe', 1), ('client-b', NULL, 1)");
+        db.update("""
+            INSERT INTO radio_visit(id, host_id, host_name, owner_id, started_at, touched_at)
+            VALUES ('visit-42', '42', 'AP', 'owner', 1, 200), ('visit-43', '43', 'Outro AP', 'owner', 1, 300)
+            """);
+        db.update("""
+            INSERT INTO radio_observation(id, visit_id, client_id, mac, measured_at, raw_data) VALUES
+            ('obs-a', 'visit-42', 'client-a', 'AA:BB:CC:DD:EE:FF', 200, '{"quality-severity":"2","avg-signal":"-75"}'),
+            ('obs-b', 'visit-42', 'client-b', 'AA:BB:CC:DD:EE:00', 199, '{"quality-severity":"3"}'),
+            ('obs-c', 'visit-43', 'client-a', 'AA:BB:CC:DD:EE:FF', 300, '{"quality-severity":"0"}')
+            """);
+        clearInvocations(provider, inventory);
+        mvc.perform(get("/api/ap/42/latest"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.connectedClients").value(1))
+            .andExpect(jsonPath("$.wireless.measuredAt").value(200))
+            .andExpect(jsonPath("$.wireless.rows.length()").value(1))
+            .andExpect(jsonPath("$.wireless.rows[0]['recorded-login']").value("cliente.pppoe"))
+            .andExpect(jsonPath("$.wireless.rows[0]['quality-severity']").value("2"));
+        verifyNoInteractions(provider, inventory);
+
+        repository.wirelessObservation("42", new EquipmentProvider.Snapshot(201, List.of(), null));
+        mvc.perform(get("/api/ap/42/latest"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.wireless.measuredAt").value(201))
+            .andExpect(jsonPath("$.wireless.rows").isEmpty());
+    }
+
+    @Test void opensSavedPanelWithoutEquipmentOrInventoryAccess() throws Exception {
+        service.define(List.of("42"));
+        service.save("42", valid);
+        when(provider.capabilities()).thenReturn(Set.of("overview", "interfaces", "wireless"));
+        when(provider.read(host, "overview", null)).thenReturn(
+            new EquipmentProvider.Snapshot(100, List.of(Map.of("board-name", "AP registrado")), null));
+        when(provider.read(host, "interfaces", null)).thenReturn(
+            new EquipmentProvider.Snapshot(101, List.of(Map.of("name", "ether1")), null));
+        when(provider.read(host, "wireless", null)).thenReturn(
+            new EquipmentProvider.Snapshot(102, List.of(Map.of("quality-severity", "2")), null));
+        var ixc = mock(br.com.scriptping.ixc.IxcClient.class);
+        when(ixc.findByMacs(anyCollection())).thenReturn(List.of());
+        var assessment = new LatencyAssessmentService(service, ixc,
+            mock(br.com.scriptping.ingestion.ClientPingSessions.class),
+            mock(br.com.scriptping.ingestion.CollectorClient.class));
+        assessment.prepare("42");
+        service.read("42", "interfaces", null);
+        clearInvocations(provider, inventory);
+        mvc.perform(get("/api/ap/42/latest"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.overview.rows[0]['board-name']").value("AP registrado"))
+            .andExpect(jsonPath("$.interfaces.rows[0].name").value("ether1"))
+            .andExpect(jsonPath("$.wireless.measuredAt").value(102));
+        verifyNoInteractions(provider, inventory);
+    }
+
     @Test void importingRevalidatesLegacyDisabledCredentialsAutomatically() {
         hosts.configure("42", new br.com.scriptping.hosts.HostRepository.Credentials("MikroTik", "reader", secrets.encrypt("legacy-secret"),
             8728, false, "INACTIVE", "", null, false, null));

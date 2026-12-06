@@ -83,8 +83,6 @@
   if (typeof document === 'undefined') return;
   const dialog = document.getElementById('ap-latency-modal');
   if (!dialog) return;
-  const menu = document.getElementById('ap-settings-menu');
-  const settings = document.getElementById('ap-settings');
   const start = document.getElementById('ap-latency-start');
   const close = document.getElementById('ap-latency-close');
   const packetPicker = document.getElementById('latency-packets');
@@ -340,9 +338,7 @@
       timer = setTimeout(poll, 3000);
     }
   }
-  function hideMenu() { if (menu.matches?.(':popover-open')) menu.hidePopover(); settings.setAttribute('aria-expanded', 'false'); }
-  document.getElementById('ap-latency-open').addEventListener('click', async () => {
-    hideMenu();
+  async function open() {
     dialog.showModal();
     const attempt = ++generation;
     start.disabled = true;
@@ -367,10 +363,9 @@
       state.textContent = `${targets.length - 1} clientes conectados. Pronto para iniciar.`;
       start.disabled = false;
     } catch (error) { if (attempt === generation) { execution('Erro', 'error'); globalThis.TableState?.error('ap-latency-results', error.message); } }
-  });
-  if (window.location?.hash === '#avaliacao-latencia') {
-    document.getElementById('ap-latency-open').click();
   }
+  window.ApLatency.open = open;
+  if (window.location?.hash === '#avaliacao-latencia') open();
   start.addEventListener('click', async () => {
     if (busy || start.disabled) return;
     busy = true;

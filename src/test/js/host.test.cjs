@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const flush = () => new Promise(resolve => setImmediate(resolve));
-async function surface({ clipboard = { writeText:async () => {} }, ping = false, pingStart, trafficRows, failLive = false, ixcLogins = [], ixcNames = ['cliente.pppoe'], failNames = false, wirelessClients = [{ '.id':'*9', 'radio-name':'Cliente A', 'mac-address':'AA:BB:CC:DD:EE:FF', interface:'wlan1', 'signal-strength':'-70', 'rx-rate':'13Mbps', 'tx-rate':'115Mbps', 'authentication-type':'wpa2-psk', ap:'false' }] } = {}) {
+async function surface({ clipboard = { writeText:async () => {} }, ping = false, pingStart, trafficRows, failLive = false, monitorLive = true, savedWireless = null, savedReadings = { wireless:savedWireless }, ixcLogins = [], ixcNames = ['cliente.pppoe'], failNames = false, wirelessClients = [{ '.id':'*9', 'radio-name':'Cliente A', 'mac-address':'AA:BB:CC:DD:EE:FF', interface:'wlan1', 'signal-strength':'-70', 'rx-rate':'13Mbps', 'tx-rate':'115Mbps', 'authentication-type':'wpa2-psk', ap:'false' }] } = {}) {
   class Element {
     constructor() { this.children = []; this.dataset = {}; this.style = {}; this.value = ''; this.textContent = ''; }
     append(...children) { this.children.push(...children); }
@@ -14,7 +14,10 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
     focus() { this.focused = true; }
   }
   const elements = new Proxy({}, { get(object, key) { return object[key] ||= new Element(); } });
-  elements['history-period'].value = '1440';
+  for (const id of ['ap-monitor-live', 'ap-connect-wireless', 'ap-menu-connect']) {
+    const parts = { span:new Element(), use:new Element() };
+    elements[id].querySelector = selector => parts[selector];
+  }
   const tabs = ['interfaces', 'wireless'].map(tab => Object.assign(new Element(), { dataset:{ tab } }));
   const sortButtons = ['mac-address', 'pppoe', 'interface', 'avg-signal', 'avg-signal-to-noise', 'avg-tx-ccq', 'p-throughput', 'distance', 'uptime', 'avg-tx-rate', 'avg-rx-rate', 'quality'].map(key => {
     const button = new Element(), th = new Element(), icon = new Element();
@@ -22,7 +25,7 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
   });
   const panels = tabs.map(tab => Object.assign(new Element(), { dataset:{ panel:tab.dataset.tab } }));
   let pingSerial = 0;
-  const requests = [], timers = new Map(), intervals = new Map(), events = {};
+  const notifications = [], requests = [], timers = new Map(), intervals = new Map(), events = {};
   let failHistory = false, historyClearCount = 0;
   let serial = 0, sampleAt = Date.now();
   const document = {
@@ -55,29 +58,108 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
       }
       if (url.includes('/ixc/client?')) return { ok:true, json:async () => ixcLogins };
       if (url.includes('/ixc/login?')) return { ok:true, json:async () => ixcLogins };
-      if (failLive) return { ok:false, json:async () => ({ message:'Credenciais inválidas' }) };
+      if (url.endsWith('/api/ap/42/latest')) {
+        return { ok:true, json:async () => savedReadings };
+      }
+      if (url.endsWith('/wireless/latest')) {
+        return { ok:true, status:savedWireless ? 200 : 204, json:async () => savedWireless };
+      }
+      if (typeof failLive === 'function' ? failLive() : failLive) return { ok:false, json:async () => ({ message:'Credenciais inválidas' }) };
       const rows = url.includes('/interfaces') ? [
         { '.id':'*1', name:'ether1', type:'ether', running:'true', mtu:'1500', 'rx-byte':'1000', 'tx-byte':'2000' },
         { '.id':'*2', name:'wlan1', type:'wlan', running:'false', disabled:'true' },
       ] : url.endsWith('/wireless') ? wirelessClients : url.includes('/traffic?') ? (trafficRows ? trafficRows() : [{ 'rx-bits-per-second':'2400', 'tx-bits-per-second':'1200' }]) : [{ identity:'Router', frequency:'5540', channel:'5540 MHz / 20mhz' }];
       return { ok:true, json:async () => ({ measuredAt:sampleAt, rows, warning:'' }) };
     },
-    window:{ addEventListener:(name, fn) => { events[name] = fn; }, HostTraffic:require('../../main/resources/static/host-traffic.js'), HostHistoryCharts:{ createRealtime:container => ({ clear() { container.report = null; }, update(report) { container.report = report; } }), clear() { historyClearCount++; }, update(report) { elements['availability-chart'].report = report; } } },
+    window:{ notify:(...notification) => notifications.push(notification), addEventListener:(name, fn) => { events[name] = fn; }, HostTraffic:require('../../main/resources/static/host-traffic.js'), HostHistoryCharts:{ createRealtime:container => ({ clear() { container.report = null; }, update(report) { container.report = report; } }), clear() { historyClearCount++; }, update(report) { elements['availability-chart'].report = report; } } },
   };
   vm.runInNewContext(require('node:fs').readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/availability-view.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-signal.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host.js', 'utf8'), context);
   await flush();
+  if (monitorLive) {
+    elements['ap-monitor-live'].onclick();
+    await flush();
+  }
   tabs[0].onclick(); await flush();
-  return { elements, tabs, panels, requests, timers, events, document, sortButtons, intervals, advance:ms => { sampleAt += ms; }, historyClearCount:() => historyClearCount, failHistory:() => { failHistory = true; } };
+  return { elements, tabs, panels, notifications, requests, timers, events, document, sortButtons, intervals, advance:ms => { sampleAt += ms; }, historyClearCount:() => historyClearCount, failHistory:() => { failHistory = true; } };
 }
-test('management failure preserves independent historical charts and displays its reason', async () => {
-  const ui = await surface({ failLive:true });
-  assert.equal(ui.elements['availability-chart'].report.series.length, 1);
-  assert.equal(ui.elements['live-error'].hidden, false);
-  assert.equal(ui.elements['live-error'].textContent, 'Credenciais inválidas');
+test('the AP shows saved indicators and loads both tables only after connecting', async () => {
+  const measuredAt = 123456789;
+  const ui = await surface({ monitorLive:false, savedReadings:{
+    overview:{ measuredAt, rows:[{ 'board-name':'AP registrado' }] },
+    interfaces:{ measuredAt, rows:[{ '.id':'*1', name:'ether1', type:'ether' }] },
+    wireless:{ measuredAt, rows:[{ 'mac-address':'AA:BB:CC:DD:EE:FF', 'quality-severity':'2', 'recorded-login':'cliente.registrado' }] },
+  } });
+  assert.equal(ui.elements['equipment-model'].textContent, 'AP registrado');
+  assert.equal(ui.elements['weak-clients'].textContent, 1);
+  ui.tabs[1].onclick();
+  assert.match(ui.elements['signal-distribution']['aria-label'], /Ruim 1 /);
+  assert.equal(ui.elements['interface-rows'].children.length, 0);
+  assert.equal(ui.elements['wireless-clients'].children.length, 0);
+  ui.intervals.values().next().value();
+  await flush();
+  assert.deepEqual(ui.requests.map(request => request.url), [
+    '/api/hosts/42/availability?minutes=1440',
+    '/api/ap/42/latest',
+    '/api/hosts/42/availability?minutes=1440',
+  ]);
+  assert.equal(ui.timers.size, 0);
+  ui.elements['ap-connect-wireless'].onclick();
+  await flush();
+  assert.ok(ui.requests.some(request => request.url.endsWith('/api/ap/42/interfaces')));
+  assert.ok(ui.requests.some(request => request.url.endsWith('/api/ap/42/wireless')));
+  assert.equal(ui.elements['interface-rows'].children[0].children.length, 2);
+  assert.equal(ui.elements['wireless-clients'].children[0].children.length, 1);
+  assert.deepEqual(ui.notifications, [['Conexão com o Access Point estabelecida.']]);
+  for (const id of ['ap-monitor-live', 'ap-connect-wireless', 'ap-menu-connect']) {
+    const button = ui.elements[id];
+    assert.equal(button.disabled, false);
+    assert.equal(button.querySelector('span').textContent, 'Desconectar');
+    assert.equal(button.querySelector('use').href, '/icons.svg#plug-off');
+  }
+  ui.elements['ap-monitor-live'].onclick();
+  assert.equal(ui.elements['ap-connect-wireless'].querySelector('span').textContent, 'Conectar');
+  assert.equal(ui.elements['ap-menu-connect'].querySelector('span').textContent, 'Conectar');
+  assert.equal(ui.elements['equipment-api'].textContent, 'Desconectado');
+  const requests = ui.requests.length;
+  ui.tabs[0].onclick();
+  await flush();
+  assert.equal(ui.requests.length, requests);
+  assert.equal(ui.timers.size, 0);
 });
+
+test('management failure preserves independent historical charts and displays its reason', async () => {
+  let offline = true;
+  const ui = await surface({ failLive:() => offline });
+  assert.equal(ui.elements['availability-chart'].report.series.length, 1);
+  assert.deepEqual(ui.notifications, [['Falha ao conectar ao Access Point. Credenciais inválidas', 'error']]);
+  assert.equal(ui.elements['ap-monitor-live'].disabled, false);
+  assert.equal(ui.elements['ap-connect-wireless'].disabled, false);
+  assert.equal(ui.timers.size, 0);
+  assert.deepEqual(ui.requests.filter(r => r.url.startsWith('/api/ap/42/')).map(r => r.url),
+    ['/api/ap/42/latest', '/api/ap/42/overview']);
+  offline = false;
+  ui.elements['ap-monitor-live'].onclick();
+  await flush();
+  assert.equal(ui.elements['equipment-api'].textContent, 'Conexão estabelecida');
+  assert.equal(ui.timers.size, 1);
+});
+test('an offline AP displays the persisted wireless reading without a chart timestamp', async () => {
+  const measuredAt = 123456789;
+  const ui = await surface({ failLive:true, savedWireless:{ measuredAt, rows:[
+    { 'mac-address':'AA', 'quality-severity':'2' },
+    { 'mac-address':'BB', 'quality-severity':'3', 'connection-status':'disconnected' },
+    { 'mac-address':'CC', 'quality-severity':'0' },
+  ] } });
+  assert.equal(ui.elements['connected-clients'].textContent, 2);
+  assert.equal(ui.elements['weak-clients'].textContent, 1);
+  assert.match(ui.elements['signal-distribution']['aria-label'], /Normal 1 .*Ruim 1 /);
+  assert.equal(ui.elements['signal-missing'].textContent, '');
+  assert.equal(ui.elements['equipment-api'].textContent, 'Conexão indisponível');
+});
+
 test('switching tabs only polls the active section and clears earlier timers', async () => {
   const ui = await surface();
   ui.tabs[1].onclick(); await flush();
@@ -174,17 +256,19 @@ test('keyboard activation opens the selected interface', async () => {
   assert.ok(ui.requests.at(-1).url.endsWith('/traffic?selectedInterface=*2'));
 });
 
-test('host header displays the four historical metrics and the selected date range', async () => {
+test('host header displays the four historical metrics and a fixed 24-hour window', async () => {
   const ui = await surface();
   assert.equal(ui.elements.operational.textContent, '99,92%');
   assert.equal(ui.elements.technical.textContent, '99,98%');
   assert.equal(ui.elements.loss.textContent, '0,02%');
   assert.equal(ui.elements.latency.textContent, '1,46 ms');
-  assert.equal(ui.elements['history-range'].textContent,
-    [0, 60000].map(at => new Date(at).toLocaleString('pt-BR')).join(' — '));
-  ui.elements['history-period'].value = '15';
-  await ui.elements['history-period'].onchange();
-  assert.ok(ui.requests.some(request => request.url.endsWith('/availability?minutes=15')));
+  ui.intervals.values().next().value();
+  await flush();
+  const historyRequests = ui.requests.filter(request => request.url.includes('/availability?'));
+  assert.equal(historyRequests.length, 2);
+  assert.ok(historyRequests.every(request => request.url.endsWith('/availability?minutes=1440')));
+  const html = fs.readFileSync('src/main/resources/templates/host.html', 'utf8');
+  assert.doesNotMatch(html, /host-period-filter|history-period/);
 });
 
 test('wireless client opens compact diagnosis in a modal', async () => {
