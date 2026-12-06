@@ -29,9 +29,9 @@
     });
   }
 
-  const oltFilters = document.getElementById('olt-filters');
-  if (oltFilters) {
-    picker('olt-group', 'olt-group-source', 'groupId', 'Todos os grupos', undefined, {
+  const filters = document.getElementById('olt-filters') || document.getElementById('fiber-filters');
+  if (filters) {
+    if (document.getElementById('olt-group-source')) picker('olt-group', 'olt-group-source', 'groupId', 'Todos os grupos', undefined, {
       preserveSelection: true,
       selectedLabel: 'grupos selecionados',
       allText: 'Selecionar todos os grupos',
@@ -41,22 +41,26 @@
       allText: 'Selecionar todos os hosts',
     });
 
-    const initialQuery = new URLSearchParams(new FormData(oltFilters)).toString();
+    if (document.getElementById('fiber-mac-source')) {
+      picker('fiber-mac', 'fiber-mac-source', 'mac', 'Todos os MACs', undefined, {
+        preserveSelection: true,
+        selectedLabel: 'MACs selecionados',
+        allText: 'Selecionar todos os MACs',
+      });
+    }
+
+    const initialQuery = new URLSearchParams(new FormData(filters)).toString();
     const submitChangedFilters = () => {
-      if (new URLSearchParams(new FormData(oltFilters)).toString() !== initialQuery) {
-        oltFilters.requestSubmit();
+      if (new URLSearchParams(new FormData(filters)).toString() !== initialQuery) {
+        filters.requestSubmit();
       }
     };
-    oltFilters.elements.onuStatus.addEventListener('change', submitChangedFilters);
-    for (const menu of oltFilters.querySelectorAll('details.incident-picker')) {
+    filters.elements.onuStatus?.addEventListener('change', submitChangedFilters);
+    for (const menu of filters.querySelectorAll('details.incident-picker')) {
       menu.addEventListener('toggle', () => {
         if (!menu.open) submitChangedFilters();
       });
     }
-  }
-
-  if (document.getElementById('fiber-filters')) {
-    picker('fiber-olt', 'fiber-olt-options', 'oltId', 'Todas as OLTs');
   }
 
   const scan = document.getElementById('olt-scan-form');

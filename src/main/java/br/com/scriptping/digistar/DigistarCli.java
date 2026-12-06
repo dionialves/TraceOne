@@ -26,6 +26,54 @@ public final class DigistarCli {
 
     private DigistarCli() {}
 
+    private static final Pattern OLT_QUERY = Pattern.compile(
+        "port status|bridge show|olt show all|show version|onu show(?:all)? [0-9]{1,3}|onu status [0-9]{1,3}/[0-9]{1,3}");
+
+    public static final class OltShell implements AutoCloseable {
+        private final ChannelShell channel;
+        private final java.io.InputStream input;
+        private final java.io.OutputStream output;
+        private final Pattern prompt;
+
+        public OltShell(Session session) throws Exception {
+            channel = (ChannelShell) session.openChannel("shell");
+            try {
+                channel.setPtyType("vt100", 200, 1000, 0, 0);
+                input = channel.getInputStream();
+                output = channel.getOutputStream();
+                channel.connect(5000);
+                String greeting = receive(channel, input, OPERATIONAL, 5).stripTrailing();
+                String label = greeting.substring(greeting.lastIndexOf('\n') + 1).strip();
+                prompt = Pattern.compile("(?s)(?:.*\\n)?\\h*" + Pattern.quote(label) + "\\s*$");
+                query("terminal length 0");
+            } catch (Exception ex) {
+                channel.disconnect();
+                throw ex;
+            }
+        }
+
+        public String read(String command) throws Exception {
+            if (!OLT_QUERY.matcher(command).matches()) throw new IllegalArgumentException("Consulta OLT inválida.");
+            return query(command);
+        }
+
+        private String query(String command) throws Exception {
+            send(output, command);
+            boolean bridgeTable = command.equals("bridge show");
+            String response = receive(channel, input, prompt, bridgeTable ? 30 : 15,
+                bridgeTable ? 2 * 1024 * 1024 : 64 * 1024).stripTrailing();
+            int promptStart = response.lastIndexOf('\n');
+            String body = promptStart < 0 ? "" : response.substring(0, promptStart).strip();
+            if (body.equals(command)) return "";
+            if (body.startsWith(command + "\n")) return body.substring(command.length()).strip();
+            return body;
+        }
+
+        @Override public void close() {
+            channel.disconnect();
+        }
+    }
+
     public static String interfaces(Session session) throws Exception {
         ChannelShell channel = null;
         String step = "abrir o terminal SSH";
@@ -80,6 +128,11 @@ public final class DigistarCli {
     }
 
     private static String receive(ChannelShell channel, java.io.InputStream input, Pattern prompt, int seconds) throws Exception {
+        return receive(channel, input, prompt, seconds, 64 * 1024);
+    }
+
+    private static String receive(ChannelShell channel, java.io.InputStream input, Pattern prompt,
+                                  int seconds, int maxBytes) throws Exception {
         var result = new java.io.ByteArrayOutputStream();
         byte[] buffer = new byte[1024];
         long deadline = System.nanoTime() + seconds * 1_000_000_000L;
@@ -87,7 +140,7 @@ public final class DigistarCli {
             while (input.available() > 0) {
                 int count = input.read(buffer, 0, Math.min(buffer.length, input.available()));
                 if (count < 0) throw new EOFException("Sessão Digistar encerrada.");
-                if (result.size() + count > 64 * 1024) throw new IOException("Resposta Digistar excedeu o limite.");
+                if (result.size() + count > maxBytes) throw new IOException("Resposta Digistar excedeu o limite.");
                 result.write(buffer, 0, count);
             }
             String response = ANSI.matcher(result.toString(StandardCharsets.UTF_8)).replaceAll("")

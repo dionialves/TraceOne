@@ -31,28 +31,16 @@ public class FiberController {
     @GetMapping("/olt")
     String list(@RequestParam(defaultValue = "") List<String> groupId,
                 @RequestParam(defaultValue = "") List<String> hostId,
-                @RequestParam(defaultValue = "all") String onuStatus,
                 Model model, org.springframework.security.core.Authentication authentication) {
         var olts = inventory.olts();
         var selectedGroups = Set.copyOf(groupId);
         var selectedHosts = Set.copyOf(hostId);
-        var groups = new LinkedHashMap<String, ManagedHost.Choice>();
-        olts.forEach(olt -> olt.groups().forEach(group -> groups.putIfAbsent(group.id(), group)));
         var filtered = olts.stream()
             .filter(olt -> selectedGroups.isEmpty() || olt.groups().stream().anyMatch(group -> selectedGroups.contains(group.id())))
             .filter(olt -> selectedHosts.isEmpty() || selectedHosts.contains(olt.id()))
-            .filter(olt -> switch (onuStatus) {
-                case "online" -> olt.online() > 0;
-                case "offline" -> olt.offline() > 0;
-                default -> true;
-            }).toList();
+            .toList();
         model.addAttribute("olts", filtered);
-        model.addAttribute("oltOptions", olts);
-        model.addAttribute("groups", groups.values().stream()
-            .sorted(Comparator.comparing(ManagedHost.Choice::name, String.CASE_INSENSITIVE_ORDER)).toList());
-        model.addAttribute("selectedGroups", selectedGroups);
-        model.addAttribute("selectedHosts", selectedHosts);
-        model.addAttribute("onuStatus", Set.of("online", "offline").contains(onuStatus) ? onuStatus : "all");
+        filterOptions(model, olts, selectedGroups, selectedHosts);
         if (authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"))) {
             model.addAttribute("candidates", inventory.candidates(olts));
         }
@@ -110,29 +98,66 @@ public class FiberController {
 
     @GetMapping("/clientes/fibra")
     String clients(@RequestParam(defaultValue = "") List<String> oltId,
+                   @RequestParam(defaultValue = "") List<String> groupId,
+                   @RequestParam(defaultValue = "") List<String> hostId,
+                   @RequestParam(defaultValue = "all") String onuStatus,
+                   @RequestParam(defaultValue = "") List<String> mac,
                    @RequestParam(defaultValue = "") String pon,
                    @RequestParam(defaultValue = "") String search, Model model) {
         var olts = inventory.olts();
         Map<String, Olt> byId = olts.stream().collect(Collectors.toMap(Olt::id, olt -> olt));
-        var selected = Set.copyOf(oltId);
+        var selectedGroups = Set.copyOf(groupId);
+        var selectedHosts = Set.copyOf(hostId.isEmpty() ? oltId : hostId);
         String query = normalize(search.strip());
-        var all = inventory.clients().stream()
-            .filter(onu -> byId.containsKey(onu.hostId()))
-            .filter(onu -> selected.isEmpty() || selected.contains(onu.hostId())).toList();
-        var interfaces = all.stream().map(Onu::pon).filter(Objects::nonNull).distinct().sorted().toList();
-        var filtered = all.stream().filter(onu -> pon.isEmpty() || pon.equals(onu.pon()))
+        var selectedMacs = mac.stream().map(FiberController::macSearch).filter(value -> !value.isEmpty())
+            .collect(Collectors.toSet());
+        var clients = inventory.clients().stream().filter(onu -> byId.containsKey(onu.hostId())).toList();
+        var macOptions = new TreeMap<String, String>();
+        for (var onu : clients) {
+            String label = macLabel(onu);
+            if (label != null && !macSearch(label).isEmpty()) macOptions.putIfAbsent(macSearch(label), label);
+        }
+        var filtered = clients.stream()
+            .filter(onu -> selectedHosts.isEmpty() || selectedHosts.contains(onu.hostId()))
+            .filter(onu -> selectedGroups.isEmpty() || byId.get(onu.hostId()).groups().stream()
+                .anyMatch(group -> selectedGroups.contains(group.id())))
+            .filter(onu -> switch (onuStatus) {
+                case "online" -> onu.present() && "UP".equals(onu.operationalState());
+                case "offline" -> onu.present() && "DOWN".equals(onu.operationalState());
+                default -> true;
+            })
+            .filter(onu -> pon.isEmpty() || pon.equals(onu.pon()))
+            .filter(onu -> selectedMacs.isEmpty() || selectedMacs.contains(macSearch(macLabel(onu))))
             .filter(onu -> normalize(onu.mac()).contains(query) || normalize(onu.serialNumber()).contains(query)
                 || normalize(onu.description()).contains(query))
             .sorted(Comparator.comparing((Onu onu) -> byId.get(onu.hostId()).name(), String.CASE_INSENSITIVE_ORDER))
             .toList();
-        model.addAttribute("olts", olts);
+        filterOptions(model, olts, selectedGroups, selectedHosts);
+        model.addAttribute("onuStatus", Set.of("online", "offline").contains(onuStatus) ? onuStatus : "all");
         model.addAttribute("oltNames", byId);
-        model.addAttribute("selected", selected);
-        model.addAttribute("interfaces", interfaces);
-        model.addAttribute("pon", pon);
-        model.addAttribute("search", search);
+        model.addAttribute("macOptions", macOptions);
+        model.addAttribute("selectedMacs", selectedMacs);
         model.addAttribute("clients", filtered);
         return "fiber-clients";
+    }
+
+    private static void filterOptions(Model model, List<Olt> olts, Set<String> selectedGroups,
+                                      Set<String> selectedHosts) {
+        var groups = new LinkedHashMap<String, ManagedHost.Choice>();
+        olts.forEach(olt -> olt.groups().forEach(group -> groups.putIfAbsent(group.id(), group)));
+        model.addAttribute("oltOptions", olts);
+        model.addAttribute("groups", groups.values().stream()
+            .sorted(Comparator.comparing(ManagedHost.Choice::name, String.CASE_INSENSITIVE_ORDER)).toList());
+        model.addAttribute("selectedGroups", selectedGroups);
+        model.addAttribute("selectedHosts", selectedHosts);
+    }
+
+    private static String macLabel(Onu onu) {
+        return onu.mac() == null || onu.mac().isBlank() ? onu.serialNumber() : onu.mac();
+    }
+
+    private static String macSearch(String value) {
+        return normalize(value).replaceAll("[:.\\-\\s]", "");
     }
 
     private static String normalize(String value) {

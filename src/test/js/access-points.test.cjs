@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const flush = () => new Promise(resolve => setImmediate(resolve));
-async function surface(initialRows = [], candidates = [{ id: '42', name: '<AP A>', ip: '192.0.2.42' }, { id: '43', name: 'AP B', ip: '192.0.2.43' }]) {
+async function surface(initialRows = [], candidates = [{ id: '42', name: '<AP A>', ip: '192.0.2.42' }, { id: '43', name: 'AP B', ip: '192.0.2.43' }], cookie = '') {
   class Element {
     constructor() { this.children = []; this.value = ''; this.handlers = {}; this.disabled = false; }
     addEventListener(type, handler) { this.handlers[type] = handler; }
@@ -24,7 +24,8 @@ async function surface(initialRows = [], candidates = [{ id: '42', name: '<AP A>
   const rows = [{ hostId: '42', name: 'AP A', ip: '192.0.2.42', available: true, connectedClients: 0 }];
   const context = {
     window: { HostMenu: { attach(link, container, options) { link.hostMenuOptions = options; } }, setupMultiPicker(kind, select, label, onChange) { select.addEventListener('change', onChange); return () => {}; } },
-    document: { querySelectorAll: () => [], addEventListener() {}, getElementById: id => elements[id], createElement: () => new Element(), createDocumentFragment: () => new Element() },
+    location: { protocol: 'https:' },
+    document: { cookie, querySelectorAll: () => [], addEventListener() {}, getElementById: id => elements[id], createElement: () => new Element(), createDocumentFragment: () => new Element() },
     fetch: async (url, options) => {
       requests.push({ url, options });
       if (options.method === 'POST') return { ok: !fail, json: async () => fail ? { message: 'Inventário alterado' } : rows };
@@ -34,7 +35,7 @@ async function surface(initialRows = [], candidates = [{ id: '42', name: '<AP A>
   installPagination(context, elements, {'ap-pagination': ['APs', 'ap-previous', 'ap-page-count', 'ap-next']});
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/access-points.js', 'utf8'), context);
   await flush();
-  return { elements, requests, fail: () => { fail = true; }, submit: () => elements['ap-import-form'].handlers.submit({ preventDefault() {} }), click: async id => { await elements['ap-' + id].handlers.click(); await flush(); } };
+  return { elements, requests, cookie: () => context.document.cookie, fail: () => { fail = true; }, submit: () => elements['ap-import-form'].handlers.submit({ preventDefault() {} }), click: async id => { await elements['ap-' + id].handlers.click(); await flush(); } };
 }
 function mark(e, side, index = 0) {
   const checkbox = e['ap-' + side].children[index].children[0].children[0];
@@ -163,4 +164,24 @@ test('host groups filter APs before combining host selection and reset paginatio
   e['incident-group'].handlers.change();
   assert.equal(e['ap-rows'].children[0].children.length, 2);
   assert.equal(ui.requests.length, 1);
+});
+
+test('restores both AP filters from the cookie and expires it when cleared', async () => {
+  const rows = [
+    { hostId: '42', name: 'AP A', groups: [{ id: 'a', name: 'Grupo A' }] },
+    { hostId: '43', name: 'AP B', groups: [{ id: 'b', name: 'Grupo B' }] },
+  ];
+  const value = encodeURIComponent(JSON.stringify({ groups: ['a'], hosts: ['42'] }));
+  const ui = await surface(rows, undefined, 'routiva.ap.filters=' + value);
+  const group = ui.elements['incident-group'];
+  const host = ui.elements['incident-host'];
+  assert.equal(group.selectedOptions[0].value, 'a');
+  assert.equal(host.selectedOptions[0].value, '42');
+  host.handlers.change();
+  assert.match(ui.cookie(), /Path=\/ap; Max-Age=2592000; SameSite=Lax; Secure/);
+  group.selectedOptions[0].selected = false;
+  host.selectedOptions[0].selected = false;
+  ui.elements['ap-filters'].handlers['query-filters-cleared']();
+  assert.match(ui.cookie(), /^routiva.ap.filters=; Path=\/ap; Max-Age=0/);
+  assert.equal(ui.elements['ap-page-count'].textContent, 'Exibindo 1–2 de 2 APs');
 });

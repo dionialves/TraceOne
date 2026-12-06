@@ -3,6 +3,7 @@ package br.com.scriptping.fiber;
 import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.datacom.DatacomOnuDiscovery;
+import br.com.scriptping.digistar.DigistarOnuDiscovery;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -31,16 +32,20 @@ class FiberInventoryTests {
         when(host.hostname()).thenReturn("OLT");
         when(hosts.all()).thenReturn(List.of(host));
         when(hosts.require("42")).thenReturn(host);
-        var inventory = new FiberInventory(jdbc, hosts, discovery,
+        var credentials = mock(HostRepository.Credentials.class);
+        when(credentials.manufacturer()).thenReturn("Datacom");
+        when(hosts.credentials("42")).thenReturn(credentials);
+        var digistar = mock(DigistarOnuDiscovery.class);
+        var inventory = new FiberInventory(jdbc, hosts, discovery, digistar,
             new TransactionTemplate(new DataSourceTransactionManager(data)));
         var first = List.of(
-            new DatacomOnuDiscovery.Onu("1/1/1", "7", null, null, null, null, null, null),
-            new DatacomOnuDiscovery.Onu("1/1/1", "8", null, null, null, null, null, null));
-        var second = List.of(new DatacomOnuDiscovery.Onu("1/1/1", "7", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5"));
+            new ScannedOnu("1/1/1", "7", null, null, null, null, null, null),
+            new ScannedOnu("1/1/1", "8", null, null, null, null, null, null));
+        var second = List.of(new ScannedOnu("1/1/1", "7", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5"));
         when(discovery.discover("42")).thenReturn(
-            new DatacomOnuDiscovery.Reading(first, 8, "DM4612", 1),
-            new DatacomOnuDiscovery.Reading(second, 8, null, 1, List.of("1/1/1", "1/1/2")),
-            new DatacomOnuDiscovery.Reading(List.of(), 8, null, 1))
+            new OltReading(first, 8, "DM4612", 1),
+            new OltReading(second, 8, null, 1, List.of("1/1/1", "1/1/2")),
+            new OltReading(List.of(), 8, null, 1))
             .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
 
         assertThat(inventory.register(List.of("42", "42"))).isEqualTo(1);
@@ -73,5 +78,15 @@ class FiberInventoryTests {
         assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
         assertThat(inventory.clients()).noneMatch(FiberInventory.Onu::present);
         assertThat(inventory.olt("42").lastScan()).isEqualTo(lastScan);
+
+        when(credentials.manufacturer()).thenReturn("Digistar");
+        var digistarOnu = new ScannedOnu("2", "7", "Cliente", null, new BigDecimal("-22.5"), null, "UP", "DGST21400004");
+        when(digistar.discover("42", credentials)).thenReturn(new OltReading(List.of(digistarOnu), 2, "DOLT 1048", 1, List.of("1", "2")))
+            .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
+        assertThat(inventory.oltOnus("42").counts()).isEqualTo(new FiberInventory.OnuCounts(1, 1, 0));
+        assertThat(inventory.olts().getFirst().model()).isEqualTo("DOLT 1048");
+        assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
+        assertThat(inventory.oltOnus("42").counts()).isEqualTo(new FiberInventory.OnuCounts(1, 1, 0));
     }
 }

@@ -3,6 +3,7 @@ package br.com.scriptping.fiber;
 import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.datacom.DatacomOnuDiscovery;
+import br.com.scriptping.digistar.DigistarOnuDiscovery;
 import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -18,15 +19,18 @@ import org.springframework.web.server.ResponseStatusException;
 public class FiberInventory {
     private final JdbcTemplate jdbc;
     private final HostRepository hosts;
-    private final DatacomOnuDiscovery discovery;
+    private final DatacomOnuDiscovery datacom;
+    private final DigistarOnuDiscovery digistar;
     private final TransactionTemplate transaction;
     private final Set<String> scanning = ConcurrentHashMap.newKeySet();
 
-    public FiberInventory(JdbcTemplate jdbc, HostRepository hosts, DatacomOnuDiscovery discovery,
+    public FiberInventory(JdbcTemplate jdbc, HostRepository hosts, DatacomOnuDiscovery datacom,
+                          DigistarOnuDiscovery digistar,
                           TransactionTemplate transaction) {
         this.jdbc = jdbc;
         this.hosts = hosts;
-        this.discovery = discovery;
+        this.datacom = datacom;
+        this.digistar = digistar;
         this.transaction = transaction;
     }
 
@@ -197,7 +201,14 @@ public class FiberInventory {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um escaneamento em andamento nesta OLT.");
         }
         try {
-            var reading = discovery.discover(id);
+            var credentials = hosts.credentials(id);
+            String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+            var reading = switch (manufacturer.toLowerCase(Locale.ROOT)) {
+                case "datacom" -> datacom.discover(id);
+                case "digistar" -> digistar.discover(id, credentials);
+                default -> throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Configure o fabricante Datacom ou Digistar e valide o acesso SSH nas configurações do host.");
+            };
             var readings = reading.onus().stream()
                 .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber()))
                 .toList();
@@ -212,7 +223,7 @@ public class FiberInventory {
         }
     }
 
-    private ScanResult save(String id, List<Onu> readings, DatacomOnuDiscovery.Reading reading) {
+    private ScanResult save(String id, List<Onu> readings, OltReading reading) {
         if (jdbc.update("""
             UPDATE fiber_olt SET last_scan_at = ?, model = COALESCE(?, model), pon_count = ?, active_pon_count = ?, pon_ports = ?
             WHERE host_id = ?

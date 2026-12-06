@@ -8,14 +8,14 @@
   <link rel="stylesheet" href="/availability.css?v=20261127-table-states"><th:block th:replace="~{design-system :: picker}"></th:block><link rel="stylesheet" href="/access-points.css?v=20261203-control-borders">
 
   <link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions"><script src="/host-menu.js?v=20261204-host-group-icon" defer></script>
-  <script src="/shell.js?v=20261129-submenu" defer></script><script src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/access-points.js?v=20261203-standard-modal" defer></script>
+  <script src="/shell.js?v=20261129-submenu" defer></script><script src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/access-points.js?v=20261204-filter-cookie" defer></script>
 <th:block th:replace="~{design-system :: filters}"></th:block><th:block th:replace="~{design-system :: layout}"></th:block><th:block th:replace="~{design-system :: actions}"></th:block><th:block th:replace="~{host-dialog :: resources}"></th:block></head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('ap')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
 <main class="page-content availability-page ap-page">
   <div class="availability-heading page-action-heading"><div class="ap-heading-copy"><div><p class="eyebrow">REDE WIRELESS</p><h1>Access Point</h1><p>Analise seus APs e os clientes conectados à rede wireless outdoor.</p></div></div><button id="ap-import" th:hidden="${!isAdmin}" class="system-button system-button-primary ap-primary query-primary-action" aria-haspopup="dialog" aria-controls="ap-dialog"><span data-ap-icon="upload"></span>Importar</button></div>
-  <section class="card ap-filter-card query-filter-bar" aria-label="Filtros de Access Points" data-clear-filters="false">
+  <section id="ap-filters" class="card ap-filter-card query-filter-bar" aria-label="Filtros de Access Points">
     <div class="ap-filters query-filter-row">
       <div th:replace="~{multi-picker :: groups}"></div>
       <div class="incident-picker-field incident-host-field query-filter-field"><span id="incident-host-label"><span class="query-filter-label"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></svg>Hosts</span></span><select name="hostId" id="incident-host" multiple hidden aria-hidden="true"></select><details id="incident-host-picker" class="incident-picker"><summary aria-labelledby="incident-host-label incident-host-summary"><span id="incident-host-summary">Todos os hosts</span><svg th:replace="~{shell :: icon('chevron-down')}"></svg></summary><div class="incident-picker-panel"><label><span class="sr-only">Pesquisar host</span><input type="search" id="incident-host-search" placeholder="Pesquisar host ou IP" autocomplete="off"></label><div id="incident-host-options" class="incident-picker-options" role="group" aria-label="Hosts"></div><p id="incident-host-empty" hidden>Nenhum host encontrado.</p></div></details></div>

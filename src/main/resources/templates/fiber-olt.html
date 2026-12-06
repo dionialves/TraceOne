@@ -18,7 +18,8 @@
         </button>
       </form>
     </div>
-    <p th:replace="~{fiber-olts :: feedback}"></p>
+    <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
+    <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>
     <section id="olt-monitoring" th:data-url="@{/olt/{id}/monitoramento(id=${olt.id})}" aria-label="Monitoramento Zabbix">
       <p data-zabbix-status role="status">Consultando o Zabbix…</p>
       <div class="olt-grid olt-metrics app-surface-adaptive">
@@ -126,10 +127,10 @@
 </div>
 <template th:remove="all">
   <ul th:fragment="rxDistributionLegend(signal)" class="system-donut-legend">
-    <li class="olt-rx-green" th:text="|0,00 a −16,99 dBm: ${signal.green}|"></li>
-    <li class="olt-rx-blue" th:text="|−17,00 a −24,99 dBm: ${signal.blue}|"></li>
-    <li class="olt-rx-orange" th:text="|−25,00 a −27,99 dBm: ${signal.orange}|"></li>
-    <li class="olt-rx-red" th:text="|≤ −28,00 dBm: ${signal.red}|"></li>
+    <li class="olt-rx-green" th:text="|0,00 a −16,99: ${signal.green}|"></li>
+    <li class="olt-rx-blue" th:text="|−17,00 a −24,99: ${signal.blue}|"></li>
+    <li class="olt-rx-orange" th:text="|−25,00 a −27,99: ${signal.orange}|"></li>
+    <li class="olt-rx-red" th:text="|≤ −28,00: ${signal.red}|"></li>
   </ul>
   <ul th:fragment="capacityLegend(counts, capacity, valid)" class="system-donut-legend">
     <li class="olt-online" th:text="|Online: ${counts.online}|"></li>

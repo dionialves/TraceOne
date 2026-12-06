@@ -35,13 +35,13 @@ test('period filters clear only their own persisted state and retain the current
   assert.deepEqual(ui.removed, ['routiva.diagnostics.period']);
   assert.deepEqual(ui.navigated, ['/diagnostico/grupos/123']);
 });
-test('AP list and detail pages omit the clear-filters action', () => {
-  for (const route of ['/ap', '/ap/123']) {
-    const ui = surface(route);
-    assert.equal(ui.button, undefined);
-    assert.deepEqual(ui.removed, []);
-    assert.deepEqual(ui.navigated, []);
-  }
+test('AP list clears locally and AP detail omits the clear-filters action', () => {
+  const list = surface('/ap');
+  assert.ok(list.button);
+  assert.deepEqual(list.navigated, []);
+  const detail = surface('/ap/123');
+  assert.equal(detail.button, undefined);
+  assert.deepEqual(detail.navigated, []);
 });
 test('local searches and period controls reset before notifying their page', () => {
   const events = [];

@@ -1,5 +1,6 @@
 package br.com.scriptping.datacom;
 
+import br.com.scriptping.fiber.ScannedOnu;
 import java.io.IOException;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
@@ -60,10 +61,10 @@ class DatacomOnuDiscoveryTests {
         assertThat(reading.activePons()).isEqualTo(2);
         assertThat(reading.model()).isEqualTo("DM4612");
         assertThat(reading.onus()).containsExactly(
-            new DatacomOnuDiscovery.Onu("1/1/1", "2", "Cliente exemplo", "AA:BB:CC:DD:EE:FF",
+            new ScannedOnu("1/1/1", "2", "Cliente exemplo", "AA:BB:CC:DD:EE:FF",
                 new BigDecimal("-22.10"), "200, 300", "UP", "DACM0000115C"),
-            new DatacomOnuDiscovery.Onu("1/1/1", "3", null, null, null, null, null, "DACM0000115D"),
-            new DatacomOnuDiscovery.Onu("1/1/1", "4", null, null, new BigDecimal("-21.30"), null, "DOWN", "DACM0000115E"));
+            new ScannedOnu("1/1/1", "3", null, null, null, null, null, "DACM0000115D"),
+            new ScannedOnu("1/1/1", "4", null, null, new BigDecimal("-21.30"), null, "DOWN", "DACM0000115E"));
         verify(cli, never()).command("show interface link");
     }
 

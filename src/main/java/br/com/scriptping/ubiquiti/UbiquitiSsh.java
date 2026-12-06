@@ -75,6 +75,9 @@ public class UbiquitiSsh {
         public void digistarDump(String password, String destination, String filename, int timeoutSeconds) throws Exception {
             br.com.scriptping.digistar.DigistarCli.dump(session, password, destination, filename, timeoutSeconds);
         }
+        public br.com.scriptping.digistar.DigistarCli.OltShell digistarOlt() throws Exception {
+            return new br.com.scriptping.digistar.DigistarCli.OltShell(session);
+        }
         public String digistarAddresses() throws Exception {
             return br.com.scriptping.digistar.DigistarCli.interfaces(session);
         }

@@ -1,6 +1,6 @@
 /* Shared clear action for page queries; never reset editable settings or import selections. */
 document.addEventListener('DOMContentLoaded', () => {
-  if (location.pathname === '/ap' || location.pathname.startsWith('/ap/')) return;
+  if (location.pathname.startsWith('/ap/')) return;
   const filterSelector = 'select, input[type="search"], input[type="text"], input[type="checkbox"], input[type="radio"]';
   const isChoice = control => control.type === 'checkbox' || control.type === 'radio';
   const pickerPanel = '.incident-picker-panel, .group-picker-panel, .single-picker-popover';

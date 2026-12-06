@@ -45,8 +45,9 @@ class FiberPageTests {
             .andExpect(content().string(containsString("OLT &lt;nova&gt;")));
         mvc.perform(get("/olt").param("groupId", "9").param("hostId", "42", "44").param("onuStatus", "offline"))
             .andExpect(status().isOk())
+            .andExpect(content().string(not(containsString("name=\"onuStatus\""))))
             .andExpect(content().string(containsString(">Datacom / DM4612</td>")))
-            .andExpect(content().string(not(containsString(">Datacom / DM4615</td>"))));
+            .andExpect(content().string(containsString(">Datacom / DM4615</td>")));
         var counts = new FiberInventory.OnuCounts(2, 1, 0);
         when(inventory.oltOnus("42")).thenReturn(new FiberInventory.OltOnus(counts,
             List.of(new FiberInventory.PonCounts("1/1/1", counts)), new FiberInventory.SignalCounts(0, 1, 0, 0)));

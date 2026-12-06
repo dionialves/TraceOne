@@ -11,6 +11,39 @@
   let refreshGroupPicker;
   let pickerSignature = '';
   let refreshHostPicker;
+  const filterCookie = 'routiva.ap.filters';
+  const selectedValues = select => [...select.selectedOptions].map(option => option.value);
+  const savedFilters = readFilters();
+  function readFilters() {
+    try {
+      const prefix = filterCookie + '=';
+      const entry = document.cookie.split('; ').find(cookie => cookie.startsWith(prefix));
+      const filters = entry ? JSON.parse(decodeURIComponent(entry.slice(prefix.length))) : {};
+      return {
+        groups: new Set(Array.isArray(filters?.groups) ? filters.groups : []),
+        hosts: new Set(Array.isArray(filters?.hosts) ? filters.hosts : []),
+      };
+    } catch {
+      return { groups: new Set(), hosts: new Set() };
+    }
+  }
+  function applyFilters() {
+    const groups = selectedValues(groupSelect);
+    const hosts = selectedValues(hostSelect);
+    const active = groups.length || hosts.length;
+    const value = active ? encodeURIComponent(JSON.stringify({ groups, hosts })) : '';
+    const maxAge = active ? 30 * 24 * 60 * 60 : 0;
+    document.cookie = `${filterCookie}=${value}; Path=/ap; Max-Age=${maxAge}; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+    page = 1;
+    render();
+  }
+  $('filters').addEventListener('query-filters-cleared', () => {
+    savedFilters.groups.clear();
+    savedFilters.hosts.clear();
+    refreshGroupPicker?.();
+    refreshHostPicker?.();
+    applyFilters();
+  });
   const pageSize = 50;
   const paths = {
     wifi: '<path d="M2 8.82a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/>',
@@ -40,7 +73,7 @@
     pickerSignature = signature;
     refreshHostPicker?.dispose?.();
     refreshGroupPicker?.dispose?.();
-    const selectedGroups = new Set([...groupSelect.selectedOptions].map(option => option.value));
+    const selectedGroups = refreshGroupPicker ? new Set(selectedValues(groupSelect)) : savedFilters.groups;
     const groups = [...new Map(rows.flatMap(row => row.groups || []).map(group => [group.id, group])).values()];
     groups.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     groupSelect.replaceChildren(...groups.map(group => {
@@ -49,19 +82,15 @@
       option.selected = selectedGroups.has(group.id); return option;
     }));
     document.getElementById('incident-group-options').replaceChildren();
-    refreshGroupPicker = window.setupMultiPicker('group', groupSelect, 'Todos os grupos', () => {
-      page = 1; render();
-    });
-    const selectedIds = new Set([...hostSelect.selectedOptions].map(option => option.value));
+    refreshGroupPicker = window.setupMultiPicker('group', groupSelect, 'Todos os grupos', applyFilters);
+    const selectedIds = refreshHostPicker ? new Set(selectedValues(hostSelect)) : savedFilters.hosts;
     hostSelect.replaceChildren(...rows.map(row => {
       const option = document.createElement('option');
       option.value = row.hostId; option.textContent = `${row.name} · ${row.ip || 'Sem IP'}`;
       option.selected = selectedIds.has(row.hostId); return option;
     }));
     document.getElementById('incident-host-options').replaceChildren();
-    refreshHostPicker = window.setupMultiPicker('host', hostSelect, 'Todos os hosts', () => {
-      page = 1; render();
-    });
+    refreshHostPicker = window.setupMultiPicker('host', hostSelect, 'Todos os hosts', applyFilters);
   }
   async function request(url, options = {}) {
     const response = await fetch(url, { cache: 'no-store', ...options });

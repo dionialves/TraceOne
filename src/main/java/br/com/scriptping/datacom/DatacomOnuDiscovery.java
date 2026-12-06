@@ -1,5 +1,7 @@
 package br.com.scriptping.datacom;
 
+import br.com.scriptping.fiber.OltReading;
+import br.com.scriptping.fiber.ScannedOnu;
 import br.com.scriptping.equipment.EquipmentProvider.Connection;
 import br.com.scriptping.hosts.HostConnections;
 import br.com.scriptping.hosts.HostRepository;
@@ -48,17 +50,7 @@ public class DatacomOnuDiscovery {
         this.ssh = ssh;
     }
 
-    public record Onu(String pon, String number, String description, String mac, BigDecimal rx, String vlan, String operationalState, String serialNumber) {
-        public String index() { return pon + ":" + number; }
-    }
-
-    public record Reading(List<Onu> onus, int ponCount, String model, int activePons, List<String> ports) {
-        public Reading(List<Onu> onus, int ponCount, String model, int activePons) {
-            this(onus, ponCount, model, activePons, onus.stream().map(Onu::pon).distinct().toList());
-        }
-    }
-
-    public Reading discover(String hostId) {
+    public OltReading discover(String hostId) {
         var host = hosts.target(hostId);
         var credentials = hosts.credentials(hostId);
         if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
@@ -93,15 +85,15 @@ public class DatacomOnuDiscovery {
         }
     }
 
-    static Reading collect(DatacomCli cli) throws Exception {
+    static OltReading collect(DatacomCli cli) throws Exception {
         var ports = gponPorts(cli);
-        var configured = new ArrayList<Onu>();
+        var configured = new ArrayList<ScannedOnu>();
         for (String pon : ports) {
             configured.addAll(configuredOnus(pon, required(cli, "show running-config interface gpon " + pon)));
         }
         var vlans = configured.isEmpty() ? Map.<String, String>of()
             : vlans(required(cli, "show running-config service-port"));
-        var activePorts = configured.stream().map(Onu::pon).collect(Collectors.toCollection(HashSet::new));
+        var activePorts = configured.stream().map(ScannedOnu::pon).collect(Collectors.toCollection(HashSet::new));
         boolean detailAvailable = true;
         try {
             var status = ACTIVE_TRANSCEIVER.matcher(optional(cli, "show interface transceivers gpon status"));
@@ -113,7 +105,7 @@ public class DatacomOnuDiscovery {
             detailAvailable = false;
         }
 
-        var result = new ArrayList<Onu>();
+        var result = new ArrayList<ScannedOnu>();
         long deadline = System.nanoTime() + Duration.ofSeconds(75).toNanos();
         for (var onu : configured) {
             String mac = null;
@@ -138,7 +130,7 @@ public class DatacomOnuDiscovery {
                     detailAvailable = false;
                 }
             }
-            result.add(new Onu(onu.pon(), onu.number(), onu.description(), mac, rx, vlans.get(onu.index()), state, serial));
+            result.add(new ScannedOnu(onu.pon(), onu.number(), onu.description(), mac, rx, vlans.get(onu.index()), state, serial));
         }
         String model = null;
         if (detailAvailable) {
@@ -148,7 +140,7 @@ public class DatacomOnuDiscovery {
                 // The platform model is optional; keep the ONU and PON inventory.
             }
         }
-        return new Reading(List.copyOf(result), ports.size(), model, activePorts.size(), ports);
+        return new OltReading(List.copyOf(result), ports.size(), model, activePorts.size(), ports);
     }
 
     private static List<String> gponPorts(DatacomCli cli) throws Exception {
@@ -186,10 +178,10 @@ public class DatacomOnuDiscovery {
         }
     }
 
-    static List<Onu> configuredOnus(String pon, String output) throws IOException {
+    static List<ScannedOnu> configuredOnus(String pon, String output) throws IOException {
         var header = INTERFACE.matcher(output);
         if (!header.find() || !pon.equals(header.group(1))) throw new IOException("Unrecognized GPON configuration");
-        var onus = new ArrayList<Onu>();
+        var onus = new ArrayList<ScannedOnu>();
         String number = null;
         String description = null;
         String serial = null;
@@ -198,7 +190,7 @@ public class DatacomOnuDiscovery {
             if (line.isBlank()) continue;
             int depth = line.length() - line.stripLeading().length();
             if (number != null && depth <= indent) {
-                onus.add(new Onu(pon, number, description, null, null, null, null, serial));
+                onus.add(new ScannedOnu(pon, number, description, null, null, null, null, serial));
                 number = null;
                 description = null;
                 serial = null;
@@ -214,7 +206,7 @@ public class DatacomOnuDiscovery {
                 description = line.strip().substring(5).replaceAll("^\"|\"$", "");
             }
         }
-        if (number != null) onus.add(new Onu(pon, number, description, null, null, null, null, serial));
+        if (number != null) onus.add(new ScannedOnu(pon, number, description, null, null, null, null, serial));
         return onus;
     }
 

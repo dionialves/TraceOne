@@ -41,11 +41,16 @@
       <option th:each="group : ${groups}" th:value="${group.id}" th:text="${group.name}"
               th:selected="${selectedGroups.contains(group.id)}"></option>
     </template>
+    <th:block th:replace="~{fiber-olts :: hostFilter}"></th:block>
+  </th:block>
+  <th:block th:fragment="hostFilter">
     <div th:replace="~{multi-picker :: checklist('olt-host', 'Host', 'server', 'Todos os hosts', 'Pesquisar por nome ou IP')}"></div>
     <template id="olt-host-source">
       <option th:each="olt : ${oltOptions}" th:value="${olt.id}" th:selected="${selectedHosts.contains(olt.id)}"
               th:text="${#strings.isEmpty(olt.ip) ? olt.name : olt.name + ' · ' + olt.ip}"></option>
     </template>
+  </th:block>
+  <th:block th:fragment="onuStatusFilter">
     <div class="query-filter-field">
       <label class="query-filter-label" for="olt-onu-status"><svg th:replace="~{shell :: icon('network')}"></svg>ONUs</label>
       <select id="olt-onu-status" name="onuStatus" data-filter-default="all">
