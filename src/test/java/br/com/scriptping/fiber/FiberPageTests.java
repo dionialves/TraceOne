@@ -74,7 +74,7 @@ class FiberPageTests {
             .andExpect(content().string(not(containsString("CPU nas últimas 60 min"))))
             .andExpect(content().string(containsString("Distribuição de ONUs por PON")))
             .andExpect(content().string(not(containsString("Capacidade total:"))))
-            .andExpect(content().string(containsString("Disponível: 1022")))
+            .andExpect(content().string(containsString("1022 (99,80%)")))
             .andExpect(content().string(containsString("Última coleta de ONUs: Leitura")))
             .andExpect(content().string(not(containsString("10 ONUs com pior sinal RX"))))
             .andExpect(content().string(not(containsString("/clientes/fibra?oltId=42"))))

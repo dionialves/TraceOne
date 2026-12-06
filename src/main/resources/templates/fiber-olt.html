@@ -49,7 +49,7 @@
                                blueEnd=${(signal.green + signal.blue) * 100.0 / total},
                                orangeEnd=${(signal.green + signal.blue + signal.orange) * 100.0 / total},
                                stops=|var(--olt-rx-green) 0 ${greenEnd}%, var(--olt-rx-blue) ${greenEnd}% ${blueEnd}%, var(--olt-rx-orange) ${blueEnd}% ${orangeEnd}%, var(--olt-rx-red) ${orangeEnd}% 100%|">
-              <div th:replace="~{design-system :: donutChart(${stops}, ${total},
+              <div th:replace="~{design-system :: donutChart(${stops}, ${total}, 'ONUs',
                   |${total} ONUs com leitura de potência RX na escala|,
                   ~{fiber-olt :: rxDistributionLegend(${signal})})}"></div>
             </th:block>
@@ -65,7 +65,7 @@
                                occupied=${valid ? counts.total * 100.0 / capacity : 0},
                                percent=|${#numbers.formatDecimal(online, 1, 'POINT', 1, 'COMMA')}%|,
                                stops=|var(--olt-capacity-online) 0 ${online}%, var(--olt-capacity-offline) ${online}% ${offlineEnd}%, var(--olt-unknown) ${offlineEnd}% ${occupied}%, var(--olt-track) ${occupied}% 100%|">
-              <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent},
+              <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent}, 'online',
                   |${percent} da capacidade com ONUs online|,
                   ~{fiber-olt :: capacityLegend(${counts}, ${capacity}, ${valid})})}"></div>
             </th:block>
@@ -154,17 +154,22 @@
   </main>
 </div>
 <template th:remove="all">
-  <ul th:fragment="rxDistributionLegend(signal)" class="system-donut-legend">
-    <li class="olt-rx-green" th:text="|0,00 a −16,99: ${signal.green}|"></li>
-    <li class="olt-rx-blue" th:text="|−17,00 a −24,99: ${signal.blue}|"></li>
-    <li class="olt-rx-orange" th:text="|−25,00 a −27,99: ${signal.orange}|"></li>
-    <li class="olt-rx-red" th:text="|≤ −28,00: ${signal.red}|"></li>
+  <ul th:fragment="rxDistributionLegend(signal)" class="system-donut-legend" th:with="total=${signal.total()}">
+    <li th:replace="~{design-system :: donutCount('olt-rx-green', '0,00 a −16,99', ${signal.green}, ${total})}"></li>
+    <li th:replace="~{design-system :: donutCount('olt-rx-blue', '−17,00 a −24,99', ${signal.blue}, ${total})}"></li>
+    <li th:replace="~{design-system :: donutCount('olt-rx-orange', '−25,00 a −27,99', ${signal.orange}, ${total})}"></li>
+    <li th:replace="~{design-system :: donutCount('olt-rx-red', '≤ −28,00', ${signal.red}, ${total})}"></li>
   </ul>
-  <ul th:fragment="capacityLegend(counts, capacity, valid)" class="system-donut-legend">
-    <li class="olt-online" th:text="|Online: ${counts.online}|"></li>
-    <li class="olt-offline" th:text="|Offline: ${counts.offline}|"></li>
-    <li class="olt-unknown" th:if="${counts.unknown() > 0}" th:text="|Sem estado: ${counts.unknown()}|"></li>
-    <li class="olt-capacity-free" th:if="${valid}" th:text="|Disponível: ${capacity - counts.total}|"></li>
+  <ul th:fragment="capacityLegend(counts, capacity, valid)" class="system-donut-legend"
+      th:with="total=${valid ? capacity : null}">
+    <li th:replace="~{design-system :: donutCount('olt-online', 'Online', ${counts.online}, ${total})}"></li>
+    <li th:replace="~{design-system :: donutCount('olt-offline', 'Offline', ${counts.offline}, ${total})}"></li>
+    <th:block th:if="${counts.unknown() > 0}">
+      <li th:replace="~{design-system :: donutCount('olt-unknown', 'Sem estado', ${counts.unknown()}, ${total})}"></li>
+    </th:block>
+    <th:block th:if="${valid}">
+      <li th:replace="~{design-system :: donutCount('olt-capacity-free', 'Disponível', ${capacity - counts.total}, ${total})}"></li>
+    </th:block>
   </ul>
   <article th:fragment="metricCard(key, label, icon)" class="olt-panel" th:data-chart="${key}">
     <h3>
@@ -209,13 +214,13 @@
   <div th:fragment="gauge(key)" class="olt-metric-summary" data-instant hidden>
     <div th:replace="~{design-system :: donutChart(
         'var(--olt-used-color) 0 var(--used, 0%), var(--olt-free-color) var(--used, 0%) 100%',
-        '', '', ~{fiber-olt :: metricLegend(${key})})}"></div>
+        '', 'em uso', '', ~{fiber-olt :: metricLegend(${key})})}"></div>
   </div>
   <ul th:fragment="metricLegend(key)" class="system-donut-legend">
-    <li th:if="${key == 'memory'}" class="olt-metric-total">Total: <span data-metric-total></span></li>
-    <li th:if="${key == 'memory'}" class="olt-metric-free">Livre: <span data-metric-free></span></li>
-    <li class="olt-metric-used">Em uso: <span data-metric-used></span></li>
-    <li th:unless="${key == 'memory'}" class="olt-metric-free">Livre: <span data-metric-free></span></li>
+    <li th:if="${key == 'memory'}" class="olt-metric-total"><span>Total</span><strong data-metric-total></strong></li>
+    <li th:if="${key == 'memory'}" class="olt-metric-free"><span>Livre</span><strong data-metric-free></strong></li>
+    <li class="olt-metric-used"><span>Em uso</span><strong data-metric-used></strong></li>
+    <li th:unless="${key == 'memory'}" class="olt-metric-free"><span>Livre</span><strong data-metric-free></strong></li>
   </ul>
   <svg th:fragment="thermometer" class="ui-icon olt-thermometer" viewBox="0 0 24 24" aria-hidden="true">
     <path d="M9 14.5V5a3 3 0 0 1 6 0v9.5a5 5 0 1 1-6 0Z" fill="none"

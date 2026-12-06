@@ -16,7 +16,6 @@
 .ap-page button:not(.system-button) { display:inline-flex; align-items:center; justify-content:center; gap:10px; transition:background .15s, border-color .15s; }
 .ap-page button:focus-visible, .ap-page summary:focus-visible, .ap-page a:focus-visible { outline:2px solid var(--ap-accent); outline-offset:3px; }
 .ap-page .availability-host-section { padding:22px; overflow:visible; min-width:0; }
-.ap-page #ap-title { margin:0 0 6px; font-size:20px; }
 .ap-page #ap-retry { margin:0 0 16px; }
 .ap-page [hidden] { display:none; }
 .ap-filters { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; margin-bottom:20px; }

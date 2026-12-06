@@ -134,7 +134,7 @@
 }
 .olt-traffic-plot canvas { width: 100%; height: 319px; }
 [data-chart="traffic"] [data-values], .olt-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; }
-[data-chart="traffic"] [data-values], .olt-legend, .olt-dashboard .system-donut-legend {
+[data-chart="traffic"] [data-values], .olt-legend {
   font-size: 10px;
 }
 [data-chart="traffic"] [data-values] { margin: 10px 0 0; }
@@ -210,7 +210,7 @@
   visibility: hidden;
 }
 .olt-floating-tooltip { position: fixed; pointer-events: none; }
-.olt-floating-tooltip strong { display: block; margin-bottom: 6px; font-size: 10px; }
+.olt-floating-tooltip > strong { display: block; margin-bottom: 6px; font-size: 10px; }
 .olt-pon-bar:is(:hover, :focus-within) .olt-pon-tooltip { visibility: visible; }
 @media (max-width: 1200px) {
   .olt-grid { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
@@ -244,9 +244,14 @@
 }
 .olt-dashboard .olt-summary .availability-grid { display: contents; }
 .olt-dashboard .olt-summary > .olt-panel { margin: 0; min-width: 0; }
-.olt-summary .system-donut-chart { gap: 8px 12px; }
-.olt-summary .system-donut-ring { width: 110px; }
-.olt-summary .system-donut-legend { margin: 0; }
+.olt-summary .system-donut-chart { margin-top: 14px; }
+.olt-metric-summary { justify-self: stretch; margin-top: 8px; }
+.olt-panel:has(.system-donut-chart) h3 .ui-icon {
+  box-sizing: content-box;
+  padding: 5px;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  border-radius: 8px;
+}
 
 @container (max-width: 1180px) {
   .olt-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }

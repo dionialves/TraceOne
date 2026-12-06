@@ -43,7 +43,7 @@ for (const isAdmin of [false, true]) {
     }
     trigger.handlers.click({ preventDefault() {} });
     const menu = trigger.parentElement.children[0];
-    const [access, ap, host] = menu.children;
+    const [access, host, ap] = menu.children;
     assert.equal(menu.className, 'host-action-menu equipment-action-menu');
     assert.equal(access.children[1].href, 'http://192.0.2.1');
     assert.equal(access.children[1].target, '_blank');

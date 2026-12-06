@@ -126,23 +126,6 @@ window.HostMenu = (() => {
         catch { window.notify?.('Não foi possível copiar o IP. Verifique a permissão da área de transferência.', 'error'); }
       });
       for (const item of [browser, copy]) item.disabled = !url;
-      if (hostId && onApConnection) {
-        const ap = section('Access Point');
-        action(ap, 'Conectar', null, 'refresh', onApConnection).id = 'ap-menu-connect';
-        action(ap, 'Executar avaliação de latência', null, 'pulse', onApLatency);
-        if (onApDelete) {
-          action(ap, 'Excluir', null, 'trash', onApDelete).classList.add('equipment-action-danger');
-        }
-      } else if (hostId && window.AccessPointLinks) {
-        const ap = section('Access Point');
-        ap.hidden = true;
-        const details = action(ap, 'Abrir painel', '#', 'window');
-        const latency = action(ap, 'Executar avaliação de latência', '#', 'pulse');
-        window.AccessPointLinks.attach(details, hostId, href => {
-          latency.href = href + '#avaliacao-latencia';
-          ap.hidden = false;
-        });
-      }
       if (hostId) {
         const host = section('HOST');
         for (const [label, icon] of [['Inventário', 'inventory'], ['Dados Recentes', 'pulse']]) {
@@ -164,6 +147,23 @@ window.HostMenu = (() => {
       if (onOltDelete) {
         action(olt, 'Excluir', null, 'trash', onOltDelete).classList.add('equipment-action-danger');
       }
+    }
+    if (!groupId && hostId && onApConnection) {
+      const ap = section('Access Point');
+      action(ap, 'Conectar', null, 'refresh', onApConnection).id = 'ap-menu-connect';
+      action(ap, 'Executar avaliação de latência', null, 'pulse', onApLatency);
+      if (onApDelete) {
+        action(ap, 'Excluir', null, 'trash', onApDelete).classList.add('equipment-action-danger');
+      }
+    } else if (!groupId && hostId && window.AccessPointLinks) {
+      const ap = section('Access Point');
+      ap.hidden = true;
+      const details = action(ap, 'Abrir painel', '#', 'window');
+      const latency = action(ap, 'Executar avaliação de latência', '#', 'pulse');
+      window.AccessPointLinks.attach(details, hostId, href => {
+        latency.href = href + '#avaliacao-latencia';
+        ap.hidden = false;
+      });
     }
     const enabled = () => actions.filter(item => !item.disabled && !item.hidden && !item.actionGroup.hidden);
     menu.addEventListener('keydown', event => {

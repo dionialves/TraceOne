@@ -60,7 +60,9 @@ test('AP actions remain hidden until inventory confirms the host', () => {
   } };
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
   context.HostMenu.attach(link, container, { ip: '10.0.0.1', hostId: 'ap/1' });
-  const ap = container.children[0].children[1];
+  const [, host, ap] = container.children[0].children;
+  assert.equal(host.attributes['aria-label'], 'HOST');
+  assert.equal(ap.attributes['aria-label'], 'Access Point');
   assert.equal(ap.hidden, true);
   resolve('/ap/ap%2F1');
   assert.equal(ap.hidden, false);

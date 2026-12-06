@@ -7,7 +7,7 @@
 <link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261203-modal-background">
 <link th:fragment="picker" rel="stylesheet" href="/multi-picker.css?v=20261206-modal-picker-label">
 <link th:fragment="analysisDialogStyles" rel="stylesheet" href="/analysis-dialog.css?v=20261127-table-review">
-<link th:fragment="donutStyles" rel="stylesheet" href="/donut-chart.css?v=2">
+<link th:fragment="donutStyles" rel="stylesheet" href="/donut-chart.css?v=4">
 </head>
 <body>
 <button th:fragment="equipmentActionsTrigger(id)" th:id="${id}" type="button"
@@ -15,13 +15,22 @@
   <svg th:replace="~{shell :: icon('settings')}"></svg><span>Ações</span>
   <svg th:replace="~{shell :: icon('chevron-down')}"></svg>
 </button>
-<div th:fragment="donutChart(stops, value, label, legend)" class="system-donut-chart">
+<div th:fragment="donutChart(stops, value, subtitle, label, legend)" class="system-donut-chart">
   <div th:if="${stops != null}" class="system-donut-ring" role="img"
        th:aria-label="${label}" th:style="|background: conic-gradient(${stops})|">
-    <strong th:text="${value}"></strong>
+    <div class="system-donut-center" aria-hidden="true">
+      <strong th:text="${value}"></strong>
+      <small th:unless="${#strings.isEmpty(subtitle)}" th:text="${subtitle}"></small>
+    </div>
   </div>
   <th:block th:replace="${legend}"></th:block>
 </div>
+<li th:fragment="donutCount(seriesClass, name, count, total)" th:class="${seriesClass}">
+  <span th:text="${name}"></span>
+  <strong th:text="${total != null and total > 0
+      ? count + ' (' + #numbers.formatDecimal(count * 100.0 / total, 1, 'POINT', 2, 'COMMA') + '%)'
+      : count}"></strong>
+</li>
 <form th:fragment="queryFilterForm(formId, action, label, fields)" th:id="${formId}" th:action="${action}"
       th:attr="aria-label=${label}" method="get" class="query-filter-bar" data-clear-query>
   <div class="query-filter-row">
