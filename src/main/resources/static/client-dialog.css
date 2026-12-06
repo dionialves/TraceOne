@@ -1,12 +1,12 @@
-.fiber-client-content {
+.client-dialog-content {
   --modal-section-gap: 16px;
 }
 
-.fiber-client-content .modal-section-title {
+.client-dialog-content .modal-section-title {
   margin-top: 0;
 }
 
-.fiber-client-summary {
+.client-dialog-summary {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px 16px;
@@ -14,11 +14,11 @@
   font-size: 13px;
 }
 
-.fiber-client-content :is(dt, .fiber-client-absence-note) {
+.client-dialog-content :is(dt, .fiber-client-absence-note) {
   color: var(--muted);
 }
 
-.fiber-client-summary dd {
+.client-dialog-summary dd {
   margin: 4px 0 0;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -30,7 +30,7 @@
   font-weight: 400;
 }
 
-.fiber-client-last-read {
+.client-dialog-last-read {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -43,26 +43,26 @@
   font-size: 13px;
 }
 
-.fiber-client-last-read dd {
+.client-dialog-last-read dd {
   margin: 0;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.fiber-client-history {
+.client-dialog-history {
   border-top: 1px solid var(--modal-control-border, var(--border));
   padding-top: var(--modal-section-gap);
 }
 
 @media (prefers-color-scheme: light) {
-  .fiber-client-last-read {
+  .client-dialog-last-read {
     background: var(--panel-bg);
   }
 }
 
 @media (max-width: 600px) {
-  .fiber-client-summary {
+  .client-dialog-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

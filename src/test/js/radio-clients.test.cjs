@@ -35,13 +35,10 @@ test('overview contains only the requested identity fields', () => {
   c.groups = [{ id:'g1', name:'Grupo real' }];
   c.latest.data['ip-address'] = '192.0.2.10'; c.latest.data.uptime = '2d14h32m';
   const values = overviewFields(c);
-  assert.deepEqual(values.map(([label]) => label), ['MAC','Login','Nome do rádio','Grupo','AP','Interface','IP (última coleta)','Última coleta','Tempo conectado','Plano / Perfil']);
+  assert.deepEqual(values.map(([label]) => label), ['MAC','Login','IP (última coleta)','Tempo conectado']);
   const fields = Object.fromEntries(values);
-  assert.equal(fields['Nome do rádio'], 'Radio Casa');
-  assert.equal(fields.Grupo, 'Grupo real');
   assert.equal(fields['IP (última coleta)'], '192.0.2.10');
   assert.equal(fields['Tempo conectado'], '2d14h32m');
-  assert.equal(fields['Plano / Perfil'], '-');
   assert.equal(Object.fromEntries(overviewFields({}))['IP (última coleta)'], '-');
 });
 test('history presents one row of metrics and keeps total loss distinct from no test', () => {

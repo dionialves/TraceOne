@@ -5,12 +5,7 @@
   function overviewFields(client) {
     const c = client.latest, data = c?.data || {}, seen = client.lastSeen || {};
     return [['MAC', c?.mac || seen.mac || '-'], ['Login', client.login || '-'],
-      ['Nome do rádio', data['radio-name'] || seen.radioName || '-'],
-      ['Grupo', (client.groups || []).map(group => group.name).join(', ') || '-'],
-      ['AP', data.apName || seen.host_name || seen.host_id || '-'],
-      ['Interface', data.interface || seen.interface || '-'], ['IP (última coleta)', data['ip-address'] || '-'],
-      ['Última coleta', c ? date(c.observed_to) : '-'], ['Tempo conectado', data.uptime || '-'],
-      ['Plano / Perfil', '-']];
+      ['IP (última coleta)', data['ip-address'] || '-'], ['Tempo conectado', data.uptime || '-']];
   }
   const historyMetric = (n, unit) => n == null ? '—' : format(n, unit);
   function historyValues(c) {
@@ -135,7 +130,7 @@
   const hasFieldValue = value => value != null && !['', '-', '—'].includes(String(value).trim());
   function description(client) {
     const dl = document.createElement('dl');
-    dl.className = 'radio-properties';
+    dl.className = 'client-dialog-summary';
     for (const [label, value] of overviewFields(client)) {
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       const property = document.createElement('div');
@@ -282,23 +277,11 @@
     globalThis.TableState?.loading('radio-rows');
     try { clients = await request(); setupFilters(); render(); } catch (error) { globalThis.TableState?.error('radio-rows', error.message); }
   }
-  function tab(history) {
-    for (const name of ['overview', 'history']) {
-      const active = history === (name === 'history');
-      const panel = $('radio-' + name);
-      panel.hidden = !active;
-      if (active) panel.scrollTop = 0;
-      $('radio-' + name + '-tab').setAttribute('aria-selected', String(active));
-      $('radio-' + name + '-tab').tabIndex = active ? 0 : -1;
-    }
-    if (history) loadHistory();
-  }
   function open(client, source) {
     selected = client; trigger = source; page = 0; generation++; pending = null;
     $('radio-history-items').replaceChildren();
-    globalThis.TableState?.loading('radio-history-items');
     TablePagination.render('radio-history-pagination', 1, historyPageSize, 0);
-    $('radio-dialog-title').textContent = client.login || client.provisional_mac || 'Cliente Rádio';
+    $('radio-last-collection').textContent = date(client.latest?.observed_to);
     $('radio-details').replaceChildren(description(client));
     const connection = tableValues(client);
     $('radio-summary-status').textContent = connection.statusLabel;
@@ -311,8 +294,9 @@
     $('radio-binding').hidden = !!client.login; $('radio-binding').reset();
     $('radio-binding-preview').textContent = ''; $('radio-dialog-state').textContent = '';
     $('radio-binding-confirm').hidden = true;
-    tab(false); $('radio-dialog').showModal();
+    $('radio-dialog').showModal();
     $('radio-client-scroll').scrollTop = 0;
+    loadHistory();
   }
   const historyPageSize = Number($('radio-history').dataset.pageSize);
   let historyOrder;
@@ -413,13 +397,6 @@
       $('radio-dialog-state').textContent = error.message;
     }
     finally { $('radio-binding-confirm').disabled = false; }
-  };
-  $('radio-overview-tab').onclick = () => tab(false); $('radio-history-tab').onclick = () => tab(true);
-  for (const name of ['overview', 'history']) $('radio-' + name + '-tab').onkeydown = event => {
-    if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
-      event.preventDefault(); const history = event.key === 'End' || (event.key !== 'Home' && name === 'overview');
-      tab(history); $('radio-' + (history ? 'history' : 'overview') + '-tab').focus();
-    }
   };
   let collectionTrigger;
   $('radio-collection-close-top').onclick = $('radio-collection-cancel').onclick = () => $('radio-collection-dialog').close();

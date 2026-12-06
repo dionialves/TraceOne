@@ -11,8 +11,9 @@
   <th:block th:replace="~{design-system :: filters}"></th:block>
   <th:block th:replace="~{design-system :: picker}"></th:block>
   <link rel="stylesheet" href="/table-selection.css?v=1">
-  <link rel="stylesheet" href="/radio-clients.css?v=20261203-history-ap-width">
-  <script src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261206-modal-delete" defer></script>
+  <link rel="stylesheet" href="/client-dialog.css?v=1">
+  <link rel="stylesheet" href="/radio-clients.css?v=20261206-unified-dialog">
+  <script src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261206-compact-identity" defer></script>
 </head><body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('radio-clients')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
@@ -41,17 +42,11 @@
 </div>
 </section></main></div>
 <dialog th:replace="~{design-system :: standardModal('radio-dialog', null, 'Cliente Rádio',
-    'Identificação do cliente e informações de conexão.', 'radio-close', 'Dados do cliente',
-    ~{radio-clients :: clientTabs}, 'radio-client-scroll', ~{radio-clients :: clientBody}, null, ~{radio-clients :: clientActions})}">
-<th:block th:fragment="clientTabs">
-  <button th:replace="~{design-system :: modalTab('radio-overview-tab', 'radio-overview', 'Visão geral', true)}"></button>
-  <button th:replace="~{design-system :: modalTab('radio-history-tab', 'radio-history', 'Histórico', false)}"></button>
-</th:block>
-<th:block th:fragment="clientBody">
-<section class="modal-form-sections" id="radio-overview" role="tabpanel" aria-labelledby="radio-overview-tab" tabindex="0">
+    null, 'radio-close', null, ~{}, 'radio-client-scroll', ~{radio-clients :: clientBody}, null, ~{radio-clients :: clientActions})}">
+<div th:fragment="clientBody" class="modal-form-sections modal-content-inset client-dialog-content">
 <section aria-labelledby="radio-summary-title">
   <h3 id="radio-summary-title" class="modal-section-title">Resumo da conexão</h3>
-  <dl class="radio-properties">
+  <dl class="client-dialog-summary">
     <div><dt>Sinal (RSSI)</dt><dd id="radio-summary-signal">—</dd></div>
     <div><dt>Conexão</dt><dd id="radio-summary-status">—</dd></div>
     <div><dt>Latência</dt><dd id="radio-summary-latency">—</dd></div>
@@ -61,6 +56,10 @@
 <section aria-labelledby="radio-identity-title">
   <h3 class="modal-section-title" id="radio-identity-title">Informações do cliente</h3>
   <div id="radio-details"></div>
+  <dl class="client-dialog-last-read">
+    <dt>Última coleta</dt>
+    <dd id="radio-last-collection">—</dd>
+  </dl>
 </section>
 <form id="radio-binding" class="connection-form" hidden>
 <h3 class="modal-section-title">Vincular login</h3><p>O vínculo será usado nas próximas visitas quando o IXC estiver indisponível. Coletas de proprietários anteriores serão preservadas.</p>
@@ -72,15 +71,18 @@
 </div>
 <p id="radio-binding-preview" role="status"></p>
 <button id="radio-binding-confirm" class="system-button system-button-primary" type="button" hidden><svg th:replace="~{shell :: icon('check')}"></svg>Confirmar vínculo</button>
-</form></section>
-<section id="radio-history" th:attr="data-page-size=${historyPageSize}" role="tabpanel" aria-labelledby="radio-history-tab" tabindex="0" hidden><div th:replace="~{design-system :: dataTable('Histórico de coletas do cliente', ~{radio-clients :: historySections})}"><th:block th:fragment="historySections"><thead><tr><th scope="col" aria-sort="descending">Data da coleta</th><th scope="col">AP</th><th scope="col">Sinal</th><th scope="col">Conexão</th><th scope="col">TX CCQ</th><th scope="col">Latência</th><th scope="col"><span>Perda de<br> pacotes</span></th></tr></thead><tbody id="radio-history-items"></tbody></th:block></div><nav th:replace="~{design-system :: tablePagination('Paginação do histórico', 'radio-history-pagination', 'coletas', 'radio-history-items', null)}"></nav></section>
+</form>
 <p id="radio-dialog-state" role="status" aria-live="polite"></p>
-</th:block>
+<section id="radio-history" class="client-dialog-history app-surface-adaptive"
+         th:attr="data-page-size=${historyPageSize}" aria-labelledby="radio-history-title">
+<h3 id="radio-history-title" class="modal-section-title">Histórico de coletas</h3>
+<div th:replace="~{design-system :: dataTable('Histórico de coletas do cliente', ~{radio-clients :: historySections})}"><th:block th:fragment="historySections"><thead><tr><th scope="col" aria-sort="descending">Data da coleta</th><th scope="col">AP</th><th scope="col">Sinal</th><th scope="col">Conexão</th><th scope="col">TX CCQ</th><th scope="col">Latência</th><th scope="col"><span>Perda de<br> pacotes</span></th></tr></thead><tbody id="radio-history-items"></tbody></th:block></div><nav th:replace="~{design-system :: tablePagination('Paginação do histórico', 'radio-history-pagination', 'coletas', 'radio-history-items', null)}"></nav></section>
+</div>
 <th:block th:fragment="clientActions">
   <button th:if="${isAdmin}" id="radio-client-delete" type="button" class="system-button system-button-danger">
     <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
   </button>
-  <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Fechar', 'close', false, false)}"></button>
 </th:block>
 </dialog>
 <dialog th:replace="~{design-system :: standardModal('radio-collection-dialog', null, 'Detalhes da coleta',

@@ -82,16 +82,16 @@
       </tr>
     </tbody>
   </th:block>
-  <div th:fragment="clientBody" class="modal-form-sections modal-content-inset fiber-client-content">
+  <div th:fragment="clientBody" class="modal-form-sections modal-content-inset client-dialog-content">
     <section aria-labelledby="fiber-summary-title">
       <h3 id="fiber-summary-title" class="modal-section-title">Resumo da conexão</h3>
-      <dl id="fiber-client-summary" class="fiber-client-summary"></dl>
-      <dl class="fiber-client-last-read">
+      <dl id="fiber-client-summary" class="client-dialog-summary"></dl>
+      <dl class="client-dialog-last-read">
         <dt>Última leitura</dt>
         <dd id="fiber-client-last-read">—</dd>
       </dl>
     </section>
-    <section class="fiber-client-history app-surface-adaptive" aria-labelledby="fiber-history-title">
+    <section class="client-dialog-history app-surface-adaptive" aria-labelledby="fiber-history-title">
       <h3 id="fiber-history-title" class="modal-section-title">Histórico de escaneamentos</h3>
       <div th:replace="~{design-system :: dataTableRegion('Histórico de escaneamentos da ONU',
           ~{fiber-clients :: historySections}, 'hosts-table system-data-table-static-order', '', null, false)}"></div>
