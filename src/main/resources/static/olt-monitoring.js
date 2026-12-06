@@ -2,7 +2,7 @@
   const panel = document.getElementById('olt-monitoring');
   if (!panel) return;
   const select = document.getElementById('olt-traffic-interface');
-  const status = panel.querySelector('[data-zabbix-status]');
+  const status = document.querySelector('[data-zabbix-status]');
   const format = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
   const percentFormat = new Intl.NumberFormat('pt-BR', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const hourSeconds = 3600;
@@ -330,7 +330,10 @@
       ctx.fillText(display(high * (1 - step / intervals), units), 2, y + 4);
     }
     ctx.textAlign = 'center';
-    for (let hour = Math.ceil(start / hourSeconds) * hourSeconds; hour <= end; hour += hourSeconds) {
+    const maxLabels = Math.max(1, Math.floor((right - left) / 48));
+    const tickSeconds = Math.ceil(24 / maxLabels) * hourSeconds;
+    const firstTick = Math.ceil(start / hourSeconds) * hourSeconds;
+    for (let hour = firstTick; hour <= end; hour += tickSeconds) {
       ctx.fillText(hourFormat.format(hour * 1000), xFor(hour), height - 5);
     }
     series.forEach(line => {
@@ -369,8 +372,33 @@
     return response.json();
   }
 
+  window.HostHistoryCharts.clear();
+  let availabilityLoadPending = false;
+  let hasAvailability = false;
+  async function loadAvailability() {
+    if (availabilityLoadPending) return;
+    availabilityLoadPending = true;
+    try {
+      const response = await fetch(panel.dataset.availabilityUrl, {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(25000),
+      });
+      if (!response.ok) throw new Error();
+      const report = await response.json();
+      window.AvailabilityView.renderMetrics(report);
+      window.HostHistoryCharts.update(report);
+      hasAvailability = true;
+    } catch {
+      if (!hasAvailability) window.HostHistoryCharts.clear('Histórico indisponível.');
+    } finally {
+      availabilityLoadPending = false;
+    }
+  }
+  loadAvailability();
+  setInterval(loadAvailability, 30000);
+
   read().then(({ metrics, interfaces, selectedInterface, historyUnavailable }) => {
-    status.textContent = historyUnavailable ? 'Parte do histórico está indisponível.' : '';
+    status.textContent = historyUnavailable ? 'Parte do histórico está indisponível.' : 'Dados da última leitura';
     renderInstant(metrics);
     renderTraffic(metrics.traffic || [], historyUnavailable);
     for (const { id, name } of interfaces) select.add(new Option(name, id));

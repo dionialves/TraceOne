@@ -105,7 +105,8 @@ public class FiberInventory {
         }).stream().filter(Objects::nonNull).sorted(Comparator.comparing(Olt::name, String.CASE_INSENSITIVE_ORDER)).toList();
     }
 
-    public record OltDetail(String id, String name, String ip, Long lastScan, String scanLabel, Integer ponCount) {
+    public record OltDetail(String id, String name, String ip, Long lastScan, String scanLabel, Integer ponCount,
+                            String manufacturer, String model) {
         public Long onuCapacity() {
             return ponCount == null || ponCount <= 0 ? null : 128L * ponCount;
         }
@@ -113,9 +114,15 @@ public class FiberInventory {
 
     public OltDetail olt(String id) {
         var host = hosts.require(id);
-        return jdbc.query("SELECT last_scan_at, pon_count FROM fiber_olt WHERE host_id = ?", (rs, row) -> {
+        return jdbc.query("""
+            SELECT olt.last_scan_at, olt.pon_count, auth.manufacturer, olt.model
+            FROM fiber_olt olt
+            LEFT JOIN host_authentication auth ON auth.host_id = olt.host_id
+            WHERE olt.host_id = ?
+            """, (rs, row) -> {
             var at = rs.getObject(1, Long.class);
-            return new OltDetail(id, hostName(host), host.ip(), at, formatTime(at), rs.getObject(2, Integer.class));
+            return new OltDetail(id, hostName(host), host.ip(), at, formatTime(at),
+                rs.getObject(2, Integer.class), rs.getString(3), rs.getString(4));
         }, id).stream().findFirst()
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "OLT não encontrada."));
     }

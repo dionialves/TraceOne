@@ -198,22 +198,31 @@
     });
   }
 
-  const deleteForm = document.getElementById('olt-delete-form');
-  document.getElementById('olt-delete')?.addEventListener('click', () => {
-    const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
-    if (deleteBlockedMessage) {
-      window.notify(deleteBlockedMessage, 'error');
-      return;
-    }
-    if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
-  });
-
-  const scan = document.getElementById('olt-scan-form');
-  scan?.addEventListener('submit', () => {
-    const button = scan.querySelector('button');
-    button.disabled = true;
-    button.setAttribute('aria-busy', 'true');
-    button.classList.add('system-button-loading');
-    button.querySelector('span').textContent = 'Atualizando…';
-  });
+  const oltActions = document.getElementById('olt-actions');
+  if (oltActions) {
+    const scan = document.getElementById('olt-scan-form');
+    const deleteForm = document.getElementById('olt-delete-form');
+    const { hostId, managementIp } = oltActions.parentElement.dataset;
+    window.HostMenu.attach(oltActions, oltActions.parentElement, {
+      hostId,
+      ip: managementIp,
+      availabilityUrl: '/disponibilidade?hostId=' + encodeURIComponent(hostId),
+      canConfigure: Boolean(document.getElementById('host-dialog')),
+      onOltRefresh: scan ? () => scan.requestSubmit() : undefined,
+      onOltDelete: deleteForm ? () => {
+        const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
+        if (deleteBlockedMessage) {
+          window.notify(deleteBlockedMessage, 'error');
+          return;
+        }
+        if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
+      } : undefined,
+    });
+    scan?.addEventListener('submit', () => {
+      oltActions.disabled = true;
+      oltActions.setAttribute('aria-busy', 'true');
+      oltActions.classList.add('system-button-loading');
+      oltActions.querySelector('span').textContent = 'Atualizando…';
+    });
+  }
 })();

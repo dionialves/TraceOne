@@ -161,13 +161,6 @@
     range.textContent = samples.length ? `${new Date(samples[0].at).toLocaleString('pt-BR')} — ${new Date(samples.at(-1).at).toLocaleString('pt-BR')}` : 'Aguardando amostras';
     box.append(range); container.replaceChildren(box);
   }
-  function historyMetrics(report) {
-    for (const key of ['operational', 'technical', 'loss', 'latency']) {
-      const value = report?.total?.[key];
-      $(key).textContent = report == null ? '—' : window.AvailabilityView.format(value, key === 'latency' ? ' ms' : '%');
-    }
-    window.AvailabilityView.times(report);
-  }
   let lastPingAt = null, lastBucketLoss = null;
   function equipmentState() {
     const age = lastPingAt == null ? Infinity : Date.now() - lastPingAt;
@@ -188,13 +181,13 @@
     historyController?.abort(); historyController = new AbortController();
     if (!preserve) {
       $('history-state').textContent = 'Carregando histórico…'; window.HostHistoryCharts.clear();
-      historyMetrics(null);
+      window.AvailabilityView.renderMetrics(null);
     }
     try {
       const report = await request('/availability?minutes=1440', { signal:historyController.signal });
       if (ownGeneration !== historyGeneration) return;
       hasHistory = true;
-      historyMetrics(report);
+      window.AvailabilityView.renderMetrics(report);
       lastPingAt = report.lastSampleAt;
       lastBucketLoss = report.series.find(p => p.from <= lastPingAt && p.to > lastPingAt)?.metrics.loss;
       equipmentState();
@@ -206,7 +199,7 @@
           $('history-state').textContent = 'Não foi possível atualizar os indicadores TraceOne. Exibindo a última consulta.';
           return;
         }
-        historyMetrics(null); window.HostHistoryCharts.clear('Histórico indisponível.');
+        window.AvailabilityView.renderMetrics(null); window.HostHistoryCharts.clear('Histórico indisponível.');
         $('history-state').textContent = 'Histórico indisponível: ' + error.message;
       }
     }

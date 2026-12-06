@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 function surface() {
   class Element {
-    constructor() { this.children = []; this.listeners = {}; this.attributes = {}; this.style = {}; this.className = ''; }
+    constructor() { this.children = []; this.listeners = {}; this.attributes = {}; this.style = {}; this.className = ''; this.classList = { add: name => { this.className += ' ' + name; } }; }
     append(...items) { this.children.push(...items); }
     setAttribute(key, value) { this.attributes[key] = value; }
     addEventListener(key, fn) { this.listeners[key] = fn; }
@@ -175,4 +175,25 @@ test('group menu offers only group actions and opens configured submap explicitl
       assert.equal(menu.open, false);
     }
   }
+});
+
+test('OLT actions extend the shared host menu and call the equipment handlers', () => {
+  const { api, link, container } = surface();
+  const invoked = [];
+  api.attach(link, container, {
+    hostId: '42',
+    ip: '192.0.2.42',
+    availabilityUrl: '/disponibilidade?hostId=42',
+    onOltRefresh: () => invoked.push('refresh'),
+    onOltDelete: () => invoked.push('delete'),
+  });
+  const [access, host, olt] = container.children[0].children;
+  assert.deepEqual([access, host, olt].map(group => group.attributes['aria-label']), ['Acesso', 'HOST', 'OLT']);
+  const [, refresh, remove] = olt.children;
+  assert.equal(refresh.children[0].textContent, 'Atualizar');
+  assert.equal(remove.children[0].textContent, 'Excluir');
+  assert.match(remove.className, /equipment-action-danger/);
+  refresh.listeners.click();
+  remove.listeners.click();
+  assert.deepEqual(invoked, ['refresh', 'delete']);
 });

@@ -1,14 +1,13 @@
-.olt-heading-actions { display:flex; flex-wrap:wrap; gap:8px; }
-
 .olt-dashboard {
   --olt-online: #38bdf8;
   --olt-offline: #fb923c;
   --olt-unknown: #a5b4c5;
   --olt-track: color-mix(in srgb, var(--muted) 48%, transparent);
   --olt-gap: 12px;
+  --olt-capacity-online: #51b456;
+  --olt-capacity-offline: #f15849;
 }
 
-.olt-dashboard .availability-heading { margin-bottom: var(--olt-gap); }
 .olt-dashboard > section, .olt-grid, .olt-dashboard .olt-panel { margin-bottom: var(--olt-gap); }
 .olt-panel h3 { margin: 0 0 8px; font-size: 15px; }
 .olt-panel h3 {
@@ -127,13 +126,13 @@
   font: inherit;
 }
 .olt-interface select:focus-visible { outline: 2px solid var(--focus); }
-.olt-traffic-plot { position: relative; overflow-x: auto; }
+.olt-traffic-plot { position: relative; }
 .olt-traffic-guide {
   position: absolute;
   border-left: 1px dashed var(--muted);
   pointer-events: none;
 }
-.olt-traffic-plot canvas { min-width: 900px; height: 319px; }
+.olt-traffic-plot canvas { width: 100%; height: 319px; }
 [data-chart="traffic"] [data-values], .olt-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; }
 [data-chart="traffic"] [data-values], .olt-legend, .olt-dashboard .system-donut-legend {
   font-size: 10px;
@@ -217,20 +216,48 @@
   .olt-grid { grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); }
 }
 
-.olt-pon-overview {
+#olt-monitoring { container-type: inline-size; }
+.olt-host-history {
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:var(--olt-gap);
+  margin-bottom:var(--olt-gap);
+}
+@container (max-width: 650px) {
+  .olt-host-history { grid-template-columns:minmax(0, 1fr); }
+}
+.olt-network-charts {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(250px, 1fr));
-  align-items: start;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--olt-gap);
-  --olt-capacity-online: #51b456;
-  --olt-capacity-offline: #f15849;
 }
-.olt-pon-overview .system-donut-chart {
-  gap: 8px 16px;
+.olt-network-charts > .olt-panel { margin-bottom: 0; }
+.olt-network-charts > :only-child { grid-column: 1 / -1; }
+@container (max-width: 760px) {
+  .olt-network-charts { grid-template-columns: minmax(0, 1fr); }
 }
-.olt-pon-overview .system-donut-legend {
-  flex: 0 1 174px;
-  margin: 0;
+.olt-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) repeat(2, minmax(0, 1.35fr));
+  gap: var(--olt-gap);
+  margin-bottom: var(--olt-gap);
+}
+.olt-dashboard .olt-summary .availability-grid { display: contents; }
+.olt-dashboard .olt-summary > .olt-panel { margin: 0; min-width: 0; }
+.olt-summary .system-donut-chart { gap: 8px 12px; }
+.olt-summary .system-donut-ring { width: 110px; }
+.olt-summary .system-donut-legend { margin: 0; }
+
+@container (max-width: 1180px) {
+  .olt-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .olt-summary > .olt-panel { grid-column: span 2; }
+}
+@container (max-width: 650px) {
+  .olt-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 315px) {
+  .olt-summary { grid-template-columns: minmax(0, 1fr); }
+  .olt-summary > .olt-panel { grid-column: auto; }
 }
 .olt-capacity .olt-online { --donut-series-color: var(--olt-capacity-online); }
 .olt-capacity .olt-offline { --donut-series-color: var(--olt-capacity-offline); }
@@ -247,10 +274,6 @@
 .olt-rx-blue { --donut-series-color: var(--olt-rx-blue); }
 .olt-rx-orange { --donut-series-color: var(--olt-rx-orange); }
 .olt-rx-red { --donut-series-color: var(--olt-rx-red); }
-
-@media (max-width: 1080px) {
-  .olt-pon-overview { grid-template-columns: minmax(0, 1fr); }
-}
 
 .olt-metric-summary {
   --olt-used-color: #51b456;

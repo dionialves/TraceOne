@@ -33,6 +33,13 @@ window.AvailabilityView = (() => {
       $(key + '-unavailable').textContent = valid ? duration(total - available) : report ? 'Sem dados' : '—';
     }
   }
+  function renderMetrics(report) {
+    for (const key of ['operational', 'technical', 'loss', 'latency']) {
+      const value = report?.total?.[key];
+      $(key).textContent = report == null ? '—' : format(value, key === 'latency' ? ' ms' : '%');
+    }
+    times(report);
+  }
   const states = {
     NORMAL:['Normal','normal'], DEGRADADO:['Atenção','warning'], CRITICO:['Crítico','critical'],
     SEM_DADOS:['Sem dados','neutral'], SEM_IP:['Sem IP válido','neutral'], RECONHECIDO:['Não monitorado — incidente reconhecido','neutral'],
@@ -92,5 +99,5 @@ window.AvailabilityView = (() => {
     $('availability-hosts').replaceChildren(fragment);
   }
   function reset() {tableVersion=null; $('availability-hosts').replaceChildren();}
-  return {table,reset,format,times,meter};
+  return {table,reset,format,times,meter,renderMetrics};
 })();

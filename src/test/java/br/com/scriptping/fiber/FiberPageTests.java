@@ -33,7 +33,8 @@ class FiberPageTests {
         var other = new FiberInventory.Olt("44", "OLT secundária", "192.0.2.44", 1L, "Leitura",
             List.of(group), "Datacom", "DM4615", 1, 1, 0, 4, 1);
         when(inventory.olts()).thenReturn(List.of(olt, other));
-        when(inventory.olt("42")).thenReturn(new FiberInventory.OltDetail("42", olt.name(), olt.ip(), 1L, "Leitura", olt.ponCount()));
+        when(inventory.olt("42")).thenReturn(new FiberInventory.OltDetail("42", olt.name(), olt.ip(), 1L, "Leitura",
+            olt.ponCount(), olt.manufacturer(), olt.model()));
         when(inventory.candidates(List.of(olt, other)))
             .thenReturn(List.of(new FiberInventory.HostOption("43", "OLT <nova>", "192.0.2.43")));
         when(inventory.clients()).thenReturn(List.of(
@@ -55,9 +56,18 @@ class FiberPageTests {
             List.of(new FiberInventory.PonCounts("1/1/1", counts)), new FiberInventory.SignalCounts(0, 1, 0, 0)));
         mvc.perform(get("/olt/42")).andExpect(status().isOk())
             .andExpect(content().string(containsString("<p class=\"eyebrow\">OLT</p>")))
-            .andExpect(content().string(not(containsString("192.0.2.42"))))
+            .andExpect(content().string(containsString(">192.0.2.42</strong>")))
+            .andExpect(content().string(containsString(">DM4612</h2>")))
+            .andExpect(content().string(containsString("Datacom · OLT")))
+            .andExpect(content().string(containsString("id=\"olt-actions\"")))
             .andExpect(content().string(not(containsString("Nome do equipamento"))))
             .andExpect(content().string(not(containsString("sysDescr"))))
+            .andExpect(content().string(containsString("/api/hosts/42/availability?minutes=1440")))
+            .andExpect(content().string(matchesPattern("(?s).*olt-summary.*Disponibilidade Operacional"
+                + ".*Disponibilidade Técnica.*Perda de Pacotes.*Média de Latência"
+                + ".*Potência RX das ONUs.*Capacidade de ONUs.*olt-host-history.*Disponibilidade Técnica e Operacional"
+                + ".*Latência e Perda de Pacotes.*data-chart=\"cpu\".*olt-network-charts"
+                + ".*Tráfego por interface.*Distribuição de ONUs por PON.*")))
             .andExpect(content().string(containsString("data-chart=\"cpu\"")))
             .andExpect(content().string(containsString("data-metric-total")))
             .andExpect(content().string(containsString("data-metric-free")))
@@ -65,15 +75,14 @@ class FiberPageTests {
             .andExpect(content().string(containsString("Distribuição de ONUs por PON")))
             .andExpect(content().string(not(containsString("Capacidade total:"))))
             .andExpect(content().string(containsString("Disponível: 1022")))
-            .andExpect(content().string(not(containsString("Coleta de ONUs"))))
+            .andExpect(content().string(containsString("Última coleta de ONUs: Leitura")))
             .andExpect(content().string(not(containsString("10 ONUs com pior sinal RX"))))
             .andExpect(content().string(not(containsString("/clientes/fibra?oltId=42"))))
             .andExpect(content().string(containsString("/olt/42/escanear")))
             .andExpect(content().string(containsString("/olt/42/excluir")));
         when(inventory.hasLinkedOnus("42")).thenReturn(true);
         mvc.perform(get("/olt/42")).andExpect(status().isOk())
-            .andExpect(content().string(containsString("data-delete-blocked-message=\"" + FiberInventory.DELETE_BLOCKED_MESSAGE + "\"")))
-            .andExpect(content().string(not(matchesPattern("(?s).*<button[^>]*id=\"olt-delete\"[^>]*disabled=\"disabled\"[^>]*>.*"))));
+            .andExpect(content().string(containsString("data-delete-blocked-message=\"" + FiberInventory.DELETE_BLOCKED_MESSAGE + "\"")));
         verify(inventory, never()).scan("42");
         mvc.perform(get("/clientes/fibra").param("oltId", "42").param("search", "dacmed8cf2e5"))
             .andExpect(status().isOk())

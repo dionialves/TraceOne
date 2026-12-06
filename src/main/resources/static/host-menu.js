@@ -45,13 +45,13 @@ window.HostMenu = (() => {
 
   function attach(link, container, {
     ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen,
-    availabilityUrl, onApConnection, onApLatency, onApDelete, showWinBox = true
+    availabilityUrl, onApConnection, onApLatency, onApDelete, onOltRefresh, onOltDelete, showWinBox = true
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
     menu.setAttribute('popover', 'auto');
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', groupId ? 'Ações do grupo de hosts' : 'Ações do host');
+    menu.setAttribute('aria-label', onOltRefresh ? 'Ações da OLT' : groupId ? 'Ações do grupo de hosts' : 'Ações do host');
     const actions = [];
     function section(label) {
       const group = document.createElement('div');
@@ -156,6 +156,13 @@ window.HostMenu = (() => {
         if (canConfigure) {
           action(host, 'Configurações', null, 'settings', () => window.HostConfiguration.open(hostId, link));
         }
+      }
+    }
+    if (onOltRefresh || onOltDelete) {
+      const olt = section('OLT');
+      if (onOltRefresh) action(olt, 'Atualizar', null, 'refresh', onOltRefresh);
+      if (onOltDelete) {
+        action(olt, 'Excluir', null, 'trash', onOltDelete).classList.add('equipment-action-danger');
       }
     }
     const enabled = () => actions.filter(item => !item.disabled && !item.hidden && !item.actionGroup.hidden);

@@ -1,0 +1,81 @@
+.host-hero { display:flex; justify-content:space-between; }
+.host-hero > div { flex:1; min-width:0; }
+.host-meta { display:flex; flex-wrap:wrap; align-items:center; gap:0 14px; }
+.equipment-identity h2 { margin:0; }
+.equipment-identity .equipment-status { color:#a8bdd0; }
+.equipment-identity .equipment-actions { margin-left:auto; flex-shrink:0; }
+
+/* Equipment actions follow the cyan treatment in the supplied reference. */
+button.equipment-actions-trigger.system-button { color:#00dbed !important; border-color:#00c9df !important; background:#082332 !important; font-size:13px !important; }
+button.equipment-actions-trigger.system-button[aria-expanded=true] { background:#123b4d !important; box-shadow:0 0 0 2px #00c9df1f; }
+.equipment-actions-trigger.system-button > svg:first-child { width:16px; height:16px; }
+.equipment-actions-trigger.system-button > svg:last-child { width:14px !important; height:14px !important; flex-basis:14px; order:1; transition:transform .15s; }
+
+.equipment-actions-trigger[aria-expanded=true] > svg:last-child { transform:rotate(180deg); }
+
+@media(prefers-reduced-motion:reduce) { .equipment-actions-trigger > svg:last-child { transition:none; } }
+/* Equipment identity and management summary. */
+.equipment-identity {
+  display:grid;
+  grid-template-columns:86px minmax(0,1fr) auto;
+  gap:18px 20px;
+  box-sizing:border-box;
+  width:570px;
+  max-width:52%;
+  min-width:0;
+  flex:0 1 570px;
+  padding:18px;
+  margin:0;
+  border:1px solid #00a4b9;
+  border-radius:12px;
+  background:linear-gradient(115deg,#062633,#071e2c);
+  box-shadow:inset 0 0 24px #00c9df08;
+}
+.equipment-identity .equipment-icon {
+  display:grid;
+  place-items:center;
+  width:84px;
+  height:84px;
+  border:1px solid #00aabd;
+  border-radius:14px;
+  background:linear-gradient(135deg,#064859,#06313e);
+  box-shadow:inset 0 0 18px #00e1dc22;
+}
+.equipment-identity .equipment-icon svg { width:44px; height:44px; color:#00d9eb; }
+.equipment-identity .equipment-description { min-width:0; display:flex; flex-direction:column; align-self:stretch; border-left:1px solid #164657; padding-left:16px; }
+.equipment-identity .equipment-description h2 { font-size:22px; line-height:1.2; overflow-wrap:anywhere; }
+.equipment-identity .equipment-kind { font-size:12px; margin:4px 0 8px; color:#adc6d6; }
+.equipment-identity .equipment-badges { display:flex; flex-wrap:nowrap; align-items:flex-end; gap:12px; margin-top:auto; padding-top:6px; white-space:nowrap; }
+.equipment-identity .equipment-badges > span { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.equipment-identity .equipment-status[hidden] { display:none; }
+.equipment-identity .equipment-status { padding:0; border:0; border-radius:0; background:transparent; font-size:12px; line-height:18px; }
+[data-api="online"] .equipment-identity #equipment-api,
+.equipment-identity #equipment-online[data-state="online"] { color:#39df9c; }
+.equipment-identity .equipment-actions { display:flex; align-items:center; align-self:stretch; border-left:1px solid #164657; padding-left:20px; }
+@media(max-width:1200px) {
+  .equipment-identity { grid-template-columns:56px minmax(0,1fr) auto; gap:14px 12px; padding:14px; }
+  .equipment-identity .equipment-icon { width:54px; height:60px; }
+  .equipment-identity .equipment-icon svg { width:32px; height:32px; }
+  .equipment-identity .equipment-description { padding-left:12px; }
+  .equipment-identity .equipment-description h2 { font-size:18px; }
+  .equipment-identity .equipment-actions { padding-left:12px; }
+}
+@media(max-width:900px) {
+  .host-hero { flex-direction:column; align-items:stretch; }
+  .equipment-identity { width:100%; max-width:100%; flex:none; }
+}
+@media(max-width:480px) {
+  .equipment-identity { grid-template-columns:42px minmax(0,1fr) auto; gap:12px 8px; padding:12px; }
+  .equipment-identity .equipment-icon { width:40px; height:52px; border-radius:9px; }
+  .equipment-identity .equipment-icon svg { width:28px; height:28px; }
+  .equipment-identity .equipment-description { padding-left:8px; }
+  .equipment-identity .equipment-actions { padding-left:8px; }
+  .equipment-identity .equipment-status { font-size:10px; }
+}
+
+@media(max-width:600px) {
+  .equipment-identity { grid-template-columns:42px minmax(0,1fr); }
+  .equipment-identity .equipment-actions { grid-column:1 / -1; justify-self:end; border-left:0; padding-left:0; }
+  .equipment-identity .equipment-badges { gap:8px; font-size:11px; }
+  .equipment-identity .equipment-status { font-size:11px; }
+}
