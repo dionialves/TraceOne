@@ -10,25 +10,7 @@
 
 .olt-dashboard > section, .olt-grid, .olt-dashboard .olt-panel { margin-bottom: var(--olt-gap); }
 .olt-panel h3 { margin: 0 0 8px; }
-.olt-panel h3,
-.olt-host-history .equipment-history-card h2,
-.availability-page .olt-host-history .equipment-history-card .availability-chart-heading h2 {
-  font-size: 12px;
-}
-.olt-host-history .equipment-history-card h2 .section-icon { display: none; }
-.availability-page .olt-host-history .equipment-history-card .availability-chart-legend {
-  gap: 3px 8px;
-  font-size: 10px;
-}
-.olt-host-history .equipment-history-card .availability-chart-legend span::before {
-  width: 7px;
-  height: 7px;
-  margin-right: 4px;
-  border: 0;
-  border-radius: 1px;
-  background: currentColor;
-  vertical-align: baseline;
-}
+.olt-panel h3 { font-size: 12px; }
 .olt-dashboard .ui-icon { color: var(--olt-online); }
 .olt-dashboard button .ui-icon { color: inherit; }
 .olt-dashboard [role="status"]:empty { display: none; }

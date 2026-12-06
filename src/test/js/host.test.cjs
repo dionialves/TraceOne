@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 async function surface({ clipboard = { writeText:async () => {} }, ping = false, pingStart, trafficRows, failLive = false, monitorLive = true, savedWireless = null, savedReadings = { wireless:savedWireless }, ixcLogins = [], ixcNames = ['cliente.pppoe'], failNames = false, wirelessClients = [{ '.id':'*9', 'radio-name':'Cliente A', 'mac-address':'AA:BB:CC:DD:EE:FF', interface:'wlan1', 'signal-strength':'-70', 'rx-rate':'13Mbps', 'tx-rate':'115Mbps', 'authentication-type':'wpa2-psk', ap:'false' }] } = {}) {
   class Element {
-    constructor() { this.children = []; this.dataset = {}; this.style = {}; this.value = ''; this.textContent = ''; }
+    constructor() { this.children = []; this.dataset = {}; this.style = { setProperty(name, value) { this[name] = value; } }; this.value = ''; this.textContent = ''; }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
     setAttribute(key, value) { this[key] = value; }
@@ -93,7 +93,6 @@ test('the AP shows saved indicators and loads both tables only after connecting'
     wireless:{ measuredAt, rows:[{ 'mac-address':'AA:BB:CC:DD:EE:FF', 'quality-severity':'2', 'recorded-login':'cliente.registrado' }] },
   } });
   assert.equal(ui.elements['equipment-model'].textContent, 'AP registrado');
-  assert.equal(ui.elements['weak-clients'].textContent, 1);
   ui.tabs[1].onclick();
   assert.match(ui.elements['signal-distribution']['aria-label'], /Ruim 1 /);
   assert.equal(ui.elements['interface-rows'].children.length, 0);
@@ -153,8 +152,6 @@ test('an offline AP displays the persisted wireless reading without a chart time
     { 'mac-address':'BB', 'quality-severity':'3', 'connection-status':'disconnected' },
     { 'mac-address':'CC', 'quality-severity':'0' },
   ] } });
-  assert.equal(ui.elements['connected-clients'].textContent, 2);
-  assert.equal(ui.elements['weak-clients'].textContent, 1);
   assert.match(ui.elements['signal-distribution']['aria-label'], /Normal 1 .*Ruim 1 /);
   assert.equal(ui.elements['signal-missing'].textContent, '');
   assert.equal(ui.elements['equipment-api'].textContent, 'Conexão indisponível');
@@ -534,8 +531,8 @@ test('all clients and interfaces remain visible across live updates', async () =
     { 'mac-address':'CC', interface:'wlan1', signal:'-75' },
   ] });
   ui.tabs[1].onclick(); await flush();
-  assert.equal(ui.elements['connected-clients'].textContent, 3);
-  assert.equal(ui.elements['weak-clients'].textContent, 1);
+  assert.equal(ui.elements['signal-distribution'].children[0].children[0].children[0].textContent, 3);
+  assert.match(ui.elements['signal-distribution']['aria-label'], /Crítico 1 /);
   const rows = () => ui.elements['wireless-clients'].children[0].children;
   assert.match(rows()[0]['aria-label'], /Crítico/);
   await ui.timers.values().next().value.fn();

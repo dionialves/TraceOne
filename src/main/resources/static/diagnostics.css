@@ -159,18 +159,13 @@ a.diagnostic-badge:hover { text-decoration: underline; }
 }
 .equipment-history-card h2,
 .availability-page .equipment-history-card .availability-chart-heading h2 {
-  display:flex; align-items:center; gap:7px; margin:0; font-size:14px; line-height:1.3;
+  margin:0; font-size:12px; line-height:1.3;
 }
-.equipment-history-card .section-icon { width:26px; height:26px; }
-.equipment-history-card .section-icon svg { width:20px; height:20px; min-height:0; }
 .availability-page .equipment-history-card .availability-chart-legend {
-  display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:10px 0; font-size:11px;
+  display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; margin:10px 0; font-size:10px;
 }
-.equipment-history-card .availability-chart-legend span::before {
-  content:''; display:inline-block; width:8px; height:8px; margin-right:8px; background:currentColor; border-radius:50%;
-}
-.equipment-history-card .availability-chart-legend .missing-key::before {
-  width:12px; height:0; vertical-align:middle; background:none; border-top:1px dashed currentColor; border-radius:0;
+.availability-page .equipment-history-card .availability-chart-legend span::before {
+  content:''; display:inline-block; background:currentColor; width:7px; height:7px; margin-right:4px; border-radius:0;
 }
 .equipment-history-card .technical-key { color:var(--cyan); }
 .availability-page .equipment-history-card .healthy-key { color:var(--teal); }

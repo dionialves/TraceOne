@@ -47,28 +47,9 @@
     }
     return value;
   }
-  let previousSummary = null, recordedClientCount = null;
-  function clientTrend(id, delta, change) {
-    const trend = $(id);
-    trend.hidden = !delta;
-    if (!delta) return;
-    trend.textContent = (delta > 0 ? '↑ ' : '↓ ') + Math.abs(delta);
-    trend.title = 'Variação desde a leitura anterior';
-    trend.dataset.change = change;
-  }
   function signalSummary() {
     const hasReading = wirelessMeasuredAt != null;
     const summary = signalPolicy.summarize(clients);
-    $('connected-clients').textContent = hasReading ? summary.total : recordedClientCount ?? '—';
-    $('weak-clients').textContent = hasReading ? summary.counts[2] + summary.counts[3] : '—';
-    const weak = summary.counts[2] + summary.counts[3];
-    const comparable = wirelessAvailable && previousSummary && wirelessMeasuredAt > previousSummary.at;
-    const connectedDelta = comparable ? summary.total - previousSummary.total : null;
-    const weakDelta = comparable && !summary.missing && !previousSummary.missing ? weak - previousSummary.weak : null;
-    clientTrend('connected-trend', connectedDelta, 'neutral');
-    clientTrend('weak-trend', weakDelta, weakDelta > 0 ? 'worse' : 'better');
-    previousSummary = hasReading ? { ...summary, weak, at:wirelessMeasuredAt } : null;
-    $('weak-description').textContent = 'Clientes em estado ruim ou crítico';
     const badges = $('wireless-summary');
     badges.replaceChildren();
     const counts = [[summary.total, 'conectados', null], [summary.counts[3], 'críticos', 3],
@@ -110,7 +91,7 @@
       const item = document.createElement('li'), label = document.createElement('span');
       const value = document.createElement('strong');
       label.textContent = name;
-      label.style.borderColor = color;
+      label.style.setProperty('--signal-series-color', color);
       value.textContent = hasReading ? `${count} (${number(share)}%)` : '—';
       item.append(label, value);
       legend.append(item);
@@ -1033,7 +1014,6 @@
       const saved = await request('/latest');
       if (generation !== ownGeneration) return;
       renderOverview(saved.overview, saved.model);
-      recordedClientCount = saved.connectedClients;
       if (saved.wireless) {
         clients = saved.wireless.rows;
         wirelessMeasuredAt = saved.wireless.measuredAt;
