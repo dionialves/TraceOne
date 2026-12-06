@@ -62,7 +62,23 @@ public class FiberController {
     String details(@PathVariable String id, Model model) {
         model.addAttribute("olt", inventory.olt(id));
         model.addAttribute("onuData", inventory.oltOnus(id));
+        model.addAttribute("deleteBlockedMessage", inventory.hasLinkedOnus(id) ? FiberInventory.DELETE_BLOCKED_MESSAGE : null);
         return "fiber-olt";
+    }
+
+    @PostMapping("/olt/{id}/excluir")
+    String delete(@PathVariable String id, RedirectAttributes redirect) {
+        try {
+            inventory.delete(id);
+            redirect.addFlashAttribute("notice", "OLT excluída.");
+        } catch (ResponseStatusException ex) {
+            redirect.addFlashAttribute("error", ex.getReason());
+            if (ex.getStatusCode() == org.springframework.http.HttpStatus.CONFLICT) {
+                redirect.addAttribute("id", id);
+                return "redirect:/olt/{id}";
+            }
+        }
+        return "redirect:/olt";
     }
 
     @GetMapping("/olt/{id}/monitoramento")

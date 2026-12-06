@@ -11,12 +11,20 @@
         <p class="eyebrow">OLT</p>
         <h1 th:text="${olt.name}"></h1>
       </div>
-      <form th:if="${isAdmin}" th:action="@{/olt/{id}/escanear(id=${olt.id})}" method="post"
-            id="olt-scan-form" class="query-primary-action">
-        <button type="submit" class="system-button system-button-primary">
-          <svg th:replace="~{shell :: icon('refresh')}"></svg><span>Atualizar</span>
-        </button>
-      </form>
+      <div th:if="${isAdmin}" class="olt-heading-actions query-primary-action">
+        <form id="olt-delete-form" th:action="@{/olt/{id}/excluir(id=${olt.id})}" method="post"
+              th:data-confirm-message="|Deseja excluir a OLT ${olt.name} da Rede de Acesso?|"
+              th:data-delete-blocked-message="${deleteBlockedMessage}">
+          <button type="button" id="olt-delete" class="system-button system-button-danger">
+            <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
+          </button>
+        </form>
+        <form th:action="@{/olt/{id}/escanear(id=${olt.id})}" method="post" id="olt-scan-form">
+          <button type="submit" class="system-button system-button-primary">
+            <svg th:replace="~{shell :: icon('refresh')}"></svg><span>Atualizar</span>
+          </button>
+        </form>
+      </div>
     </div>
     <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
     <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>

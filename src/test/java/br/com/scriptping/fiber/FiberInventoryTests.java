@@ -20,6 +20,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class FiberInventoryTests {
+    @Test void deletesOnlyOltsWithoutAnyLinkedOnu() {
+        var data = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(data);
+        var jdbc = new JdbcTemplate(data);
+        jdbc.update("INSERT INTO app_host(host_id, payload, synced_at) VALUES ('42', '{}', 0)");
+        jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('42')");
+        jdbc.update("INSERT INTO fiber_onu(host_id, onu_index, present) VALUES ('42', '1', TRUE)");
+        var inventory = new FiberInventory(jdbc, mock(HostRepository.class), null, null, null,
+            new TransactionTemplate(new DataSourceTransactionManager(data)));
+
+        assertThatThrownBy(() -> inventory.delete("42")).hasMessageContaining("ONUs vinculadas");
+        jdbc.update("UPDATE fiber_onu SET present = FALSE WHERE host_id = '42'");
+        assertThatThrownBy(() -> inventory.delete("42")).hasMessageContaining("ONUs vinculadas");
+        assertThat(inventory.clients()).hasSize(1);
+
+        jdbc.update("DELETE FROM fiber_onu WHERE host_id = '42'");
+        inventory.delete("42");
+        assertThat(jdbc.queryForList("SELECT host_id FROM fiber_olt", String.class)).isEmpty();
+        assertThat(jdbc.queryForList("SELECT host_id FROM app_host", String.class)).containsExactly("42");
+    }
+
     @Test void rescansWithoutDuplicatesAndSupportsAnOltWithOnlyAnActiveTransceiver() throws Exception {
         var data = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(data);

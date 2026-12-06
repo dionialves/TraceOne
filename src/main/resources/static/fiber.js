@@ -63,6 +63,16 @@
     }
   }
 
+  const deleteForm = document.getElementById('olt-delete-form');
+  document.getElementById('olt-delete')?.addEventListener('click', () => {
+    const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
+    if (deleteBlockedMessage) {
+      window.notify(deleteBlockedMessage, 'error');
+      return;
+    }
+    if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
+  });
+
   const scan = document.getElementById('olt-scan-form');
   scan?.addEventListener('submit', () => {
     const button = scan.querySelector('button');

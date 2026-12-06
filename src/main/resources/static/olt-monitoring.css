@@ -1,3 +1,5 @@
+.olt-heading-actions { display:flex; flex-wrap:wrap; gap:8px; }
+
 .olt-dashboard {
   --olt-online: #38bdf8;
   --olt-offline: #fb923c;

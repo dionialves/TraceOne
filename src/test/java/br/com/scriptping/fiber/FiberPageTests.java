@@ -10,6 +10,7 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -41,6 +42,7 @@ class FiberPageTests {
             new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null)));
 
         mvc.perform(get("/olt")).andExpect(status().isOk())
+            .andExpect(content().string(containsString("Add OLT")))
             .andExpect(content().string(containsString("id=\"olt-dialog\"")))
             .andExpect(content().string(containsString("OLT &lt;nova&gt;")));
         mvc.perform(get("/olt").param("groupId", "9").param("hostId", "42", "44").param("onuStatus", "offline"))
@@ -66,7 +68,12 @@ class FiberPageTests {
             .andExpect(content().string(not(containsString("Coleta de ONUs"))))
             .andExpect(content().string(not(containsString("10 ONUs com pior sinal RX"))))
             .andExpect(content().string(not(containsString("/clientes/fibra?oltId=42"))))
-            .andExpect(content().string(containsString("/olt/42/escanear")));
+            .andExpect(content().string(containsString("/olt/42/escanear")))
+            .andExpect(content().string(containsString("/olt/42/excluir")));
+        when(inventory.hasLinkedOnus("42")).thenReturn(true);
+        mvc.perform(get("/olt/42")).andExpect(status().isOk())
+            .andExpect(content().string(containsString("data-delete-blocked-message=\"" + FiberInventory.DELETE_BLOCKED_MESSAGE + "\"")))
+            .andExpect(content().string(not(matchesPattern("(?s).*<button[^>]*id=\"olt-delete\"[^>]*disabled=\"disabled\"[^>]*>.*"))));
         verify(inventory, never()).scan("42");
         mvc.perform(get("/clientes/fibra").param("oltId", "42").param("search", "dacmed8cf2e5"))
             .andExpect(status().isOk())

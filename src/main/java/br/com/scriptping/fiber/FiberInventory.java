@@ -128,6 +128,27 @@ public class FiberInventory {
         });
     }
 
+    static final String DELETE_BLOCKED_MESSAGE = "Não é possível excluir esta OLT porque ela tem ONUs vinculadas.";
+
+    public boolean hasLinkedOnus(String id) {
+        return Boolean.TRUE.equals(jdbc.queryForObject(
+            "SELECT EXISTS (SELECT 1 FROM fiber_onu WHERE host_id = ?)", Boolean.class, id));
+    }
+
+    public void delete(String id) {
+        transaction.executeWithoutResult(status -> {
+            // Scan persistence updates this same row before writing ONUs.
+            if (jdbc.queryForList("SELECT host_id FROM fiber_olt WHERE host_id = ? FOR UPDATE", String.class, id).isEmpty()) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "OLT não encontrada.");
+            }
+            if (hasLinkedOnus(id)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    DELETE_BLOCKED_MESSAGE);
+            }
+            jdbc.update("DELETE FROM fiber_olt WHERE host_id = ?", id);
+        });
+    }
+
     public List<Onu> clients() {
         return jdbc.query("""
             SELECT host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number
