@@ -11,8 +11,8 @@
   chart.height = 230;
   chart.shadeMissing = true;
   class MetricChart {
-    constructor(container, key, unit, color) {
-      Object.assign(this, { container, key, unit, color });
+    constructor(container, key, unit, color, height = 230) {
+      Object.assign(this, { container, key, unit, color, height });
       this.index = 0;
       if (typeof ResizeObserver !== 'undefined') {
         this.observer = new ResizeObserver(() => { if (this.report) this.draw(); });
@@ -25,12 +25,12 @@
       this.report = null; chartEmpty(this.container, message);
     }
     draw() {
-      const report = this.report, { container, key, unit, color } = this;
+      const report = this.report, { container, key, unit, color, height } = this;
       if (!report?.series.some(p => p.metrics[key] != null || p.metrics.loss != null)) { this.clear(); return; }
       container.replaceChildren();
       const ns = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(ns, 'svg');
-      const width = Math.max(300, container.getBoundingClientRect().width), height = 230;
+      const width = Math.max(height === 230 ? 300 : 140, container.getBoundingClientRect().width);
       svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
       svg.setAttribute('role', 'group'); svg.setAttribute('tabindex', '0');
       svg.setAttribute('aria-label', `Latência e perda de pacotes. Use as setas para consultar os intervalos.`);
@@ -40,7 +40,7 @@
         if (text) el.textContent = text; svg.append(el); return el;
       };
       const max = key === 'loss' ? 100 : Math.max(1, ...report.series.map(p => p.metrics[key] || 0)) * 1.1;
-      const left = 54, right = width - 36, bottom = 194, top = 14;
+      const left = 54, right = width - 36, bottom = height - 36, top = 14;
       const points = report.series.map(p => ({ ...p, [key]:p.metrics[key], loss:p.metrics.loss }));
       node('path', { d:window.AvailabilityChart.missingArea(points, [key, 'loss'], report.from, report.to, x, top, bottom), class:'missing-band' });
       function x(at) {
@@ -59,7 +59,7 @@
       const date = at => new Date(at).toLocaleString('pt-BR', {timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
       for (const [at, anchor] of [[report.from, 'start'], [report.to, 'end']]) {
         node('line', { x1:x(at), x2:x(at), y1:top, y2:bottom, class:'availability-gridline' });
-        node('text', {x:x(at), y:218, 'text-anchor':anchor, class:'availability-axis'}, date(at));
+        node('text', {x:x(at), y:height - 12, 'text-anchor':anchor, class:'availability-axis'}, date(at));
       }
       const cursor = node('line', {x1:0,x2:0,y1:top,y2:bottom,stroke:color,visibility:'hidden','stroke-dasharray':'3 4'});
       const dot = node('circle', {cx:0,cy:0,r:3,fill:color,visibility:'hidden'});
@@ -97,7 +97,7 @@
   const latencyChart = new MetricChart($('latency-chart'), 'latency', ' ms', '#06b6d4');
   let lastVersion;
   window.HostHistoryCharts = {
-    createRealtime:container => new MetricChart(container, 'latency', ' ms', '#06b6d4'),
+    createRealtime:(container, height) => new MetricChart(container, 'latency', ' ms', '#06b6d4', height),
     clear(message = 'Carregando período…') {
       lastVersion = undefined;
       chart.clear(); chartEmpty($('availability-chart'), message);

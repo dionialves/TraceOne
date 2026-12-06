@@ -41,6 +41,10 @@ function harness() {
     element.disabled = /\sdisabled(?:\s|>)/.test(match[0]);
     element.hidden = /\shidden(?:\s|>)/.test(match[0]);
   }
+  // The shared Thymeleaf modal generates these IDs at render time.
+  for (const id of ['ap-latency-modal', 'ap-latency-close', 'ap-latency-content', 'latency-diagnostic-tab']) {
+    nodes[id] = new Element();
+  }
   nodes['latency-packets'].value = '60';
   nodes['latency-sort'].value = nodes['latency-final-sort'].value = 'delta-desc';
   nodes['latency-coverage-bar'].segments = Object.fromEntries(['responding','noReply','noIp','unmeasured'].map(key => [`[data-category="${key}"]`, new Element()]));
@@ -64,8 +68,11 @@ function harness() {
     },
   };
   installPagination(context, nodes, {'latency-pagination': [], 'latency-final-pagination': []});
-  vm.runInNewContext(fs.readFileSync('src/main/resources/static/ap-latency.js', 'utf8'), context);
-  return { nodes, queue, timers, requests, open:context.window.ApLatency.open, async tick(delay) {
+  const latency = fs.readFileSync('src/main/resources/static/ap-latency.js', 'utf8');
+  const sortHandlers = new Map();
+  context.sortHandlers = sortHandlers;
+  vm.runInNewContext('TableSort.bind = (id, handler) => sortHandlers.set(id, handler);\n' + latency, context);
+  return { nodes, queue, timers, requests, sortHandlers, open:context.window.ApLatency.open, async tick(delay) {
     const entry = [...timers].find(([, timer]) => timer.delay === delay);
     assert.ok(entry, `timer ${delay} not found`);
     timers.delete(entry[0]); await entry[1].callback(); await flush();
@@ -85,6 +92,23 @@ async function openAndStart(h) {
   h.queue.push({ body: view('one', false), time: 100000 }, { body: view(), time: 101000 });
   await h.nodes['ap-latency-start'].fire('click'); await flush();
 }
+test('diagnostic sorting and clear filters keep the AP reference first', async () => {
+  const h = harness();
+  h.queue.push({ body:[ap, customer, { ...customer, name:'Ana' }], time:100000 });
+  await h.open();
+  const names = () => h.nodes['ap-latency-results'].children.map(row => row.cells[0].textContent);
+  assert.equal(h.nodes['latency-connected-count'].textContent, '2 clientes conectados');
+  assert.deepEqual(names(), ['AP real', 'Ana', 'João']);
+  h.sortHandlers.get('ap-latency-results')({ column:0, direction:'descending' });
+  assert.deepEqual(names(), ['AP real', 'João', 'Ana']);
+  h.nodes['latency-search'].value = 'joao';
+  await h.nodes['latency-search'].fire('input');
+  assert.deepEqual(names(), ['AP real', 'João']);
+  await h.nodes['latency-clear-filters'].fire('click');
+  assert.deepEqual(names(), ['AP real', 'Ana', 'João']);
+  assert.equal(h.nodes['latency-search'].value, '');
+});
+
 test('tabs switch once on final server response, preserve results, restart, and never redirect', async () => {
   const h = harness(); await openAndStart(h);
   assert.equal(h.nodes['latency-results-tab'].disabled, true);
@@ -98,7 +122,7 @@ test('tabs switch once on final server response, preserve results, restart, and 
   assert.equal(h.nodes['latency-final-count'].textContent, '1 clientes avaliados');
   await h.nodes['latency-diagnostic-tab'].fire('click');
   assert.equal(h.nodes['latency-results-panel'].hidden, true);
-  assert.equal(h.nodes['latency-start-label'].textContent, 'Start');
+  assert.equal(h.nodes['latency-start-label'].textContent, 'Iniciar');
   assert.equal(h.nodes['ap-latency-state'].hidden, false);
   await h.nodes['latency-results-tab'].fire('click');
   assert.equal(h.nodes['latency-final-results'].children.length, 2);

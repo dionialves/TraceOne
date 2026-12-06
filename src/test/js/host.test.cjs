@@ -188,9 +188,9 @@ test('wireless modal keeps collecting in the background until closed', async () 
   for (const [id, entry] of ui.timers) if (entry === timer) ui.timers.delete(id);
   await timer.fn();
   assert.ok(ui.requests.length > before);
-  assert.equal(ui.elements['wireless-download'].textContent, '2.000 kbps');
+  assert.equal(ui.elements['wireless-download'].textContent, '2 Mbps');
   ui.document.hidden = false; ui.events.visibilitychange();
-  assert.equal(ui.elements['wireless-download'].textContent, '2.000 kbps');
+  assert.equal(ui.elements['wireless-download'].textContent, '2 Mbps');
   ui.document.hidden = true; ui.events.visibilitychange();
   ui.elements['wireless-modal'].close(); await flush();
   assert.equal(ui.timers.size, 0);
@@ -230,7 +230,7 @@ test('interfaces render one row per interface and opening a row starts live traf
   assert.equal(ui.requests.some(request => request.url.includes('/traffic?')), false);
   rows[0].onclick(); await flush();
   assert.equal(ui.elements['interface-modal'].open, true);
-  assert.equal(ui.elements['interface-modal-title'].textContent, 'ether1');
+  assert.equal(ui.elements['interface-modal-title'].textContent, 'Interface — ether1');
   assert.ok(ui.requests.at(-1).url.endsWith('/traffic?selectedInterface=*1'));
   assert.ok(ui.elements['traffic-chart'].children.length);
 });
@@ -252,7 +252,7 @@ test('keyboard activation opens the selected interface', async () => {
   ui.elements['interface-rows'].children[0].children[1].onkeydown({ key:'Enter', preventDefault() { prevented = true; } });
   await flush();
   assert.equal(prevented, true);
-  assert.equal(ui.elements['interface-modal-title'].textContent, 'wlan1');
+  assert.equal(ui.elements['interface-modal-title'].textContent, 'Interface — wlan1');
   assert.ok(ui.requests.at(-1).url.endsWith('/traffic?selectedInterface=*2'));
 });
 
@@ -276,7 +276,7 @@ test('wireless client opens compact diagnosis in a modal', async () => {
   ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   assert.equal(ui.elements['wireless-modal'].open, true);
-  assert.equal(ui.elements['wireless-modal-title'].textContent, 'Cliente A');
+  assert.equal(ui.elements['wireless-client-name'].textContent, 'Cliente A');
   assert.equal(ui.elements['wireless-metrics'].children[0].children.length, 4);
   ui.elements['wireless-modal-close'].onclick();
   assert.equal(ui.elements['wireless-modal'].open, false);
@@ -345,13 +345,13 @@ test('periodic TraceOne refresh leaves equipment data and open modals untouched 
   const ui = await surface();
   ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
   const row = ui.elements['interface-rows'].children[0];
-  const detail = ui.elements['interface-details'].children[0];
+  const detail = ui.elements['interface-type'].textContent;
   const clears = ui.historyClearCount(), before = ui.requests.length;
   ui.intervals.values().next().value(); await flush();
   assert.deepEqual(ui.requests.slice(before).map(request => request.url), ['/api/hosts/42/availability?minutes=1440']);
   assert.equal(ui.historyClearCount(), clears);
   assert.equal(ui.elements['interface-rows'].children[0], row);
-  assert.equal(ui.elements['interface-details'].children[0], detail);
+  assert.equal(ui.elements['interface-type'].textContent, detail);
   assert.equal(ui.elements['interface-modal'].open, true);
 });
 
@@ -378,6 +378,12 @@ test('wireless shows and numerically sorts throughput and distance, keeping abse
   assert.equal(rows()[0].children[7].textContent, '12');
   assert.equal(rows()[2].children[6].textContent, '—');
   assert.equal(rows()[2].children[7].textContent, '—');
+  for (const [index, expected] of [[0, '10 Mbps'], [1, '900 kbps'], [2, '—']]) {
+    rows()[index].children[0].children[0].onclick();
+    const metrics = ui.elements['wireless-metrics'].children[0].children;
+    assert.equal(metrics[3].children[1].textContent, expected);
+    ui.elements['wireless-modal'].close();
+  }
   for (const key of ['p-throughput', 'distance']) {
     ui.sortButtons.find(button => button.dataset.wirelessSort === key).onclick();
     assert.deepEqual(rows().map(row => row.children[0].children[0].textContent), ['BB','AA','CC']);
@@ -392,13 +398,15 @@ test('wireless modal shows actual bandwidth and preserves quality chart when sor
   assert.equal(ui.elements['wireless-download'].textContent, 'Aguardando…');
   ui.advance(3000); clients[0].bytes = '751000,377000';
   await ui.timers.values().next().value.fn();
-  assert.equal(ui.elements['wireless-download'].textContent, '2.000 kbps');
-  assert.equal(ui.elements['wireless-upload'].textContent, '1.000 kbps');
+  assert.equal(ui.elements['wireless-download'].textContent, '2 Mbps');
+  assert.equal(ui.elements['wireless-upload'].textContent, '1 Mbps');
   const plot = ui.elements['wireless-quality-chart'].children[0];
   const trafficPlot = ui.elements['wireless-traffic-chart'].children[0];
+  assert.ok(plot.children.some(node => node.textContent.endsWith(' dBm') && node.x === 2));
+  assert.ok(plot.children.some(node => node.textContent === '100%' && node.x > 700));
   assert.ok(trafficPlot, 'measured traffic has its own line chart');
-  assert.match(trafficPlot.children[1].d, /M/);
-  assert.equal(trafficPlot.children[3].children[0].fill, 'transparent');
+  assert.equal(trafficPlot.children.filter(node => node['stroke-width'] === 2).length, 2);
+  assert.ok(trafficPlot.children.some(node => node.fill === 'url(#wireless-traffic-chart-fill-download)'));
   ui.sortButtons[0].onclick();
   assert.equal(ui.elements['wireless-traffic-chart'].children[0], trafficPlot);
   assert.equal(ui.elements['wireless-quality-chart'].children[0], plot);
@@ -415,17 +423,20 @@ test('wireless traffic fills absent values and missed collection intervals with 
   ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   const plot = ui.elements['wireless-traffic-chart'].children[0];
-  assert.match(plot.children[2].d, /^M100,185 /);
   ui.advance(5000);
   delete clients[0]['tx-bits-per-second'];
   await ui.timers.values().next().value.fn();
-  for (const line of plot.children.slice(1, 3)) {
+  const lines = plot.children.filter(node => node['stroke-width'] === 2);
+  assert.equal(lines.length, 2);
+  for (const line of lines) {
     assert.equal((line.d.match(/M/g) || []).length, 1, 'line stays connected');
     assert.equal((line.d.match(/C/g) || []).length, 5, 'missing seconds get points');
-    assert.match(line.d, /740,185 $/, 'missing latest value is zero');
+    assert.match(line.d, /748,154 $/, 'missing latest value is zero');
   }
-  const titles = plot.children[3].children.map(dot => dot.children[0].textContent);
-  assert.ok(titles.some(title => title.includes('Download: 0 kbps · Upload: 0 kbps')));
+  plot.getBoundingClientRect = () => ({ left:0, width:760 });
+  plot.onmousemove({ clientX:748 });
+  assert.equal(ui.elements['wireless-traffic-download'].textContent, 'Download 0 bps');
+  assert.equal(ui.elements['wireless-traffic-upload'].textContent, 'Upload 0 bps');
 });
 
 test('wireless modal uses the same directional rates as the quality diagnosis', async () => {
@@ -613,27 +624,28 @@ test('IXC header shows PPPoE plan and safe router link, copying password only on
       plan:{ download:'100M', upload:'50M' } }] });
   ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick(); await flush();
-  assert.equal(ui.elements['wireless-modal-title'].textContent, 'cliente.100');
-  const [plan, link, status] = ui.elements['wireless-modal-subtitle'].children;
+  assert.equal(ui.elements['wireless-client-name'].textContent, 'cliente.100');
+  const plan = ui.elements['wireless-client-plan'];
+  const [link, status] = ui.elements['wireless-client-ip'].children;
   assert.match(plan.textContent, /100 Mbps.*50 Mbps/);
   assert.equal(link.href, 'http://192.0.2.15:8080');
   assert.equal(link.target, '_blank');
   assert.deepEqual(copies, []);
-  assert.ok(!JSON.stringify(ui.elements['wireless-modal-subtitle']).includes('router-secret'));
+  assert.ok(!JSON.stringify(ui.elements['wireless-client-ip']).includes('router-secret'));
   link.onclick(); await flush();
   assert.deepEqual(copies, ['router-secret']);
   assert.match(status.textContent, /copiada/);
   ui.elements['wireless-modal'].close();
-  assert.equal(ui.elements['wireless-modal-subtitle'].children.length, 0);
+  assert.equal(ui.elements['wireless-client-ip'].children.length, 0);
 });
 
-test('without IXC record the header uses radio name and MAC only', async () => {
+test('without IXC record the summary falls back to the radio name and shows no IP', async () => {
   const ui = await surface(); ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick(); await flush();
-  assert.equal(ui.elements['wireless-modal-title'].textContent, 'Cliente A');
-  assert.equal(ui.elements['wireless-modal-subtitle'].textContent, 'AA:BB:CC:DD:EE:FF');
+  assert.equal(ui.elements['wireless-client-name'].textContent, 'Cliente A');
+  assert.equal(ui.elements['wireless-client-ip'].children[0].textContent, '—');
 });
-test('CCQ badge uses 80 percent threshold and shows traffic assessment below it', async () => {
+test('CCQ assessment uses 80 percent threshold and shows traffic assessment below it', async () => {
   for (const [fields, value, status] of [
     [{ 'avg-tx-ccq':'92.88', 'tx-ccq-severity':'-1' }, '92,88%', 'Normal'],
     [{ 'avg-tx-ccq':'92.88' }, '92,88%', 'Normal'],
@@ -656,24 +668,23 @@ test('CCQ badge uses 80 percent threshold and shows traffic assessment below it'
 });
 
 
-test('interface monitor limits details to four cards and reflects operational state', async () => {
+test('interface monitor displays interface properties and operational state', async () => {
   const ui = await surface();
   const rows = ui.elements['interface-rows'].children[0].children;
   rows[0].onclick(); await flush();
-  const cards = ui.elements['interface-details'].children[0].children;
-  assert.deepEqual(cards.map(card => card.children[1].children[0].textContent), ['Nome', 'Tipo', 'MAC', 'MTU']);
-  assert.equal(ui.elements['interface-status'].textContent, 'Ativa');
+  assert.equal(ui.elements['interface-type'].textContent, 'ether');
+  assert.equal(ui.elements['interface-mtu'].textContent, '1500');
+  assert.equal(ui.elements['interface-status'].textContent, 'UP');
   assert.equal(ui.elements['interface-download'].textContent, '2,4 kbps');
   assert.equal(ui.elements['interface-upload'].textContent, '1,2 kbps');
   rows[1].onclick(); await flush();
-  assert.equal(ui.elements['interface-status'].textContent, 'Desabilitada');
+  assert.equal(ui.elements['interface-status'].textContent, 'DOWN');
 });
 
-test('invalid interface readings preserve valid time and chart instance until recovery', async () => {
+test('invalid interface readings flag stale data and preserve the chart until recovery', async () => {
   let rows = [{ 'rx-bits-per-second':'1000000000', 'tx-bits-per-second':'500' }];
   const ui = await surface({ trafficRows:() => rows });
   ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
-  const time = ui.elements['interface-updated-at'].textContent;
   const svg = ui.elements['traffic-chart'].children[0];
   assert.equal(ui.elements['interface-download'].textContent, '1 Gbps');
   assert.equal(ui.elements['interface-upload'].textContent, '500 bps');
@@ -683,7 +694,6 @@ test('invalid interface readings preserve valid time and chart instance until re
   };
   rows = [{ 'rx-bits-per-second':'', 'tx-bits-per-second':'-1' }];
   await tick();
-  assert.equal(ui.elements['interface-updated-at'].textContent, time);
   assert.match(ui.elements['interface-live-state'].textContent, /desatualizados/);
   rows = [{ 'rx-bits-per-second':'0', 'tx-bits-per-second':'1000000' }];
   await tick();
@@ -694,16 +704,26 @@ test('invalid interface readings preserve valid time and chart instance until re
 });
 
 
-test('interface graph uses Wi-Fi chart geometry and smooth two-pixel lines', async () => {
+test('interface graph uses smooth lines, gradients and time-based inspection', async () => {
   const ui = await surface();
   ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
   const svg = ui.elements['traffic-chart'].children[0];
   const [id, timer] = [...ui.timers].find(([, entry]) => entry.ms === 1000);
   ui.timers.delete(id); ui.advance(1000); await timer.fn();
-  assert.equal(svg.viewBox, '0 0 760 220');
+  assert.equal(svg.viewBox, '0 0 760 178');
   const lines = svg.children.filter(node => node['stroke-width'] === 2);
   assert.equal(lines.length, 2);
-  assert.equal(lines[0].stroke, '#22d3ee');
-  assert.equal(lines[1].stroke, '#4ade80');
+  assert.equal(lines[0].stroke, 'var(--cyan)');
+  assert.equal(lines[1].stroke, 'var(--success)');
   assert.ok(lines.every(line => line.d.includes('C')));
+  assert.ok(svg.children.some(node => node.fill === 'url(#interface-fill-rx)'));
+  svg.getBoundingClientRect = () => ({ left:0, width:760 });
+  svg.onmousemove({ clientX:250 });
+  const guide = svg.children.find(node => node.class === 'host-live-guide');
+  assert.equal(Math.round(guide.x1), 250);
+  assert.equal(guide.visibility, 'visible');
+  assert.match(ui.elements['interface-traffic-time'].textContent, /\d{2}\/\d{2}\/\d{4}.*\d{2}:\d{2}:\d{2}/);
+  assert.equal(ui.elements['interface-tooltip-download'].textContent, 'Download 2,4 kbps');
+  svg.onmouseleave();
+  assert.equal(ui.elements['interface-traffic-tooltip'].hidden, true);
 });

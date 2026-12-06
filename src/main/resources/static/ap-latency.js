@@ -124,16 +124,27 @@
     critical: '<path d="m12 3 10 18H2ZM12 9v5m0 3v.1"/>',
     neutral: '<circle cx="12" cy="12" r="9"/><path d="M7 12h10"/>',
   };
+  function showConnectedCount(total) {
+    const count = Math.max(0, total - 1);
+    text('latency-connected-count', count.toLocaleString('pt-BR') + (count === 1 ? ' cliente conectado' : ' clientes conectados'));
+  }
   function execution(label, kind, remaining) {
     text('latency-execution-status', label);
+    text('latency-current-status', label);
     document.getElementById('latency-execution-status').dataset.state = kind;
     if (remaining !== undefined) text('latency-remaining', remaining + ' / ' + packetGoal);
   }
   const diagnosticControls = { search, sort, lossOnly, rows, body };
+  const diagnosticSortFields = [
+    client => client.target.name, client => client.target.mac, client => client.target.ip,
+    client => client.stats.mean, client => client.stats.min, client => client.stats.max,
+    client => client.stats.loss, client => client.delta, client => classify(client, finished).label,
+  ];
   function renderTable(results, completed, controls) {
     const { search, sort, rows, body } = controls;
     const summary = summarize(results);
-    const clients = selectClients(summary.clients, search.value, !!controls.lossOnly?.checked, sort.value);
+    let clients = selectClients(summary.clients, search.value, !!controls.lossOnly?.checked, sort.value);
+    if (controls.headerOrder) clients = TableSort.sort(clients, controls.headerOrder, diagnosticSortFields);
     const displayed = results.length ? [{ ...results[0], stats: summary.ap, delta: summary.ap.mean === null ? null : 0, reference: true }, ...clients] : [];
     const clientKeys = new Map(summary.clients.map((client, index) => [client, String(index + 1)]));
     const currentKeys = new Set();
@@ -151,9 +162,12 @@
       const stats = result.stats;
       const badge = classify(result, completed);
       const delta = result.delta === null ? '—' : (result.delta > 0 ? '+' : '') + format(result.delta);
-      const values = [result.target.name, result.target.mac || 'Referência', result.target.ip || '—',
+      const values = [result.target.name, result.target.mac || '—', result.target.ip || '—',
         format(stats.mean), format(stats.min), format(stats.max), format(stats.loss, '%'), delta];
       values.forEach((value, index) => setText(row.cells[index], value));
+      row.cells[0].title = result.target.name;
+      row.cells[2].title = result.target.ip || '';
+      row.cells[2].dataset.ipVersion = result.target.ip?.includes(':') ? '6' : '';
       const cell = row.cells[8];
       if (cell.dataset.status !== badge.kind + badge.label) {
         const span = document.createElement('span');
@@ -177,7 +191,32 @@
     finished = completed;
     renderTable(results, completed, diagnosticControls);
   }
-  for (const control of [search, lossOnly, sort]) control.addEventListener('input', () => { TablePagination.reset('latency-pagination'); render(latest, finished); });
+  function refreshDiagnosticTable() {
+    renderTable(latest, finished, diagnosticControls);
+    TablePagination.reset('latency-pagination');
+  }
+  function resetHeaderOrder() {
+    diagnosticControls.headerOrder = null;
+    const headers = body.closest?.('table')?.tHead?.rows[0]?.cells || [];
+    for (const header of headers) header.removeAttribute('aria-sort');
+  }
+  if (typeof TableSort !== 'undefined') TableSort.bind('ap-latency-results', order => {
+    diagnosticControls.headerOrder = order;
+    refreshDiagnosticTable();
+  });
+  for (const control of [search, lossOnly]) control.addEventListener('input', refreshDiagnosticTable);
+  sort.addEventListener('input', () => {
+    resetHeaderOrder();
+    refreshDiagnosticTable();
+  });
+  function resetFilters() {
+    search.value = '';
+    lossOnly.checked = false;
+    sort.value = 'delta-desc';
+    resetHeaderOrder();
+    refreshDiagnosticTable();
+  }
+  document.getElementById('latency-clear-filters').addEventListener('click', resetFilters);
   const diagnosticTab = document.getElementById('latency-diagnostic-tab');
   const resultsTab = document.getElementById('latency-results-tab');
   const diagnosticPanel = document.getElementById('latency-diagnostic-panel');
@@ -193,17 +232,19 @@
   const playPath = '<path d="m8 5 11 7-11 7Z"/>';
   function selectTab(tab, focus = false) {
     if (tab === 'results' && resultsTab.disabled) return;
+    const tabChanged = activeTab !== tab;
     activeTab = tab;
     const resultsActive = tab === 'results';
     diagnosticPanel.hidden = resultsActive;
     resultsPanel.hidden = !resultsActive;
+    if (tabChanged) document.getElementById('ap-latency-content').scrollTop = 0;
     state.hidden = resultsActive && finished;
     for (const [button, selected] of [[diagnosticTab, !resultsActive], [resultsTab, resultsActive]]) {
       button.setAttribute('aria-selected', String(selected));
       button.tabIndex = selected ? 0 : -1;
       if (selected && focus) button.focus();
     }
-    text('latency-start-label', resultsActive ? 'Executar novamente' : 'Start');
+    text('latency-start-label', resultsActive ? 'Executar novamente' : 'Iniciar');
     start.querySelector('svg').innerHTML = resultsActive ? restartPath : playPath;
   }
   diagnosticTab.addEventListener('click', () => selectTab('diagnostic'));
@@ -324,8 +365,7 @@
       }
       render(view.results, completed);
       globalThis.TableState?.done('ap-latency-results');
-      state.textContent = completed ? `Avaliação concluída · ${packetGoal} pacotes por destino.`
-        : `Em andamento · ${processed} de ${packetGoal} pacotes concluídos em todos os destinos.`;
+      state.textContent = '';
       execution(completed ? 'Concluído' : 'Em andamento', completed ? 'completed' : 'running', processed);
       if (completed) { complete(view, Number.isFinite(serverTime) ? serverTime : Date.now()); return; }
       timer = setTimeout(poll, 1000);
@@ -350,17 +390,15 @@
     packetGoal = Number(packetPicker.value);
     text('latency-packet-target', String(packetGoal));
     execution('Aguardando', 'waiting', 0);
-    search.value = '';
-    lossOnly.checked = false;
-    sort.value = 'delta-desc';
-    render([]);
+    text('latency-connected-count', '— clientes conectados');
+    resetFilters();
     globalThis.TableState?.loading('ap-latency-results');
     try {
       const targets = await request();
       if (!dialog.open || attempt !== generation) return;
       render(targets.map(target => ({ target, samples: [] })));
       globalThis.TableState?.done('ap-latency-results');
-      state.textContent = `${targets.length - 1} clientes conectados. Pronto para iniciar.`;
+      showConnectedCount(targets.length);
       start.disabled = false;
     } catch (error) { if (attempt === generation) { execution('Erro', 'error'); globalThis.TableState?.error('ap-latency-results', error.message); } }
   }
@@ -385,6 +423,7 @@
       if (session) { await request('/' + encodeURIComponent(session.id), 'DELETE'); session = null; }
       session = await request('?packets=' + packetGoal, 'POST');
       execution('Em andamento', 'running', 0);
+      showConnectedCount(session.results.length);
       render(session.results);
       poll();
     } catch (error) { execution('Erro', 'error'); globalThis.TableState?.error('ap-latency-results', error.message); start.disabled = false; packetPicker.disabled = false; }

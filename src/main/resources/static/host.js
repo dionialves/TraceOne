@@ -225,17 +225,18 @@
   }
   function renderClientIdentity() {
     if (!identityRadio) return;
-    const title = $('wireless-modal-title'), subtitle = $('wireless-modal-subtitle');
+    const title = $('wireless-client-name'), addressField = $('wireless-client-ip');
+    const plan = $('wireless-client-plan');
     if (!clientIdentity?.pppoe) {
       title.textContent = identityRadio['radio-name'] || identityRadio['mac-address'] || 'Cliente wireless';
-      subtitle.textContent = identityRadio['mac-address'] || '—';
+      addressField.replaceChildren(document.createTextNode('—'));
+      plan.textContent = '—';
       return;
     }
     title.textContent = clientIdentity.pppoe;
-    const plan = document.createElement('span');
     const rate = value => String(value || '').replace(/k$/i, ' kbps').replace(/m$/i, ' Mbps');
     const download = rate(clientIdentity.plan?.download), upload = rate(clientIdentity.plan?.upload);
-    plan.textContent = download || upload ? `Plano: ${download || '—'} ↓ / ${upload || '—'} ↑` : 'Velocidade do plano não informada';
+    plan.textContent = download || upload ? `${download || '—'} ↓ / ${upload || '—'} ↑` : 'Velocidade do plano não informada';
     const ip = String(clientIdentity.ip || '').trim();
     const ipv4 = /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(ip) && ip.split('.').every(part => Number(part) <= 255) && ip !== '0.0.0.0';
     const port = String(clientIdentity.connectionPort || '').trim();
@@ -254,7 +255,7 @@
           () => { status.textContent = 'Não foi possível copiar a senha. Verifique a permissão do navegador.'; });
       };
     }
-    subtitle.replaceChildren(plan, address, status);
+    addressField.replaceChildren(address, status);
   }
   async function loadClientIdentity() {
     const ownGeneration = ++identityGeneration;
@@ -269,7 +270,7 @@
       clientIdentity = null; renderClientIdentity();
     }
   }
-  let wirelessQualitySamples = [], wirelessQualityNodes = null;
+  let wirelessQualitySamples = [];
   function wirelessDetails(client) {
     for (const [id, key, unit] of [['wireless-current-signal', 'avg-signal', ' dBm'], ['wireless-current-ccq', 'avg-tx-ccq', '%']]) {
       const raw = client[key];
@@ -277,23 +278,27 @@
     }
     identityRadio = client;
     renderClientIdentity();
-    const badge = $('wireless-diagnostic-badge');
-    badge.textContent = client.quality || 'Indisponível'; badge.dataset.level = client['quality-severity'] ?? -1;
+    const diagnosis = $('wireless-diagnostic-badge');
+    diagnosis.textContent = client.quality || 'Indisponível';
+    $('wireless-diagnosis').dataset.level = client['quality-severity'] ?? -1;
     $('wireless-diagnostic-reason').textContent = client['quality-primary-reason'] || client['quality-summary'] || 'Dados insuficientes para avaliação.';
     const fragment = document.createDocumentFragment();
     for (const [label, field, unit, metric] of [
-      ['Sinal (médio)', 'avg-signal', ' dBm', 'signal'],
-      ['SNR (médio)', 'avg-signal-to-noise', ' dB', 'signal-to-noise'],
-      [ccqLabel + ' (médio)', 'avg-tx-ccq', '%', 'tx-ccq'],
-      ['P Throughput (kbps)', 'p-throughput', ' kbps', null],
+      ['Sinal médio', 'avg-signal', ' dBm', 'signal'],
+      ['SNR médio', 'avg-signal-to-noise', ' dB', 'signal-to-noise'],
+      [ccqLabel + ' médio', 'avg-tx-ccq', '%', 'tx-ccq'],
+      ['P Throughput', 'p-throughput', '', null],
     ]) {
-      const card = document.createElement('article'), title = document.createElement('span');
-      const value = document.createElement('strong'), state = document.createElement('span');
+      const metricGroup = document.createElement('div'), title = document.createElement('dt');
+      const value = document.createElement('dd'), state = document.createElement('dd');
       const raw = client[field], valid = raw != null && raw !== '' && Number.isFinite(Number(raw))
         && (field !== 'p-throughput' || Number(raw) >= 0);
-      title.textContent = label; value.textContent = valid ? radioNumber(raw) + unit : '—';
+      title.textContent = label;
+      if (!valid) value.textContent = '—';
+      else if (field === 'p-throughput') value.textContent = interfaceRate(Number(raw) * 1000);
+      else value.textContent = radioNumber(raw) + unit;
       const level = valid ? client[metric + '-severity'] : -1;
-      state.className = 'wireless-status'; state.dataset.level = level ?? -1;
+      state.className = 'wireless-assessment'; state.dataset.level = level ?? -1;
       state.textContent = signalPolicy.names[level] || 'Indisponível';
       if (valid && metric === 'tx-ccq') {
         if (Number(raw) >= 80) {
@@ -305,13 +310,7 @@
         }
       }
       state.hidden = !metric && valid;
-      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      icon.setAttribute('viewBox', '0 0 24 24'); icon.setAttribute('aria-hidden', 'true');
-      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      path.setAttribute('d', metric === 'signal' ? 'M4 20v-4m5 4v-8m5 8V8m5 12V4'
-        : metric === 'signal-to-noise' ? 'M2 12h4l3-9 6 18 3-9h4' : 'M4 19a9 9 0 1 1 16 0M12 13l4-5M8 19h8');
-      icon.append(path); title.prepend ? title.prepend(icon) : title.append(icon);
-      card.append(title, value, state); fragment.append(card);
+      metricGroup.append(title, value, state); fragment.append(metricGroup);
     }
     $('wireless-metrics').replaceChildren(fragment);
 
@@ -322,118 +321,23 @@
     wirelessQualitySamples.push({ at, signal:metric('avg-signal'), ccq:metric('avg-tx-ccq') });
     wirelessQualitySamples = wirelessQualitySamples.slice(-120);
     if (Object.keys(client).length) $('wireless-updated-at').textContent = new Date(at).toLocaleString('pt-BR');
-    const ns = 'http://www.w3.org/2000/svg';
-    const node = (tag, attrs = {}, text) => {
-      const el = document.createElementNS(ns, tag);
-      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-      if (text != null) el.textContent = text;
-      return el;
-    };
-    if (!wirelessQualityNodes) {
-      const svg = node('svg', { viewBox:'0 0 760 220', role:'img', 'aria-label':'Sinal em dBm e ' + ccqLabel + ' em porcentagem ao longo da sessão' });
-      const grid = node('g'), lines = [node('path'), node('path')], points = node('g');
-      lines.forEach((line, i) => { line.setAttribute('fill','none'); line.setAttribute('stroke',i ? '#4ade80' : '#22d3ee'); line.setAttribute('stroke-width',2); });
-      svg.append(grid, ...lines, points); $('wireless-quality-chart').replaceChildren(svg);
-      wirelessQualityNodes = { grid, lines, points };
-    }
-    const samples = wirelessQualitySamples, start = samples[0].at, end = samples.at(-1).at;
-    const signals = samples.map(p => p.signal).filter(Number.isFinite);
-    const low = Math.min(-90, ...signals.map(v => Math.floor(v / 10) * 10 - 10));
-    const high = Math.max(-50, ...signals.map(v => Math.ceil(v / 10) * 10 + 10));
-    const grid = [], dots = [];
-    for (let i = 0; i <= 4; i++) {
-      const y = 25 + i * 40;
-      grid.push(node('path', { d:`M60 ${y}H695`, stroke:'#244653', 'stroke-dasharray':'3 4' }), node('text', { x:5, y:y + 4 }, number(high - i / 4 * (high - low)) + ' dBm'), node('text', { x:705, y:y + 4 }, (100 - i * 25) + '%'));
-    }
-    ['signal','ccq'].forEach((key, index) => {
-      let path = '', previous = null;
-      samples.forEach(point => {
-        if (!Number.isFinite(point[key])) { previous = null; return; }
-        const x = 60 + (point.at - start) / Math.max(1, end - start) * 635;
-        const y = 185 - (index ? point[key] / 100 : (point[key] - low) / (high - low)) * 160;
-        if (previous && point.at - previous.at <= 2500) {
-          // Horizontal controls soften transitions without overshooting measured values.
-          const middle = (previous.x + x) / 2;
-          path += `C${middle},${previous.y} ${middle},${y} ${x},${y} `;
-        } else path += `M${x},${y} `;
-        previous = { at:point.at, x, y };
-        const dot = node('circle', { cx:x, cy:y, r:6, fill:'transparent', stroke:'none', 'pointer-events':'all' });
-        dot.append(node('title', {}, `${new Date(point.at).toLocaleTimeString('pt-BR')} · Sinal: ${Number.isFinite(point.signal) ? radioNumber(point.signal) + ' dBm' : '—'} · ${ccqLabel}: ${Number.isFinite(point.ccq) ? radioNumber(point.ccq) + '%' : '—'}`)); dots.push(dot);
-      });
-      wirelessQualityNodes.lines[index].setAttribute('d',path);
-    });
-    grid.push(node('text', { x:60, y:213 }, new Date(start).toLocaleTimeString('pt-BR')), node('text', { x:695, y:213, 'text-anchor':'end' }, new Date(end).toLocaleTimeString('pt-BR')));
-    wirelessQualityNodes.grid.replaceChildren(...grid); wirelessQualityNodes.points.replaceChildren(...dots);
-    $('wireless-quality-range').textContent = `Sinal (dBm) · ${ccqLabel} (%) · ${Math.round((end - start) / 1000)} s disponíveis nesta sessão`;
+    drawWirelessQuality();
   }
-  let wirelessTrafficNodes = null;
-  function wirelessTrafficChart(rates, at, redraw = false) {
-    if (!Number.isFinite(at) || (!redraw && wirelessTraffic.at(-1)?.at === at)) return;
-    if (!redraw) {
-      const previousAt = wirelessTraffic.at(-1)?.at;
-      if (previousAt != null && at <= previousAt) return;
-      // Fill missed collection intervals without bridging them with measured traffic.
-      if (previousAt != null && at - previousAt > 2500) {
-        const firstMissingAt = Math.max(previousAt + 1000, at - 119000);
-        for (let missingAt = firstMissingAt; missingAt < at; missingAt += 1000) {
-          wirelessTraffic.push({ at:missingAt, download:0, upload:0 });
-        }
+  function wirelessTrafficChart(rates, at) {
+    if (!Number.isFinite(at) || wirelessTraffic.at(-1)?.at === at) return;
+    const previousAt = wirelessTraffic.at(-1)?.at;
+    if (previousAt != null && at <= previousAt) return;
+    // Fill missed collection intervals without bridging them with measured traffic.
+    if (previousAt != null && at - previousAt > 2500) {
+      const firstMissingAt = Math.max(previousAt + 1000, at - 119000);
+      for (let missingAt = firstMissingAt; missingAt < at; missingAt += 1000) {
+        wirelessTraffic.push({ at:missingAt, download:0, upload:0 });
       }
-      const value = rate => Number.isFinite(rate) && rate >= 0 ? rate : 0;
-      wirelessTraffic.push({ at, download:value(rates.download), upload:value(rates.upload) });
-      wirelessTraffic = wirelessTraffic.slice(-120);
     }
-    const width = Math.max(300, $('wireless-traffic-chart').getBoundingClientRect?.().width || 760);
-    const left = 100, right = width - 20;
-    const ns = 'http://www.w3.org/2000/svg';
-    const node = (tag, attrs = {}, text) => {
-      const el = document.createElementNS(ns, tag);
-      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-      if (text != null) el.textContent = text;
-      return el;
-    };
-    if (!wirelessTrafficNodes) {
-      const svg = node('svg', { viewBox:'0 0 760 220', role:'img', 'aria-label':'Download e upload medidos ao longo da sessão' });
-      const grid = node('g'), lines = [node('path'), node('path')], points = node('g');
-      lines.forEach((line, i) => { line.setAttribute('fill','none'); line.setAttribute('stroke',i ? '#4ade80' : '#22d3ee'); line.setAttribute('stroke-width',2); });
-      svg.append(grid, ...lines, points); $('wireless-traffic-chart').replaceChildren(svg);
-      wirelessTrafficNodes = { svg, grid, lines, points };
-    }
-    wirelessTrafficNodes.svg.setAttribute('viewBox', `0 0 ${width} 220`);
-    const samples = wirelessTraffic, start = samples[0].at, end = samples.at(-1).at;
-    const maximum = Math.max(1000, ...samples.flatMap(p => [p.download, p.upload]).filter(Number.isFinite)) * 1.1;
-    const grid = [], dots = [];
-    for (let i = 0; i <= 4; i++) {
-      const y = 25 + i * 40;
-      grid.push(node('path', { d:`M${left} ${y}H${right}`, stroke:'#244653', 'stroke-dasharray':'3 4' }), node('text', { x:5, y:y + 4 }, window.HostTraffic.format(maximum * (1 - i / 4))));
-    }
-    ['download','upload'].forEach((key, index) => {
-      let path = '', previous = null;
-      samples.forEach(point => {
-        if (!Number.isFinite(point[key])) { previous = null; return; }
-        const x = left + (point.at - start) / Math.max(1, end - start) * (right - left);
-        const y = 185 - (point[key] / maximum) * 160;
-        if (previous) {
-          // Horizontal controls soften transitions without overshooting measured values.
-          const middle = (previous.x + x) / 2;
-          path += `C${middle},${previous.y} ${middle},${y} ${x},${y} `;
-        } else path += `M${x},${y} `;
-        previous = { at:point.at, x, y };
-        const dot = node('circle', { cx:x, cy:y, r:6, fill:'transparent', stroke:'none', 'pointer-events':'all' });
-        dot.append(node('title', {}, `${new Date(point.at).toLocaleTimeString('pt-BR')} · Download: ${window.HostTraffic.format(point.download)} · Upload: ${window.HostTraffic.format(point.upload)}`)); dots.push(dot);
-      });
-      wirelessTrafficNodes.lines[index].setAttribute('d',path);
-    });
-    grid.push(node('text', { x:left, y:213 }, new Date(start).toLocaleTimeString('pt-BR')), node('text', { x:right, y:213, 'text-anchor':'end' }, new Date(end).toLocaleTimeString('pt-BR')));
-    wirelessTrafficNodes.grid.replaceChildren(...grid); wirelessTrafficNodes.points.replaceChildren(...dots);
-    $('wireless-traffic-range').textContent = `${Math.round((end - start) / 1000)} s disponíveis nesta sessão`;
-  }
-  if (typeof ResizeObserver !== 'undefined') {
-    const trafficResizeObserver = new ResizeObserver(() => {
-      if (wirelessTraffic.length) wirelessTrafficChart({}, wirelessTraffic.at(-1).at, true);
-    });
-    trafficResizeObserver.observe($('wireless-traffic-chart'));
-    window.addEventListener('pagehide', () => trafficResizeObserver.disconnect());
+    const value = rate => Number.isFinite(rate) && rate >= 0 ? rate : 0;
+    wirelessTraffic.push({ at, download:value(rates.download), upload:value(rates.upload) });
+    wirelessTraffic = wirelessTraffic.slice(-120);
+    drawWirelessTraffic();
   }
   let clientPingGeneration = 0, clientPingId = null, clientPingTimer, clientPingChart;
   const pingPath = id => '/wireless/ping/' + encodeURIComponent(id);
@@ -446,16 +350,16 @@
   }
   function showClientPing(view) {
     const samples = view.samples || [];
-    if (!samples.length) {
-      $('wireless-ping-state').textContent = `IPv4 ${view.ip} · aguardando a primeira resposta do coletor`;
+    const latest = samples.at(-1);
+    const hasMeasurements = samples.some(point => Number.isFinite(point.latency) || Number.isFinite(point.loss));
+    $('wireless-current-latency').textContent = Number.isFinite(latest?.latency) ? number(latest.latency) + ' ms' : '—';
+    $('wireless-current-loss').textContent = Number.isFinite(latest?.loss) ? number(latest.loss) + '%' : '—';
+    $('wireless-ping-values').dataset.measured = String(hasMeasurements);
+    $('wireless-ping-state').textContent = hasMeasurements && Date.now() - latest.at > 10000 ? 'Dados desatualizados' : '';
+    if (!hasMeasurements) {
+      clientPingChart?.clear('Aguardando medições');
       return;
     }
-    const latest = samples.at(-1);
-    $('wireless-current-latency').textContent = Number.isFinite(latest.latency) ? number(latest.latency) + ' ms' : '—';
-    $('wireless-current-loss').textContent = Number.isFinite(latest.loss) ? number(latest.loss) + '%' : '—';
-    const stale = Date.now() - latest.at > 10000;
-    $('wireless-ping-state').textContent = `App → ${view.ip} · ${stale ? 'dados desatualizados · ' : ''}última medição: ${new Date(latest.at).toLocaleTimeString('pt-BR')}`
-      + (latest.loss == null && latest.latency == null ? ' · falha de coleta (não contabilizada como perda)' : '');
     const series = [];
     samples.forEach((point, index) => {
       const previous = samples[index - 1];
@@ -484,12 +388,13 @@
     stopClientPing();
     if (!selectedClient || !$('wireless-modal').open) return;
     const ownGeneration = clientPingGeneration;
-    clientPingChart ||= window.HostHistoryCharts.createRealtime?.($('wireless-ping-chart'));
-    clientPingChart?.clear('Aguardando medições desta sessão.');
+    clientPingChart ||= window.HostHistoryCharts.createRealtime?.($('wireless-ping-chart'), 178);
+    clientPingChart?.clear('Aguardando medições');
+    $('wireless-ping-values').dataset.measured = 'false';
     $('wireless-current-latency').textContent = '—';
     $('wireless-current-loss').textContent = '—';
     $('wireless-ping-retry').hidden = true;
-    $('wireless-ping-state').textContent = 'Consultando IPv4 no IXC…';
+    $('wireless-ping-state').textContent = '';
     try {
       const view = await request('/wireless/ping?mac=' + encodeURIComponent(selectedClient.mac), { method:'POST' });
       if (ownGeneration !== clientPingGeneration || !$('wireless-modal').open) { deleteClientPing(view.id); return; }
@@ -508,8 +413,8 @@
       upload:client['rx-traffic-bps'] == null ? null : Number(client['rx-traffic-bps']),
     } : window.HostTraffic.wirelessRates(wirelessBaseline, client, at);
     wirelessBaseline = rates.baseline;
-    $('wireless-download').textContent = window.HostTraffic.format(rates.download);
-    $('wireless-upload').textContent = window.HostTraffic.format(rates.upload);
+    $('wireless-download').textContent = Number.isFinite(rates.download) && rates.download >= 0 ? interfaceRate(rates.download) : 'Aguardando…';
+    $('wireless-upload').textContent = Number.isFinite(rates.upload) && rates.upload >= 0 ? interfaceRate(rates.upload) : 'Aguardando…';
     const hasCounters = Object.values(window.HostTraffic.wirelessCounters(client)).every(value => /^\d+$/.test(String(value)));
     $('wireless-traffic-state').textContent = rates.download != null || rates.upload != null
       ? ''
@@ -639,22 +544,23 @@
             wirelessTooltip?.hide();
             selectedClient = { mac:client['mac-address'], interface:client.interface };
             clientIdentity = null; identityGeneration++;
-            wirelessBaseline = null; wirelessTraffic = []; wirelessQualitySamples = []; wirelessQualityNodes = null; wirelessTrafficNodes = null;
-            $('wireless-quality-chart').replaceChildren();
-            $('wireless-traffic-chart').replaceChildren();
-            $('wireless-traffic-range').textContent = 'Aguardando amostras';
+            wirelessBaseline = null; wirelessTraffic = []; wirelessQualitySamples = [];
+            drawWirelessTraffic(true); drawWirelessQuality(true);
+            clientPingChart?.clear('Aguardando medições');
+            $('wireless-ping-values').dataset.measured = 'false';
+            $('wireless-current-latency').textContent = $('wireless-current-loss').textContent = '—';
             $('wireless-updated-at').textContent = wirelessMeasuredAt ? new Date(wirelessMeasuredAt).toLocaleString('pt-BR') : '—';
             wirelessDetails(client);
             const live = wirelessAvailable && client['connection-status'] !== 'disconnected';
             if (live) wirelessBandwidth(client, wirelessMeasuredAt);
             else resetWirelessBandwidth(status);
-            $('wireless-live-state').textContent = live ? 'Dados ao vivo · atualização a cada 1 segundo' : status;
+            $('wireless-live-state').textContent = live ? '' : status;
             $('wireless-modal').showModal();
             if (liveEnabled) {
               loadClientIdentity();
               startClientPing();
             } else {
-              $('wireless-ping-state').textContent = 'Disponível no monitoramento ao vivo.';
+              $('wireless-ping-state').textContent = '';
               $('wireless-ping-retry').hidden = true;
             }
           }; td.append(button);
@@ -679,7 +585,7 @@
       if (wirelessAvailable && selected && selected['connection-status'] !== 'disconnected') {
         wirelessDetails(selected);
         if (typeof measuredAt === 'number') wirelessBandwidth(selected, measuredAt);
-        if (typeof measuredAt === 'number') $('wireless-live-state').textContent = 'Atualizado às ' + new Date(measuredAt).toLocaleTimeString('pt-BR');
+        $('wireless-live-state').textContent = '';
       } else {
         if (!liveEnabled) return;
         resetWirelessBandwidth('Cliente desconectado.');
@@ -706,7 +612,7 @@
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', paths[kind]); svg.append(path);
     return svg;
   }
-  let interfaceValidAt = null, interfaceSvg = null;
+  let interfaceValidAt = null;
   function interfaceRate(value) {
     if (!Number.isFinite(value) || value < 0) return '—';
     const unit = Math.min(3, Math.floor(Math.log10(Math.max(1, value)) / 3));
@@ -715,20 +621,14 @@
   function interfaceDetails(item) {
     const disabled = item.disabled === 'true' || item.disabled === true;
     const running = item.running === 'true' || item.running === true;
-    const state = disabled ? 'Desabilitada' : running ? 'Ativa' : 'Inativa';
-    $('interface-modal-title').textContent = item.name;
+    const stopped = item.running === 'false' || item.running === false;
+    const state = disabled || stopped ? 'DOWN' : running ? 'UP' : '—';
+    $('interface-modal-title').textContent = item.name ? `Interface — ${item.name}` : 'Interface';
+    $('interface-type').textContent = item.type || '—';
     $('interface-status').textContent = state;
-    $('interface-status').dataset.state = disabled ? 'disabled' : running ? 'active' : 'inactive';
-    $('interface-subtitle').textContent = `${item.type || '—'} · ${state}`;
-    $('interface-mark').replaceChildren(interfaceIcon(item.type || ''));
-    const fragment = document.createDocumentFragment();
-    for (const [key, icon] of [['name', 'vlan'], ['type', 'layers'], ['mac-address', 'ether'], ['mtu', 'cpu']]) {
-      const card = document.createElement('div'), content = document.createElement('div');
-      const label = document.createElement('dt'), value = document.createElement('dd');
-      label.textContent = labels[key]; value.textContent = item[key] || '—';
-      content.append(label, value); card.append(interfaceIcon(icon), content); fragment.append(card);
-    }
-    $('interface-details').replaceChildren(fragment);
+    $('interface-status').dataset.state = state;
+    $('interface-mac').textContent = item['mac-address'] || '—';
+    $('interface-mtu').textContent = item['actual-mtu'] || item.mtu || '—';
   }
   function interfaceGap() {
     const at = Date.now();
@@ -736,94 +636,198 @@
     traffic = [...traffic, { at, rx:null, tx:null }].slice(-120);
     interfaceChart();
   }
-  function interfaceChart() {
-    const container = $('traffic-chart'), ns = 'http://www.w3.org/2000/svg';
-    if (!interfaceSvg) {
-      interfaceSvg = document.createElementNS(ns, 'svg');
-      interfaceSvg.setAttribute('viewBox', '0 0 760 220');
-      interfaceSvg.setAttribute('role', 'img');
-      interfaceSvg.setAttribute('aria-label', 'Download RX e Upload TX ao longo do tempo');
-      container.replaceChildren(interfaceSvg);
-    }
-    const width = Math.max(300, container.getBoundingClientRect?.().width || 760);
-    const left = 100, right = width - 20;
-    interfaceSvg.setAttribute('viewBox', `0 0 ${width} 220`);
-    interfaceSvg.replaceChildren();
-    const node = (tag, attributes, text) => {
-      const el = document.createElementNS(ns, tag);
-      for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
-      if (text != null) el.textContent = text;
-      interfaceSvg.append(el); return el;
+  const liveChartTime = new Intl.DateTimeFormat('pt-BR', { dateStyle:'short', timeStyle:'medium' });
+  function createLiveChart({ chartId, tooltipId, tooltipFields, series, axis, gap = Infinity }) {
+    const container = $(chartId), tooltip = $(tooltipId);
+    let svg = null, pointer = null, cursor = null;
+    return (samples, reset = false) => {
+      if (reset) {
+        svg = pointer = cursor = null;
+        tooltip.hidden = true;
+      }
+      const ns = 'http://www.w3.org/2000/svg';
+      if (!svg) {
+        svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', 'Use as setas para consultar as amostras.');
+        svg.setAttribute('tabindex', '0');
+        container.replaceChildren(svg, tooltip);
+      }
+      const width = container.getBoundingClientRect?.().width || 760;
+      const left = 72, right = width - (axis ? 34 : 12), top = 12, bottom = 154;
+      const height = 178;
+      svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      svg.replaceChildren();
+      const node = (tag, attributes, text, parent = svg) => {
+        const el = document.createElementNS(ns, tag);
+        for (const [key, value] of Object.entries(attributes)) el.setAttribute(key, value);
+        if (text != null) el.textContent = text;
+        parent.append(el);
+        return el;
+      };
+      const values = samples.flatMap(point => series.map(({key}) => point[key])).filter(Number.isFinite);
+      const ceiling = Math.max(1, ...values) * 1.1;
+      const magnitude = 10 ** Math.floor(Math.log10(ceiling));
+      const max = Math.ceil(ceiling / magnitude) * magnitude;
+      const scale = axis?.(samples) ?? { low:0, high:max, format:interfaceRate };
+      const first = samples[0]?.at ?? 0, last = samples.at(-1)?.at ?? first;
+      const x = at => last === first ? left : left + (at - first) / (last - first) * (right - left);
+      for (let i = 0; i <= 4; i++) {
+        const y = bottom - i / 4 * (bottom - top);
+        node('path', { d:`M${left} ${y}H${right}`, class:'host-live-grid' });
+        node('text', { x:2, y:y + 4 }, scale.format(scale.low + (scale.high - scale.low) * i / 4));
+        if (axis) node('text', { x:right + 4, y:y + 4 }, i * 25 + '%');
+      }
+      const time = at => new Date(at).toLocaleTimeString('pt-BR');
+      if (samples.length) node('text', { x:left, y:height - 5 }, time(first));
+      if (last !== first) node('text', { x:right, y:height - 5, 'text-anchor':'end' }, time(last));
+
+      const defs = node('defs', {});
+      for (const {key, color, percent} of series) {
+        const id = chartId === 'traffic-chart' ? `interface-fill-${key}` : `${chartId}-fill-${key}`;
+        const y = value => bottom - (percent ? value / 100 : (value - scale.low) / (scale.high - scale.low)) * (bottom - top);
+        const gradient = node('linearGradient', { id, x2:0, gradientUnits:'userSpaceOnUse',
+          x1:0, y1:top, y2:bottom }, null, defs);
+        node('stop', { offset:0, 'stop-color':color, 'stop-opacity':0.22 }, null, gradient);
+        node('stop', { offset:1, 'stop-color':color, 'stop-opacity':0 }, null, gradient);
+        let path = '', start = null, previous = null;
+        const finishSegment = () => {
+          if (!previous) return;
+          if (start === previous) {
+            node('circle', { cx:start.x, cy:start.y, r:2, fill:color });
+          } else {
+            node('path', { d:`${path}L${previous.x},${bottom}L${start.x},${bottom}Z`, fill:`url(#${id})` });
+            node('path', { d:path, fill:'none', stroke:color, 'stroke-width':2 });
+          }
+          start = previous = null;
+        };
+        for (const point of samples) {
+          if (!Number.isFinite(point[key])) {
+            finishSegment();
+            continue;
+          }
+          if (previous && point.at - previous.at > gap) finishSegment();
+          const current = { at:point.at, x:x(point.at), y:y(point[key]) };
+          if (previous) {
+            const mid = (previous.x + current.x) / 2;
+            path += `C${mid},${previous.y} ${mid},${current.y} ${current.x},${current.y} `;
+          } else {
+            start = current;
+            path = `M${current.x},${current.y} `;
+          }
+          previous = current;
+        }
+        finishSegment();
+      }
+
+      const guide = node('line', { y1:top, y2:bottom, class:'host-live-guide', visibility:'hidden' });
+      const dismiss = () => {
+        pointer = cursor = null;
+        guide.setAttribute('visibility', 'hidden');
+        tooltip.hidden = true;
+      };
+      const inspect = (index, position) => {
+        const point = samples[index];
+        if (!point) return;
+        guide.setAttribute('x1', position);
+        guide.setAttribute('x2', position);
+        guide.setAttribute('visibility', 'visible');
+        $(tooltipFields[0]).textContent = liveChartTime.format(point.at);
+        series.forEach(({key, label, format}, index) => {
+          $(tooltipFields[index + 1]).textContent = `${label} ${format(point[key])}`;
+        });
+        tooltip.hidden = false;
+        const tooltipWidth = tooltip.offsetWidth || 0;
+        const preferred = position + tooltipWidth + 12 <= width ? position + 12 : position - tooltipWidth - 12;
+        tooltip.style.left = `${Math.max(0, preferred)}px`;
+      };
+      const inspectPointer = clientX => {
+        const bounds = svg.getBoundingClientRect();
+        const position = Math.min(right, Math.max(left, (clientX - bounds.left) / bounds.width * width));
+        const at = first + (position - left) / (right - left) * (last - first);
+        const index = samples.reduce((best, point, i) =>
+          Math.abs(point.at - at) < Math.abs(samples[best].at - at) ? i : best, 0);
+        inspect(index, position);
+      };
+      svg.onmousemove = event => {
+        cursor = null;
+        pointer = event.clientX;
+        inspectPointer(pointer);
+      };
+      svg.onmouseleave = dismiss;
+      svg.onblur = dismiss;
+      svg.onkeydown = event => {
+        if (event.key === 'Escape' && tooltip.hidden) return;
+        if (!samples.length || !['ArrowLeft', 'ArrowRight', 'Escape'].includes(event.key)) return;
+        event.preventDefault();
+        if (event.key === 'Escape') {
+          dismiss();
+          return;
+        }
+        pointer = null;
+        const index = cursor == null ? samples.length - 1 : samples.findIndex(point => point.at >= cursor);
+        const next = Math.max(0, Math.min(samples.length - 1, index + (event.key === 'ArrowLeft' ? -1 : 1)));
+        cursor = samples[next].at;
+        inspect(next, x(cursor));
+      };
+      if (pointer != null) inspectPointer(pointer);
+      else if (cursor != null) {
+        const index = samples.findIndex(point => point.at >= cursor);
+        if (index >= 0) inspect(index, x(samples[index].at));
+      }
     };
-    const values = traffic.flatMap(p => [p.rx, p.tx]).filter(Number.isFinite);
-    const ceiling = Math.max(1, ...values) * 1.1;
-    const magnitude = 10 ** Math.floor(Math.log10(ceiling));
-    const max = Math.ceil(ceiling / magnitude) * magnitude;
-    const first = traffic[0]?.at ?? 0, last = traffic.at(-1)?.at ?? first;
-    const x = at => 100 + (at - first) / Math.max(1, last - first) * (right - left);
-    const y = value => 185 - value / max * 160;
-    for (let i = 0; i <= 4; i++) {
-      const value = max * i / 4;
-      node('path', { d:`M100 ${y(value)}H${right}`, class:'interface-grid' });
-      node('text', { x:5, y:y(value) + 4 }, interfaceRate(value));
-    }
-    const time = at => new Date(at).toLocaleTimeString('pt-BR');
-    if (traffic.length) {
-      node('text', { x:left, y:213 }, time(first));
-      node('text', { x:right, y:213, 'text-anchor':'end' }, time(last));
-    }
-    for (const [key, color] of [['rx', '#22d3ee'], ['tx', '#4ade80']]) {
-      let path = '', previous = null;
-      traffic.forEach(p => {
-        if (!Number.isFinite(p[key])) { previous = null; return; }
-        const px = x(p.at), py = y(p[key]);
-        if (previous) {
-          const middle = (previous.x + px) / 2;
-          path += `C${middle},${previous.y} ${middle},${py} ${px},${py} `;
-        } else path += `M${px},${py} `;
-        previous = { x:px, y:py };
-        const dot = node('circle', { cx:px, cy:py, r:6, fill:'transparent', stroke:'none', 'pointer-events':'all' });
-        const title = document.createElementNS(ns, 'title');
-        title.textContent = `${time(p.at)} · Download RX: ${interfaceRate(p.rx)} · Upload TX: ${interfaceRate(p.tx)}`;
-        dot.append(title);
-      });
-      node('path', { d:path, fill:'none', stroke:color, 'stroke-width':2 });
-    }
-    let tooltip = $('interface-traffic-tooltip');
-    if (!tooltip) {
-      tooltip = document.createElement('div'); tooltip.id = 'interface-traffic-tooltip';
-      tooltip.className = 'diagnostic-chart-tooltip'; tooltip.hidden = true; container.append(tooltip);
-    }
-    const inspect = index => {
-      const point = traffic[index]; if (!point) return;
-      tooltip.textContent = `${time(point.at)} · Download RX: ${interfaceRate(point.rx)} · Upload TX: ${interfaceRate(point.tx)}`;
-      tooltip.hidden = false; tooltip.style.left = '104px';
-    };
-    interfaceSvg.onmousemove = event => {
-      const bounds = interfaceSvg.getBoundingClientRect();
-      const at = first + Math.max(0, Math.min(1, ((event.clientX - bounds.left) / bounds.width * width - left) / (right - left))) * (last - first);
-      const index = traffic.reduce((best, p, i) => Math.abs(p.at - at) < Math.abs(traffic[best].at - at) ? i : best, 0);
-      inspect(index);
-    };
-    interfaceSvg.onmouseleave = () => { tooltip.hidden = true; };
-    interfaceSvg.setAttribute('tabindex', '0');
-    let cursor = traffic.length - 1;
-    interfaceSvg.onkeydown = event => {
-      if (!['ArrowLeft', 'ArrowRight', 'Escape'].includes(event.key)) return;
-      event.preventDefault();
-      if (event.key === 'Escape') { tooltip.hidden = true; return; }
-      cursor = Math.max(0, Math.min(traffic.length - 1, cursor + (event.key === 'ArrowLeft' ? -1 : 1))); inspect(cursor);
-    };
-    interfaceSvg.onblur = () => { tooltip.hidden = true; };
+  }
+
+  const trafficSeries = (download, upload) => [
+    { key:download, label:'Download', color:'var(--cyan)', format:interfaceRate },
+    { key:upload, label:'Upload', color:'var(--success)', format:interfaceRate },
+  ];
+  const interfacePlot = createLiveChart({
+    chartId:'traffic-chart', tooltipId:'interface-traffic-tooltip',
+    tooltipFields:['interface-traffic-time', 'interface-tooltip-download', 'interface-tooltip-upload'],
+    series:trafficSeries('rx', 'tx'),
+  });
+  const wirelessTrafficPlot = createLiveChart({
+    chartId:'wireless-traffic-chart', tooltipId:'wireless-traffic-tooltip',
+    tooltipFields:['wireless-traffic-time', 'wireless-traffic-download', 'wireless-traffic-upload'],
+    series:trafficSeries('download', 'upload'),
+  });
+  const signalValue = (value, unit) => Number.isFinite(value) ? radioNumber(value) + unit : '—';
+  const wirelessQualityPlot = createLiveChart({
+    chartId:'wireless-quality-chart', tooltipId:'wireless-quality-tooltip',
+    tooltipFields:['wireless-quality-time', 'wireless-quality-signal', 'wireless-quality-ccq'],
+    series:[
+      { key:'signal', label:'Sinal', color:'var(--cyan)', format:value => signalValue(value, ' dBm') },
+      { key:'ccq', label:ccqLabel, color:'var(--success)', format:value => signalValue(value, '%'), percent:true },
+    ],
+    axis:samples => {
+      const signals = samples.map(point => point.signal).filter(Number.isFinite);
+      return {
+        low:Math.min(-90, ...signals.map(value => Math.floor(value / 10) * 10 - 10)),
+        high:Math.max(-50, ...signals.map(value => Math.ceil(value / 10) * 10 + 10)),
+        format:value => number(value) + ' dBm',
+      };
+    },
+    gap:2500,
+  });
+  function drawWirelessTraffic(reset) { wirelessTrafficPlot(wirelessTraffic, reset); }
+  function drawWirelessQuality(reset) { wirelessQualityPlot(wirelessQualitySamples, reset); }
+  function interfaceChart(reset) {
+    interfacePlot(traffic, reset);
     $('interface-download').textContent = interfaceRate(traffic.at(-1)?.rx);
     $('interface-upload').textContent = interfaceRate(traffic.at(-1)?.tx);
   }
   if (typeof ResizeObserver !== 'undefined') {
-    const interfaceResizeObserver = new ResizeObserver(() => {
-      if ($('interface-modal').open && interfaceSvg) interfaceChart();
+    const redraw = new Map([
+      [$('traffic-chart'), () => { if ($('interface-modal').open) interfaceChart(); }],
+      [$('wireless-traffic-chart'), () => { if ($('wireless-modal').open) drawWirelessTraffic(); }],
+      [$('wireless-quality-chart'), () => { if ($('wireless-modal').open) drawWirelessQuality(); }],
+    ]);
+    const observer = new ResizeObserver(entries => {
+      for (const { target } of entries) redraw.get(target)();
     });
-    interfaceResizeObserver.observe($('traffic-chart'));
-    window.addEventListener('pagehide', () => interfaceResizeObserver.disconnect());
+    for (const chart of redraw.keys()) observer.observe(chart);
+    window.addEventListener('pagehide', () => observer.disconnect());
   }
   function interfaceRows() {
     const fragment = document.createDocumentFragment();
@@ -846,14 +850,11 @@
       const open = () => {
         interfaceTrigger = tr;
         selectedInterface = item['.id']; traffic = [];
-        $('interface-modal-title').textContent = item.name;
         interfaceDetails(item);
-        interfaceValidAt = null; interfaceSvg = null;
-        $('interface-updated-at').textContent = 'Aguardando leitura';
-        $('traffic-chart').replaceChildren();
-        interfaceChart();
+        interfaceValidAt = null;
         $('interface-live-state').textContent = liveEnabled ? 'Consultando utilização ao vivo…' : 'Dados da última leitura registrada.';
         $('interface-modal').showModal();
+        interfaceChart(true);
         restart();
       };
       tr.onclick = open;
@@ -984,7 +985,6 @@
               traffic = traffic.slice(-120);
               interfaceChart();
             }
-            $('interface-updated-at').textContent = 'Atualizado às ' + new Date(interfaceValidAt).toLocaleTimeString('pt-BR');
             $('interface-live-state').textContent = '';
           } else {
             $('interface-live-state').textContent = row?.['rx-byte'] != null && rx == null && tx == null
@@ -1112,6 +1112,7 @@
     document.querySelectorAll('[data-panel]').forEach(p => { p.hidden = p.dataset.panel !== tab; }); restart();
   });
   $('interface-modal-close').onclick = () => $('interface-modal').close();
+  $('interface-modal-dismiss').onclick = $('interface-modal-close').onclick;
   $('interface-modal').onclose = closeInterface;
   $('interface-modal').onclick = event => {
     if (event.target !== $('interface-modal')) return;
@@ -1119,12 +1120,14 @@
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) $('interface-modal').close();
   };
   $('wireless-modal-close').onclick = () => $('wireless-modal').close();
+  $('wireless-modal-dismiss').onclick = $('wireless-modal-close').onclick;
   $('wireless-modal').onclose = () => {
     identityGeneration++; clientIdentity = null; identityRadio = null;
-    $('wireless-modal-title').textContent = '';
-    $('wireless-modal-subtitle').replaceChildren();
+    $('wireless-client-name').textContent = '';
+    $('wireless-client-ip').replaceChildren();
+    $('wireless-client-plan').textContent = '';
     stopClientPing();
-    clientPingChart?.clear('Aguardando medições desta sessão.');
+    clientPingChart?.clear('Aguardando medições');
     const previous = selectedClient;
     selectedClient = null; wirelessBaseline = null; wirelessTraffic = [];
     const row = Array.from($('wireless-clients').children).find(item => item.dataset.clientMac === previous?.mac && item.dataset.clientInterface === previous?.interface);
