@@ -38,8 +38,8 @@ class FiberPageTests {
             .thenReturn(List.of(new FiberInventory.HostOption("43", "OLT <nova>", "192.0.2.43")));
         when(inventory.clients()).thenReturn(List.of(
             new FiberInventory.Onu("42", "1.7", null, new BigDecimal("-23.12"),
-                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null),
-            new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null, null)));
+                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null, 0L),
+            new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null, null, null)));
 
         mvc.perform(get("/olt")).andExpect(status().isOk())
             .andExpect(content().string(containsString("Add OLT")))
@@ -77,10 +77,47 @@ class FiberPageTests {
         verify(inventory, never()).scan("42");
         mvc.perform(get("/clientes/fibra").param("oltId", "42").param("search", "dacmed8cf2e5"))
             .andExpect(status().isOk())
-            .andExpect(content().string(containsString(">DACMED8CF2E5</td>")))
+            .andExpect(content().string(containsString(">DACMED8CF2E5</a>")))
             .andExpect(content().string(containsString(">UP</td>")))
+            .andExpect(content().string(containsString(">Última leitura</th>")))
+            .andExpect(content().string(containsString(">31/12/1969 21:00</td>")))
             .andExpect(content().string(not(containsString("Serial GPON"))))
             .andExpect(content().string(not(containsString("Maria"))));
+    }
+
+    @Test void linksErpLoginToTheClientDialogAndServesItsHistory() throws Exception {
+        var olt = new FiberInventory.Olt("42", "OLT principal", null, null, "", List.of(),
+            "Datacom", null, 1, 1, 0, 1, 1);
+        var onu = new FiberInventory.Onu("42", "1/1/1:7", "aa:bb:cc:dd:ee:ff", null,
+            "Cliente", "1/1/1", "300", true, "UP", null, "fibra-7", 0L);
+        when(inventory.olts()).thenReturn(List.of(olt));
+        when(inventory.clients()).thenReturn(List.of(onu));
+        when(inventory.erpConfigured()).thenReturn(true);
+        var collection = new FiberInventory.OnuCollection(onu.lastReadLabel(), onu.pon(), onu.description(),
+            onu.vlan(), onu.signal(), onu.operationalState());
+        when(inventory.clientDetails("42", onu.index(), 1)).thenReturn(
+            new FiberInventory.ClientDetails(onu, olt.name(), onu.lastReadLabel(), List.of(collection), 1, 1));
+
+        mvc.perform(get("/clientes/fibra")).andExpect(status().isOk())
+            .andExpect(content().string(containsString("aria-controls=\"fiber-client-dialog\"")))
+            .andExpect(content().string(containsString(">fibra-7</a>")))
+            .andExpect(content().string(containsString("Histórico de escaneamentos")))
+            .andExpect(content().string(containsString("form=\"fiber-client-delete-form\"")))
+            .andExpect(content().string(containsString("id=\"fiber-history-rows\"")));
+        mvc.perform(get("/api/clients/fiber/details").param("hostId", "42").param("index", onu.index()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.onu.erpLogin").value("fibra-7"))
+            .andExpect(jsonPath("$.history[0].operationalState").value("UP"))
+            .andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test void deletesOneOnuFromTheClientDialog() throws Exception {
+        when(inventory.deleteOnus(List.of("42/1/1/1:7"))).thenReturn(1);
+        mvc.perform(post("/clientes/fibra/excluir").with(csrf()).param("onu", "42/1/1/1:7"))
+            .andExpect(status().is3xxRedirection())
+            .andExpect(redirectedUrl("/clientes/fibra"))
+            .andExpect(flash().attribute("notice", "ONUs excluídas: 1."));
+        verify(inventory).deleteOnus(List.of("42/1/1/1:7"));
     }
 
     @Test void reportsScanResultsOnTheOltPanel() throws Exception {

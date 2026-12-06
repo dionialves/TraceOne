@@ -167,7 +167,15 @@ public class FiberController {
         model.addAttribute("selectedMacs", selectedMacs);
         model.addAttribute("clients", filtered);
         model.addAttribute("erpConfigured", inventory.erpConfigured());
+        model.addAttribute("historyPageSize", FiberInventory.HISTORY_PAGE_SIZE);
         return "fiber-clients";
+    }
+
+    @GetMapping("/api/clients/fiber/details")
+    @ResponseBody
+    FiberInventory.ClientDetails clientDetails(@RequestParam String hostId, @RequestParam String index,
+                                               @RequestParam(defaultValue = "1") long page) {
+        return inventory.clientDetails(hostId, index, page);
     }
 
     private static void filterOptions(Model model, List<Olt> olts, Set<String> selectedGroups,

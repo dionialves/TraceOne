@@ -63,6 +63,119 @@
     }
   }
 
+  const clientDialog = document.getElementById('fiber-client-dialog');
+  if (clientDialog) {
+    const summary = document.getElementById('fiber-client-summary');
+    const lastRead = document.getElementById('fiber-client-last-read');
+    const deleteButton = document.getElementById('fiber-client-delete');
+    const history = document.getElementById('fiber-history-rows');
+    const pageSize = Number(history.dataset.pageSize);
+    const formatSignal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const display = value => value == null || value === '' ? '—' : value;
+    const signal = value => value == null ? null : formatSignal.format(value);
+    function colorStatus(element, state) {
+      if (state === 'UP') element.style.color = 'var(--success)';
+      if (state === 'DOWN') element.style.color = 'var(--error)';
+    }
+
+    let trigger;
+    let request;
+
+    function renderSummary({ onu, oltName, lastReadLabel }) {
+      const fields = [
+        ['Login', onu.erpLogin || onu.mac || onu.serialNumber || onu.index],
+        ['MAC', onu.mac || onu.serialNumber],
+        ['OLT', oltName],
+        ['Interface PON', onu.pon],
+        ['Descrição', onu.description],
+        ['RX ONU (dBm)', signal(onu.signal)],
+        ['VLAN', onu.vlan],
+        ['Estado Operacional', onu.operationalState, true],
+      ];
+      summary.replaceChildren(...fields.map(([label, value, isStatus]) => {
+        const field = document.createElement('div');
+        const term = document.createElement('dt');
+        const detail = document.createElement('dd');
+        term.textContent = label;
+        detail.textContent = display(value);
+        if (isStatus) {
+          colorStatus(detail, value);
+          if (!onu.present) {
+            const note = document.createElement('small');
+            note.className = 'fiber-client-absence-note';
+            note.textContent = 'ONU ausente no último escaneamento';
+            detail.append(note);
+          }
+        }
+        field.append(term, detail);
+        return field;
+      }));
+      lastRead.textContent = display(lastReadLabel);
+    }
+
+    async function load(page) {
+      request?.abort();
+      const current = new AbortController();
+      request = current;
+      TableState.loading(history.id);
+      try {
+        const url = new URL(trigger.href);
+        url.searchParams.set('page', page);
+        const response = await fetch(url, { signal: current.signal });
+        if (!response.ok) throw new Error();
+        const details = await response.json();
+        if (current.signal.aborted) return;
+        renderSummary(details);
+        if (deleteButton) {
+          deleteButton.value = `${details.onu.hostId}/${details.onu.index}`;
+          deleteButton.disabled = false;
+        }
+        history.replaceChildren(...details.history.map(collection => {
+          const row = document.createElement('tr');
+          for (const value of [collection.collectedAt, collection.pon, collection.description,
+            signal(collection.signal), collection.vlan, collection.operationalState]) {
+            row.insertCell().textContent = display(value);
+          }
+          colorStatus(row.lastElementChild, collection.operationalState);
+          return row;
+        }));
+        TableState.done(history.id, 'Nenhum escaneamento registrado para esta ONU.');
+        TablePagination.render('fiber-history-pagination', details.page, pageSize, details.total, load);
+      } catch {
+        if (!current.signal.aborted) TableState.error(history.id, 'Não foi possível carregar os dados da ONU.');
+      }
+    }
+
+    document.getElementById('fiber-rows').addEventListener('click', event => {
+      const link = event.target.closest('a[aria-controls="fiber-client-dialog"]');
+      if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      trigger = link;
+      if (deleteButton) {
+        deleteButton.disabled = true;
+        deleteButton.value = '';
+      }
+      summary.replaceChildren();
+      lastRead.textContent = display(null);
+      history.replaceChildren();
+      TablePagination.render('fiber-history-pagination', 1, pageSize, 0);
+      clientDialog.showModal();
+      load(1);
+    });
+    for (const id of ['fiber-client-close', 'fiber-client-done']) {
+      document.getElementById(id).addEventListener('click', () => clientDialog.close());
+    }
+    deleteButton?.form.addEventListener('submit', event => {
+      if (!deleteButton.value || !window.confirm('Excluir esta ONU e todo o seu histórico de escaneamentos?')) {
+        event.preventDefault();
+      }
+    });
+    clientDialog.addEventListener('close', () => {
+      request?.abort();
+      trigger?.focus();
+    });
+  }
+
   const onuDeleteForm = document.getElementById('fiber-delete-form');
   if (onuDeleteForm) {
     const rows = document.getElementById('fiber-rows');
@@ -102,7 +215,7 @@
     onuDeleteForm.addEventListener('submit', event => {
       syncPage();
       const count = visibleBoxes().filter(box => box.checked).length;
-      if (!count || !window.confirm(`Deseja excluir ${count} ONU(s) selecionada(s)?`)) event.preventDefault();
+      if (!count || !window.confirm(`Deseja excluir ${count} ONU(s) selecionada(s) e todo o histórico de escaneamentos?`)) event.preventDefault();
     });
   }
 

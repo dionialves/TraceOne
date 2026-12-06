@@ -83,6 +83,8 @@ class FiberInventoryTests {
         assertThat(inventory.register(List.of("42", "42"))).isEqualTo(1);
         assertThat(inventory.register(List.of("42"))).isZero();
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 2, 0));
+        var firstReadAt = inventory.clients().getLast().lastReadAt();
+        assertThat(firstReadAt).isNotNull();
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 0, 1));
         var summary = inventory.olts().getFirst();
         assertThat(summary.model()).isEqualTo("DM4612");
@@ -93,12 +95,19 @@ class FiberInventoryTests {
         assertThat(summary.activePons()).isEqualTo(1);
         var clients = inventory.clients();
         assertThat(clients).extracting(FiberInventory.Onu::present).containsExactly(true, false);
+        assertThat(clients.getFirst().lastReadAt()).isGreaterThanOrEqualTo(firstReadAt);
+        assertThat(clients.getLast().lastReadAt()).isEqualTo(firstReadAt);
         verify(ixc).findFiberLogins(identifiers);
         assertThat(clients.getFirst().erpLogin()).isEqualTo("fibra-1");
         assertThat(clients.getLast().erpLogin()).isNull();
         assertThat(clients.getFirst().serialNumber()).isEqualTo("DACMED8CF2E5");
         assertThat(clients.getFirst().operationalState()).isEqualTo("DOWN");
         assertThat(clients.getFirst().signal()).isEqualByComparingTo("-19.43");
+        var history = inventory.clientDetails("42", clients.getFirst().index(), 1);
+        assertThat(history.total()).isEqualTo(2);
+        assertThat(history.history().getFirst().signal()).isEqualByComparingTo("-19.43");
+        assertThat(history.history().getLast().signal()).isNull();
+        assertThat(inventory.clientDetails("42", clients.getLast().index(), 1).total()).isEqualTo(1);
         var snapshot = inventory.oltOnus("42");
         assertThat(snapshot.counts()).isEqualTo(new FiberInventory.OnuCounts(1, 0, 1));
         assertThat(snapshot.ports()).containsExactly(
@@ -113,6 +122,13 @@ class FiberInventoryTests {
         assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
         assertThat(inventory.clients()).noneMatch(FiberInventory.Onu::present);
         assertThat(inventory.olt("42").lastScan()).isEqualTo(lastScan);
+        assertThat(inventory.clientDetails("42", clients.getFirst().index(), 1).total()).isEqualTo(2);
+
+        jdbc.update("UPDATE fiber_onu SET serial_number = ? WHERE host_id = ? AND onu_index = ?",
+            "DACMED8CF2E6", "42", clients.getFirst().index());
+        assertThat(inventory.clientDetails("42", clients.getFirst().index(), 1).history()).isEmpty();
+        assertThat(inventory.deleteOnus(List.of("42/" + clients.getFirst().index()))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history", Integer.class)).isEqualTo(1);
 
         when(credentials.manufacturer()).thenReturn("Digistar");
         var digistarOnu = new ScannedOnu("2", "7", "Cliente", null, new BigDecimal("-22.5"), null, "UP", "DGST21400004");

@@ -7,6 +7,11 @@ import br.com.scriptping.datacom.DatacomOnuDiscovery;
 import br.com.scriptping.digistar.DigistarOnuDiscovery;
 import br.com.scriptping.vsolution.VsolutionOnuDiscovery;
 import java.math.BigDecimal;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.dao.DataAccessException;
@@ -20,6 +25,13 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class FiberInventory {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(FiberInventory.class);
+    private static final DateTimeFormatter READING_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+        .withZone(ZoneId.of("America/Sao_Paulo"));
+    public static final int HISTORY_PAGE_SIZE = 10;
+    private static final String ONU_COLUMNS = """
+        host_id, onu_index, mac, rx_dbm, description, pon, vlan, present,
+        operational_state, serial_number, erp_login, last_read_at
+        """;
     private final JdbcTemplate jdbc;
     private final IxcClient ixc;
     private final HostRepository hosts;
@@ -46,7 +58,12 @@ public class FiberInventory {
                       List<ManagedHost.Choice> groups, String manufacturer, String model,
                       long onus, long online, long offline, Integer ponCount, long activePons) {}
     public record Onu(String hostId, String index, String mac, BigDecimal signal, String description,
-                      String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin) {}
+                      String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin,
+                      Long lastReadAt) {
+        public String lastReadLabel() {
+            return lastReadAt == null ? "—" : formatTime(lastReadAt);
+        }
+    }
     public record ScanResult(int found, int added, int updated) {}
 
     private Map<String, HostOption> hostOptions() {
@@ -109,8 +126,7 @@ public class FiberInventory {
 
     private static String formatTime(Long at) {
         if (at == null) return "Ainda não realizada";
-        return java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
-            .withZone(java.time.ZoneId.of("America/Sao_Paulo")).format(java.time.Instant.ofEpochMilli(at));
+        return READING_TIME.format(Instant.ofEpochMilli(at));
     }
 
     public int register(List<String> ids) {
@@ -183,11 +199,54 @@ public class FiberInventory {
     }
 
     public List<Onu> clients() {
-        return jdbc.query("""
-            SELECT host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number, erp_login
-            FROM fiber_onu ORDER BY host_id, present DESC, onu_index
-            """, (rs, row) -> new Onu(rs.getString(1), rs.getString(2), rs.getString(3),
-                rs.getBigDecimal(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8), rs.getString(9), rs.getString(10), rs.getString(11)));
+        return jdbc.query("SELECT " + ONU_COLUMNS + " FROM fiber_onu ORDER BY host_id, present DESC, onu_index",
+            FiberInventory::mapOnu);
+    }
+
+    private static Onu mapOnu(ResultSet rs, int row) throws SQLException {
+        return new Onu(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4),
+            rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8), rs.getString(9),
+            rs.getString(10), rs.getString(11), rs.getObject(12, Long.class));
+    }
+
+    public record OnuCollection(String collectedAt, String pon, String description, String vlan,
+                                BigDecimal signal, String operationalState) {}
+
+    public record ClientDetails(Onu onu, String oltName, String lastReadLabel,
+                                List<OnuCollection> history, long total, long page) {}
+
+    public ClientDetails clientDetails(String hostId, String index, long requestedPage) {
+        var onu = jdbc.query("SELECT " + ONU_COLUMNS + " FROM fiber_onu WHERE host_id = ? AND onu_index = ?",
+            FiberInventory::mapOnu, hostId, index).stream().findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ONU não encontrada."));
+        // A posição na OLT pode ser reutilizada por outra ONU.
+        String serial = normalizeIdentifier(onu.serialNumber());
+        String mac = normalizeIdentifier(onu.mac());
+        String historyFilter = """
+            FROM fiber_onu_history
+            WHERE host_id = ? AND onu_index = ? AND CASE
+                WHEN CAST(? AS VARCHAR) IS NOT NULL AND serial_number IS NOT NULL THEN serial_number = ?
+                WHEN CAST(? AS VARCHAR) IS NOT NULL AND mac IS NOT NULL THEN mac = ?
+                ELSE CAST(? AS VARCHAR) IS NULL AND CAST(? AS VARCHAR) IS NULL
+                    AND serial_number IS NULL AND mac IS NULL
+            END
+            """;
+        long total = jdbc.queryForObject("SELECT COUNT(*) " + historyFilter, Long.class,
+            hostId, index, serial, serial, mac, mac, serial, mac);
+        long page = Math.clamp(requestedPage, 1, total == 0 ? 1 : (total - 1) / HISTORY_PAGE_SIZE + 1);
+        var history = jdbc.query("""
+            SELECT collected_at, pon, description, vlan, rx_dbm, operational_state
+            """ + historyFilter + " ORDER BY collected_at DESC, id DESC LIMIT ? OFFSET ?", (rs, row) ->
+            new OnuCollection(formatTime(rs.getLong(1)), rs.getString(2), rs.getString(3),
+                rs.getString(4), rs.getBigDecimal(5), rs.getString(6)),
+            hostId, index, serial, serial, mac, mac, serial, mac, HISTORY_PAGE_SIZE, (page - 1) * HISTORY_PAGE_SIZE);
+        return new ClientDetails(onu, hostName(hosts.require(hostId)), onu.lastReadLabel(), history, total, page);
+    }
+
+    private static String normalizeIdentifier(String identifier) {
+        if (identifier == null) return null;
+        String normalized = identifier.trim().replace(":", "").replace("-", "").replace(".", "").toUpperCase(Locale.ROOT);
+        return normalized.isEmpty() ? null : normalized;
     }
 
     public record OnuCounts(long total, long online, long offline) {
@@ -211,7 +270,7 @@ public class FiberInventory {
             """, (rs, row) -> new AbstractMap.SimpleImmutableEntry<>(rs.getString(1),
                 rs.getString(2) == null ? null : new Onu(id, rs.getString(2), rs.getString(3),
                     rs.getBigDecimal(4), rs.getString(5), rs.getString(6), rs.getString(7),
-                    true, rs.getString(8), rs.getString(9), null)), id);
+                    true, rs.getString(8), rs.getString(9), null, null)), id);
         Comparator<String> portPartOrder = Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder());
         var ports = new TreeMap<String, List<Onu>>(
             (left, right) -> Arrays.compare(left.split("/"), right.split("/"), portPartOrder));
@@ -267,9 +326,10 @@ public class FiberInventory {
                 default -> throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Configure Datacom, Digistar ou V-Solution e valide o acesso nas configurações do host.");
             };
+            long readAt = System.currentTimeMillis();
             var logins = fiberLogins(id, reading.onus());
             var readings = reading.onus().stream()
-                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu)))
+                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu), readAt))
                 .toList();
             try {
                 return transaction.execute(status -> save(id, readings, reading, logins != null));
@@ -317,24 +377,33 @@ public class FiberInventory {
             """, System.currentTimeMillis(), reading.model(), reading.ponCount(), reading.activePons(), String.join(",", reading.ports()), id) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "OLT não encontrada.");
         }
-        jdbc.update("UPDATE fiber_onu SET present = FALSE, operational_state = NULL WHERE host_id = ? AND present = TRUE", id);
+        jdbc.update("UPDATE fiber_onu SET present = FALSE WHERE host_id = ? AND present = TRUE", id);
         int updated = 0;
         for (var onu : readings) {
             int count = jdbc.update("""
                 UPDATE fiber_onu SET
                     erp_login = CASE WHEN ? = FALSE AND mac IS NOT DISTINCT FROM ?
                         AND serial_number IS NOT DISTINCT FROM ? THEN erp_login ELSE ? END,
-                    mac = ?, rx_dbm = ?, description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?, serial_number = ?
+                    mac = ?, rx_dbm = ?, description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?, serial_number = ?, last_read_at = ?
                 WHERE host_id = ? AND onu_index = ?
-                """, erpLookupSucceeded, onu.mac(), onu.serialNumber(), onu.erpLogin(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), id, onu.index());
+                """, erpLookupSucceeded, onu.mac(), onu.serialNumber(), onu.erpLogin(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), onu.lastReadAt(), id, onu.index());
             if (count == 0) {
                 jdbc.update("""
-                    INSERT INTO fiber_onu(host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number, erp_login)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?)
-                    """, id, onu.index(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), onu.erpLogin());
+                    INSERT INTO fiber_onu(host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number, erp_login, last_read_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?)
+                    """, id, onu.index(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), onu.erpLogin(), onu.lastReadAt());
             }
             updated += count;
         }
+        jdbc.update("""
+            INSERT INTO fiber_onu_history(host_id, onu_index, collected_at, mac, serial_number, description,
+                pon, vlan, rx_dbm, operational_state)
+            SELECT host_id, onu_index, last_read_at,
+                NULLIF(UPPER(REPLACE(REPLACE(REPLACE(TRIM(mac), ':', ''), '-', ''), '.', '')), ''),
+                NULLIF(UPPER(REPLACE(REPLACE(REPLACE(TRIM(serial_number), ':', ''), '-', ''), '.', '')), ''),
+                description, pon, vlan, rx_dbm, operational_state
+            FROM fiber_onu WHERE host_id = ? AND present = TRUE
+            """, id);
         return new ScanResult(readings.size(), readings.size() - updated, updated);
     }
 
