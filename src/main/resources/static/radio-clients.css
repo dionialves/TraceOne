@@ -2,14 +2,16 @@
 .radio-clients-page { --data-table-min-width:1150px; }
 #radio-history { --data-table-min-width:760px; }
 #radio-history .system-data-table { table-layout:auto; }
-#radio-history .system-data-table tr > :nth-child(2) {
+#radio-history .system-data-table :is(th, td) { padding-inline:12px; }
+#radio-history .system-data-table td:nth-child(2) { width:100%; }
+.radio-history-ap-name {
+  display:block;
+  /* Let the column size the label without counting the full AP name in the table width. */
+  width:0;
+  min-width:100%;
+  overflow:hidden;
   white-space:nowrap;
-  text-overflow:clip;
-}
-#radio-history .system-data-table tr > th:first-child {
-  width:190px;
-  white-space:nowrap;
-  text-overflow:clip;
+  text-overflow:ellipsis;
 }
 #radio-rows tr:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
 #radio-history .hosts-table tbody th small { display:block; max-width:360px; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:11px; font-weight:400; margin-top:5px; }

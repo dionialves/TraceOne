@@ -1,56 +1,19 @@
-.ap-page button { cursor: pointer; border: 1px solid var(--border, #28485e); border-radius: 8px; padding: 10px 16px; background: #0c2030; color: inherit; font: inherit; }
-.ap-page button.ap-primary { background: #2563eb; color: white; border-color: #2563eb; font-weight: 600; }
+.ap-page button:not(.system-button) { cursor: pointer; border: 1px solid var(--border, #28485e); border-radius: 8px; padding: 10px 16px; background: #0c2030; color: inherit; font: inherit; }
 .ap-page button:disabled { opacity: .45; cursor: default; }
 .ap-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; }
 .ap-toolbar h2 { margin: 0; font-size: 18px; }
 .ap-toolbar label { display: flex; flex-direction: column; gap: 8px; }
 .ap-page input { border: 1px solid #28485e; border-radius: 8px; padding: 10px 12px; font: inherit; background: #0c2030; color: inherit; }
 #ap-retry { margin: 0 20px 16px; }
-/* Import dialog content uses the shared modal shell and fixed footer. */
-#ap-dialog .ap-transfer { display:grid; flex:1 1 auto; grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr); grid-template-rows:minmax(0,1fr); gap:12px; min-height:0; }
-#ap-dialog .ap-transfer section { display:grid; grid-template-rows:auto 40px minmax(0,1fr); gap:10px; min-width:0; min-height:0; }
-#ap-dialog .ap-host-list { display:flex; flex-direction:column; min-width:0; min-height:0; overflow-y:auto; overflow-x:hidden; border:1px solid var(--modal-control-border, var(--border-strong)); border-radius:8px; padding:3px 7px; background:var(--panel-bg); scrollbar-width:thin; scrollbar-color:var(--border-strong) var(--panel-bg); }
-#ap-dialog .ap-host-row { display:flex; align-items:center; min-width:0; min-height:40px; border-bottom:1px solid var(--border); border-radius:0; }
-#ap-dialog .ap-host-row:last-child { border-bottom-color:transparent; }
-#ap-dialog .ap-host-row:hover { background:var(--hover-bg); }
-#ap-dialog .ap-host-row:has(input:checked) { background:color-mix(in srgb, var(--focus) 16%, var(--panel-bg)); }
-#ap-dialog .ap-host-row label { display:grid; grid-template-columns:17px minmax(0,1fr) auto; align-items:center; gap:10px; width:100%; min-width:0; min-height:40px; padding:0 8px; cursor:pointer; font-size:13px; line-height:18px; }
-#ap-dialog .ap-host-name { overflow:hidden; min-width:0; text-overflow:ellipsis; white-space:nowrap; }
-#ap-dialog .ap-host-ip { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
-#ap-dialog .ap-host-row input { width:17px; height:17px; margin:0; padding:0; flex-shrink:0; accent-color:var(--cyan); cursor:pointer; }
-#ap-dialog .ap-list-empty { display:grid; place-items:center; min-height:100%; margin:0; padding:20px; box-sizing:border-box; text-align:center; color:var(--muted); font-size:13px; }
-#ap-dialog .ap-list-empty-selection { align-content:center; gap:8px; }
-#ap-dialog .ap-list-empty-selection > .ap-icon svg { width:30px; height:30px; color:var(--muted); }
-#ap-dialog .ap-list-empty-selection strong { color:var(--text); font-size:14px; }
-#ap-dialog .ap-list-empty-selection span:last-child { max-width:300px; line-height:1.5; }
-#ap-dialog .ap-arrows { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px; box-sizing:border-box; padding-top:84px; }
-#ap-dialog .ap-arrows .ap-icon, #ap-dialog .ap-arrows svg { width:18px; height:18px; }
-#ap-dialog .ap-arrows svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-#ap-dialog .ap-import-feedback { display:flex; align-items:center; gap:12px; min-width:0; color:var(--muted); font-size:11px; line-height:1.6; }
-#ap-dialog .ap-import-feedback > .ap-icon, #ap-dialog .ap-import-feedback svg { width:21px; height:21px; flex:0 0 21px; color:var(--muted); }
-#ap-dialog .ap-import-feedback p { margin:0; line-height:1.5; }
-#ap-dialog .ap-spinning .ap-icon { animation:system-spin 1s linear infinite; }
-@media (max-width:650px) {
-  #ap-dialog .ap-transfer { flex:0 0 auto; grid-template-columns:minmax(0,1fr); grid-template-rows:210px auto 210px; gap:8px; }
-  #ap-dialog .ap-transfer section { grid-template-rows:auto 40px minmax(110px,1fr); gap:6px; }
-  #ap-dialog .ap-arrows { flex-direction:row; padding:0; }
-  #ap-dialog .ap-arrows svg { transform:rotate(90deg); }
-}
-@media (prefers-reduced-motion:reduce) { #ap-dialog .ap-spinning .ap-icon { animation:none; } }
-
 .ap-page .availability-host-section { padding: 0; overflow: hidden; }
 .ap-page .availability-host-name:not([href]) { cursor: default; }
 
 /* Access Point content only; the application shell stays shared. */
 .ap-page { --ap-accent: var(--accent, #00d3e0); }
-.ap-page .availability-heading { margin-bottom:24px; }
 .ap-heading-copy { display:flex; align-items:center; gap:20px; min-width:0; }
-.ap-page .availability-heading h1 { margin:0 0 4px; }
 .ap-icon { display:inline-flex; flex-shrink:0; vertical-align:middle; }
 .ap-icon svg { width:18px; height:18px; }
-.ap-page button { display:inline-flex; align-items:center; justify-content:center; gap:10px; transition:background .15s, border-color .15s; }
-.ap-page button.ap-primary { background:#007c8c; border-color:var(--ap-accent); }
-.ap-page button.ap-primary:hover { background:#0095a3; }
+.ap-page button:not(.system-button) { display:inline-flex; align-items:center; justify-content:center; gap:10px; transition:background .15s, border-color .15s; }
 .ap-page button:focus-visible, .ap-page summary:focus-visible, .ap-page a:focus-visible { outline:2px solid var(--ap-accent); outline-offset:3px; }
 .ap-page .availability-host-section { padding:22px; overflow:visible; min-width:0; }
 .ap-page #ap-title { margin:0 0 6px; font-size:20px; }
@@ -69,7 +32,6 @@
 @media(max-width:760px) {
   .ap-filters { grid-template-columns:1fr; gap:12px; }
   .ap-page .availability-host-section { padding:16px; }
-  .ap-page .availability-heading { align-items:flex-start; flex-wrap:wrap; gap:16px; }
   .ap-heading-copy { gap:12px; }
   .ap-page .availability-heading h1 { font-size:26px; }
   .ap-page .availability-heading p { font-size:13px; line-height:1.5; }
@@ -82,5 +44,4 @@
 
 .ap-filter-card .ap-filters { display:flex; justify-content:space-between; align-items:end; }
 .ap-filter-card .incident-host-field { flex:0 1 50%; }
-.ap-filter-card #ap-import { flex-shrink:0; margin-left:auto; height:38px; }
 @media(max-width:760px) { .ap-filter-card .incident-host-field { flex:1; } }

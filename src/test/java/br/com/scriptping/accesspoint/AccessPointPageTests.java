@@ -1,10 +1,14 @@
 package br.com.scriptping.accesspoint;
 
+import br.com.scriptping.security.SecurityConfiguration;
+import br.com.scriptping.users.UserRepository;
+import br.com.scriptping.users.UserService;
 import br.com.scriptping.zabbix.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import static org.mockito.Mockito.*;
@@ -13,12 +17,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.matchesPattern;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 @WebMvcTest(AccessPointController.class)
+@Import(SecurityConfiguration.class)
 @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
 class AccessPointPageTests {
     @Autowired MockMvc mvc;
     @MockitoBean AccessPointService service;
+    @MockitoBean UserRepository users;
+    @MockitoBean UserService userService;
 
     @Test void rendersLatencySummaryWithSharedNavigationAndEscapedEquipmentName() throws Exception {
         when(service.pageHost("42")).thenReturn(new Host("42", "AP <teste>", "192.0.2.1", List.of()));
@@ -67,16 +75,31 @@ class AccessPointPageTests {
             .andExpect(content().string(not(containsString("wireless-search"))))
             .andExpect(content().string(not(containsString("filters-toggle"))));
         mvc.perform(get("/hosts/42")).andExpect(status().isNotFound());
+        when(service.candidates()).thenReturn(List.of(new Host("43", "AP candidato", "192.0.2.43", List.of())));
         mvc.perform(get("/ap")).andExpect(status().isOk())
-            .andExpect(content().string(containsString("Hosts disponíveis")))
-            .andExpect(content().string(containsString("Definir como AP")))
+            .andExpect(content().string(containsString("Add Access Point")))
+            .andExpect(content().string(containsString("incident-equipment-import-host-picker")))
+            .andExpect(content().string(containsString("AP candidato · 192.0.2.43")))
             .andExpect(content().string(not(containsString("ap-sort-available"))))
             .andExpect(content().string(not(containsString("id=\"ap-config-dialog\""))))
             .andExpect(content().string(not(containsString("Configurar Access Point:"))));
     }
 
+    @Test void importsSelectedHostsUsingThePageForm() throws Exception {
+        mvc.perform(post("/ap").param("hostId", "42", "43")
+                .with(csrf()))
+            .andExpect(redirectedUrl("/ap"))
+            .andExpect(flash().attributeExists("notice"));
+        verify(service).define(List.of("42", "43"));
+    }
+
     @Test @org.springframework.security.test.context.support.WithMockUser(roles = "USER")
     void normalUsersDoNotSeeConfigurationActionOrDialog() throws Exception {
+        mvc.perform(get("/ap")).andExpect(status().isOk())
+            .andExpect(content().string(not(containsString("Add Access Point"))));
+        mvc.perform(post("/ap").param("hostId", "42").with(csrf())).andExpect(status().isForbidden());
+        verify(service, never()).candidates();
+        verify(service, never()).define(anyList());
         when(service.pageHost("42")).thenReturn(new Host("42", "AP", "192.0.2.1", List.of()));
         mvc.perform(get("/ap/42")).andExpect(status().isOk())
             .andExpect(content().string(not(containsString("id=\"ap-configure\""))))

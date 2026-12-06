@@ -318,7 +318,7 @@
       if (own !== generation) return;
       $('radio-history-items').replaceChildren(...items.map(item => {
         const row = document.createElement('tr'), heading = document.createElement('th'), link = document.createElement('a');
-        const [collectedAt, ...metrics] = historyValues(item);
+        const [collectedAt, apName, ...metrics] = historyValues(item);
         heading.scope = 'row'; link.href = '#radio-collection-dialog'; link.className = 'system-table-link'; link.textContent = collectedAt;
         link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-collection-dialog');
         link.onclick = event => {
@@ -359,7 +359,14 @@
           modal.showModal();
           $('radio-collection-details').scrollTop = 0;
         };
-        heading.append(link); row.append(heading);
+        heading.append(link);
+        const apCell = document.createElement('td');
+        const apLabel = document.createElement('span');
+        apLabel.className = 'radio-history-ap-name';
+        apLabel.textContent = apName;
+        apLabel.title = apName;
+        apCell.append(apLabel);
+        row.append(heading, apCell);
         for (const value of metrics) { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); }
         addSignalBars(row.children[2], item);
         row.children[3].dataset.connection = tableValues({ latest:item }).status;

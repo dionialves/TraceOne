@@ -37,6 +37,8 @@ main.page-content.settings-page { padding-top:20px; }
   color:#94a3b8;
 }
 .page-content .page-action-heading > .query-primary-action { margin-top:0; }
+.page-content .page-action-heading.equipment-list-heading { align-items:center; }
+.page-content .equipment-list-heading h1 { margin:0 0 4px; }
 .availability-page .query-filter-bar,
 .host-page #host-period-filter.query-filter-bar {
   min-height:var(--page-filter-height);

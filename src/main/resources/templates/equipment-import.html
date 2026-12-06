@@ -1,0 +1,26 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="modal(prefix, title, candidates, action)">
+  <th:block th:if="${isAdmin}">
+    <dialog th:replace="~{design-system :: standardModal(|${prefix}-dialog|, |${prefix}-modal-form|, ${title}, null,
+        |${prefix}-close|, null, ~{}, null, ~{equipment-import :: body}, null, ~{equipment-import :: actions})}"></dialog>
+    <form th:id="|${prefix}-import-target|" th:action="${action}" method="post" hidden></form>
+    <script th:src="@{/equipment-import.js(v=1)}" th:attr="data-equipment-import=${prefix}" defer></script>
+  </th:block>
+</th:block>
+<th:block th:fragment="body">
+  <div class="modal-form-sections modal-outlined-controls">
+    <p th:if="${#lists.isEmpty(candidates)}">Todos os hosts disponíveis já foram importados.</p>
+    <div th:replace="~{multi-picker :: checklist('equipment-import-host', 'Hosts', 'server', 'Selecionar hosts', 'Pesquisar por nome ou IP')}"></div>
+    <template th:id="|${prefix}-candidates|">
+      <option th:each="host : ${candidates}" th:value="${host.id}"
+              th:text="${#strings.isEmpty(host.ip) ? host.name : host.name + ' · ' + host.ip}"></option>
+    </template>
+  </div>
+</th:block>
+<th:block th:fragment="actions">
+  <button th:replace="~{design-system :: modalButton(|${prefix}-cancel|, null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton(|${prefix}-save|, null, 'Importar', 'download', true, true)}"></button>
+</th:block>
+<th:block th:fragment="feedback">
+  <p th:if="${notice}" th:text="${notice}" role="status"></p>
+  <p th:if="${error}" th:text="${error}" role="alert"></p>
+</th:block>

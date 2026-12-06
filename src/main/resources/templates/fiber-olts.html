@@ -6,7 +6,7 @@
 <div class="app-workspace">
   <header th:replace="~{shell :: topbar}"></header>
   <main class="page-content availability-page">
-    <div class="availability-heading page-action-heading">
+    <div class="availability-heading page-action-heading equipment-list-heading">
       <div>
         <p class="eyebrow">REDE DE FIBRA</p>
         <h1>OLT</h1>
@@ -17,7 +17,7 @@
         <svg th:replace="~{shell :: icon('plus')}"></svg>Add OLT
       </button>
     </div>
-    <p th:replace="~{fiber-olts :: feedback}"></p>
+    <th:block th:replace="~{equipment-import :: feedback}"></th:block>
     <form th:replace="~{design-system :: queryFilterForm('olt-filters', @{/olt}, 'Filtros de OLT', ~{fiber-olts :: filterFields})}"></form>
     <section class="card availability-host-section" aria-labelledby="olt-list-title">
       <div th:replace="~{design-system :: tableHeading('olt-list-title', 'OLTs cadastradas', 'network-device', 'olt-rows')}"></div>
@@ -26,14 +26,7 @@
     </section>
   </main>
 </div>
-<th:block th:if="${isAdmin}">
-  <dialog th:replace="~{design-system :: standardModal('olt-dialog', 'olt-modal-form', 'Importar OLTs', null,
-      'olt-close', null, ~{}, null, ~{fiber-olts :: importBody}, null, ~{fiber-olts :: importActions})}"></dialog>
-</th:block>
-<th:block th:fragment="feedback">
-  <p th:if="${notice}" th:text="${notice}" role="status"></p>
-  <p th:if="${error}" th:text="${error}" role="alert"></p>
-</th:block>
+<th:block th:replace="~{equipment-import :: modal('olt', 'Importar OLTs', ${candidates}, @{/olt})}"></th:block>
 <template th:remove="all">
   <th:block th:fragment="filterFields">
     <div th:replace="~{multi-picker :: checklist('olt-group', 'Grupo de Host', 'server', 'Todos os grupos', 'Pesquisar grupo de hosts')}"></div>
@@ -81,21 +74,6 @@
       </tr>
     </tbody>
   </th:block>
-  <th:block th:fragment="importBody">
-    <div class="modal-form-sections modal-outlined-controls">
-      <p th:if="${candidates.isEmpty()}">Todos os hosts disponíveis já foram importados.</p>
-      <div th:replace="~{multi-picker :: checklist('fiber-host', 'Hosts', 'server', 'Selecione os hosts', 'Pesquisar por nome ou IP')}"></div>
-      <template id="olt-candidates">
-        <option th:each="host : ${candidates}" th:value="${host.id}"
-                th:text="${#strings.isEmpty(host.ip) ? host.name : host.name + ' · ' + host.ip}"></option>
-      </template>
-    </div>
-  </th:block>
-  <th:block th:fragment="importActions">
-    <button th:replace="~{design-system :: modalButton('olt-cancel', null, 'Cancelar', 'close', false, false)}"></button>
-    <button th:replace="~{design-system :: modalButton('olt-save', null, 'Importar', 'download', true, true)}"></button>
-  </th:block>
 </template>
-<form th:if="${isAdmin}" id="olt-import-target" th:action="@{/olt}" method="post" hidden></form>
 </body>
 </html>

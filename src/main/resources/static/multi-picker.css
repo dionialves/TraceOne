@@ -1,4 +1,10 @@
 .incident-picker-field { min-width:0; display:grid; gap:6px; font-size:13px; font-weight:500; }
+.standard-modal .incident-picker-field > .query-filter-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .incident-picker { position:relative; min-width:0; }
 .incident-picker summary { display:flex; align-items:center; justify-content:space-between; gap:8px; height:38px; box-sizing:border-box; padding:8px 12px; border:1px solid #486071; border-radius:5px; background:#20313f; color:#eef4fa; cursor:pointer; list-style:none; }
 .incident-picker summary::-webkit-details-marker { display:none; }

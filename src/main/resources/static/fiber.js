@@ -8,27 +8,6 @@
     return select;
   }
 
-  const dialog = document.getElementById('olt-dialog');
-  if (dialog) {
-    const save = document.getElementById('olt-save');
-    const target = document.getElementById('olt-import-target');
-    const select = picker('fiber-host', 'olt-candidates', 'hostId', 'Selecionar hosts', field => {
-      save.disabled = field.selectedOptions.length === 0;
-    });
-    select.setAttribute('form', target.id);
-    document.getElementById('olt-import').addEventListener('click', () => dialog.showModal());
-    for (const id of ['olt-cancel', 'olt-close']) {
-      document.getElementById(id).addEventListener('click', () => dialog.close());
-    }
-    document.getElementById('olt-modal-form').addEventListener('submit', event => {
-      event.preventDefault();
-      if (!save.disabled) {
-        save.disabled = true;
-        target.requestSubmit();
-      }
-    });
-  }
-
   const filters = document.getElementById('olt-filters') || document.getElementById('fiber-filters');
   if (filters) {
     if (document.getElementById('olt-group-source')) picker('olt-group', 'olt-group-source', 'groupId', 'Todos os grupos', undefined, {

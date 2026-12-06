@@ -1,5 +1,6 @@
 .client-dialog-content {
   --modal-section-gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .client-dialog-content .modal-section-title {

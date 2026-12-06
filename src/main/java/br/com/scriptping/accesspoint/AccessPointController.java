@@ -1,9 +1,11 @@
 package br.com.scriptping.accesspoint;
 
 import java.util.*;
+import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.springframework.http.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -11,7 +13,24 @@ import org.springframework.web.server.ResponseStatusException;
 public class AccessPointController {
     private final AccessPointService service;
     public AccessPointController(AccessPointService service) { this.service = service; }
-    @GetMapping("/ap") public String index() { return "access-points"; }
+    @GetMapping("/ap")
+    public String index(Model model, Authentication authentication) {
+        if (authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"))) {
+            model.addAttribute("candidates", service.candidates());
+        }
+        return "access-points";
+    }
+
+    @PostMapping("/ap")
+    public String importHosts(@RequestParam(defaultValue = "") List<String> hostId, RedirectAttributes redirect) {
+        try {
+            service.define(hostId);
+            redirect.addFlashAttribute("notice", "Access Points importados com sucesso.");
+        } catch (ResponseStatusException ex) {
+            redirect.addFlashAttribute("error", ex.getReason());
+        }
+        return "redirect:/ap";
+    }
     @GetMapping("/ap/{id}") public String page(@PathVariable String id, Model model) {
         model.addAttribute("host", service.pageHost(id));
         var configuration = service.configuration(id);
