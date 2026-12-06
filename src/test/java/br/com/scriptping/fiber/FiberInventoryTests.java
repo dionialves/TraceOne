@@ -1,6 +1,7 @@
 package br.com.scriptping.fiber;
 
 import br.com.scriptping.hosts.HostRepository;
+import br.com.scriptping.ixc.IxcClient;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.datacom.DatacomOnuDiscovery;
 import br.com.scriptping.digistar.DigistarOnuDiscovery;
@@ -28,7 +29,7 @@ class FiberInventoryTests {
         jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('42')");
         jdbc.update("INSERT INTO fiber_onu(host_id, onu_index, present) VALUES ('42', '1', TRUE)");
         var inventory = new FiberInventory(jdbc, mock(HostRepository.class), null, null, null,
-            new TransactionTemplate(new DataSourceTransactionManager(data)));
+            new TransactionTemplate(new DataSourceTransactionManager(data)), mock(IxcClient.class));
 
         assertThatThrownBy(() -> inventory.delete("42")).hasMessageContaining("ONUs vinculadas");
         jdbc.update("UPDATE fiber_onu SET present = FALSE WHERE host_id = '42'");
@@ -61,11 +62,17 @@ class FiberInventoryTests {
         when(credentials.manufacturer()).thenReturn("Datacom");
         when(hosts.credentials("42")).thenReturn(credentials);
         var digistar = mock(DigistarOnuDiscovery.class);
+        var ixc = mock(IxcClient.class);
+        when(ixc.configured()).thenReturn(true);
+        var identifiers = java.util.Set.of("DACMED8CF2E5", "AA:BB:CC:DD:EE:02");
+        when(ixc.findFiberLogins(identifiers)).thenReturn(java.util.Map.of("DACMED8CF2E5", "fibra-1"));
+        when(ixc.findFiberLogins(java.util.Set.of("DACMED8CF2E5")))
+            .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
         var inventory = new FiberInventory(jdbc, hosts, discovery, digistar, null,
-            new TransactionTemplate(new DataSourceTransactionManager(data)));
+            new TransactionTemplate(new DataSourceTransactionManager(data)), ixc);
         var first = List.of(
-            new ScannedOnu("1/1/1", "7", null, null, null, null, null, null),
-            new ScannedOnu("1/1/1", "8", null, null, null, null, null, null));
+            new ScannedOnu("1/1/1", "7", null, null, null, null, null, "DACMED8CF2E5"),
+            new ScannedOnu("1/1/1", "8", null, "aa:bb:cc:dd:ee:02", null, null, null, null));
         var second = List.of(new ScannedOnu("1/1/1", "7", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5"));
         when(discovery.discover("42")).thenReturn(
             new OltReading(first, 8, "DM4612", 1),
@@ -86,6 +93,9 @@ class FiberInventoryTests {
         assertThat(summary.activePons()).isEqualTo(1);
         var clients = inventory.clients();
         assertThat(clients).extracting(FiberInventory.Onu::present).containsExactly(true, false);
+        verify(ixc).findFiberLogins(identifiers);
+        assertThat(clients.getFirst().erpLogin()).isEqualTo("fibra-1");
+        assertThat(clients.getLast().erpLogin()).isNull();
         assertThat(clients.getFirst().serialNumber()).isEqualTo("DACMED8CF2E5");
         assertThat(clients.getFirst().operationalState()).isEqualTo("DOWN");
         assertThat(clients.getFirst().signal()).isEqualByComparingTo("-19.43");

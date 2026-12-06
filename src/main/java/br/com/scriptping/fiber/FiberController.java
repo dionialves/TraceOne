@@ -166,6 +166,7 @@ public class FiberController {
         model.addAttribute("macOptions", macOptions);
         model.addAttribute("selectedMacs", selectedMacs);
         model.addAttribute("clients", filtered);
+        model.addAttribute("erpConfigured", inventory.erpConfigured());
         return "fiber-clients";
     }
 

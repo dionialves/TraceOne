@@ -1,6 +1,7 @@
 package br.com.scriptping.fiber;
 
 import br.com.scriptping.hosts.HostRepository;
+import br.com.scriptping.ixc.IxcClient;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.datacom.DatacomOnuDiscovery;
 import br.com.scriptping.digistar.DigistarOnuDiscovery;
@@ -18,7 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class FiberInventory {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(FiberInventory.class);
     private final JdbcTemplate jdbc;
+    private final IxcClient ixc;
     private final HostRepository hosts;
     private final DatacomOnuDiscovery datacom;
     private final DigistarOnuDiscovery digistar;
@@ -28,8 +31,9 @@ public class FiberInventory {
 
     public FiberInventory(JdbcTemplate jdbc, HostRepository hosts, DatacomOnuDiscovery datacom,
                           DigistarOnuDiscovery digistar, VsolutionOnuDiscovery vsolution,
-                          TransactionTemplate transaction) {
+                          TransactionTemplate transaction, IxcClient ixc) {
         this.jdbc = jdbc;
+        this.ixc = ixc;
         this.hosts = hosts;
         this.datacom = datacom;
         this.digistar = digistar;
@@ -42,7 +46,7 @@ public class FiberInventory {
                       List<ManagedHost.Choice> groups, String manufacturer, String model,
                       long onus, long online, long offline, Integer ponCount, long activePons) {}
     public record Onu(String hostId, String index, String mac, BigDecimal signal, String description,
-                      String pon, String vlan, boolean present, String operationalState, String serialNumber) {}
+                      String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin) {}
     public record ScanResult(int found, int added, int updated) {}
 
     private Map<String, HostOption> hostOptions() {
@@ -174,12 +178,16 @@ public class FiberInventory {
         });
     }
 
+    public boolean erpConfigured() {
+        return ixc.configured();
+    }
+
     public List<Onu> clients() {
         return jdbc.query("""
-            SELECT host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number
+            SELECT host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number, erp_login
             FROM fiber_onu ORDER BY host_id, present DESC, onu_index
             """, (rs, row) -> new Onu(rs.getString(1), rs.getString(2), rs.getString(3),
-                rs.getBigDecimal(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8), rs.getString(9), rs.getString(10)));
+                rs.getBigDecimal(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8), rs.getString(9), rs.getString(10), rs.getString(11)));
     }
 
     public record OnuCounts(long total, long online, long offline) {
@@ -203,7 +211,7 @@ public class FiberInventory {
             """, (rs, row) -> new AbstractMap.SimpleImmutableEntry<>(rs.getString(1),
                 rs.getString(2) == null ? null : new Onu(id, rs.getString(2), rs.getString(3),
                     rs.getBigDecimal(4), rs.getString(5), rs.getString(6), rs.getString(7),
-                    true, rs.getString(8), rs.getString(9))), id);
+                    true, rs.getString(8), rs.getString(9), null)), id);
         Comparator<String> portPartOrder = Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder());
         var ports = new TreeMap<String, List<Onu>>(
             (left, right) -> Arrays.compare(left.split("/"), right.split("/"), portPartOrder));
@@ -259,11 +267,12 @@ public class FiberInventory {
                 default -> throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Configure Datacom, Digistar ou V-Solution e valide o acesso nas configurações do host.");
             };
+            var logins = fiberLogins(id, reading.onus());
             var readings = reading.onus().stream()
-                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber()))
+                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu)))
                 .toList();
             try {
-                return transaction.execute(status -> save(id, readings, reading));
+                return transaction.execute(status -> save(id, readings, reading, logins != null));
             } catch (DataAccessException | TransactionException ex) {
                 throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "A consulta da OLT terminou, mas ocorreu um erro ao salvar as ONUs no banco de dados.", ex);
@@ -273,7 +282,35 @@ public class FiberInventory {
         }
     }
 
-    private ScanResult save(String id, List<Onu> readings, OltReading reading) {
+    private Map<String, String> fiberLogins(String id, List<ScannedOnu> onus) {
+        if (!erpConfigured()) return Map.of();
+        var identifiers = new HashSet<String>();
+        for (var onu : onus) {
+            String mac = IxcClient.normalizeFiberIdentifier(onu.mac());
+            String serial = IxcClient.normalizeFiberIdentifier(onu.serialNumber());
+            if (mac != null) identifiers.add(mac);
+            if (serial != null) identifiers.add(serial);
+        }
+        if (identifiers.isEmpty()) return Map.of();
+        try {
+            return ixc.findFiberLogins(identifiers);
+        } catch (ResponseStatusException ex) {
+            LOG.warn("Falha ao consultar os logins de fibra no IXC para a OLT {}: {}", id, ex.getReason());
+            return null;
+        }
+    }
+
+    private static String erpLogin(Map<String, String> logins, ScannedOnu onu) {
+        if (logins == null) return null;
+        String mac = IxcClient.normalizeFiberIdentifier(onu.mac());
+        String serial = IxcClient.normalizeFiberIdentifier(onu.serialNumber());
+        String macLogin = mac == null ? null : logins.get(mac);
+        String serialLogin = serial == null ? null : logins.get(serial);
+        if (macLogin != null && serialLogin != null && !macLogin.equals(serialLogin)) return null;
+        return serialLogin != null ? serialLogin : macLogin;
+    }
+
+    private ScanResult save(String id, List<Onu> readings, OltReading reading, boolean erpLookupSucceeded) {
         if (jdbc.update("""
             UPDATE fiber_olt SET last_scan_at = ?, model = COALESCE(?, model), pon_count = ?, active_pon_count = ?, pon_ports = ?
             WHERE host_id = ?
@@ -284,14 +321,17 @@ public class FiberInventory {
         int updated = 0;
         for (var onu : readings) {
             int count = jdbc.update("""
-                UPDATE fiber_onu SET mac = ?, rx_dbm = ?, description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?, serial_number = ?
+                UPDATE fiber_onu SET
+                    erp_login = CASE WHEN ? = FALSE AND mac IS NOT DISTINCT FROM ?
+                        AND serial_number IS NOT DISTINCT FROM ? THEN erp_login ELSE ? END,
+                    mac = ?, rx_dbm = ?, description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?, serial_number = ?
                 WHERE host_id = ? AND onu_index = ?
-                """, onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), id, onu.index());
+                """, erpLookupSucceeded, onu.mac(), onu.serialNumber(), onu.erpLogin(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), id, onu.index());
             if (count == 0) {
                 jdbc.update("""
-                    INSERT INTO fiber_onu(host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)
-                    """, id, onu.index(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber());
+                    INSERT INTO fiber_onu(host_id, onu_index, mac, rx_dbm, description, pon, vlan, present, operational_state, serial_number, erp_login)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?)
+                    """, id, onu.index(), onu.mac(), onu.signal(), onu.description(), onu.pon(), onu.vlan(), onu.operationalState(), onu.serialNumber(), onu.erpLogin());
             }
             updated += count;
         }

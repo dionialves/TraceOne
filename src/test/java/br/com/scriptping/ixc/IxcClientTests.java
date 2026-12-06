@@ -59,6 +59,22 @@ class IxcClientTests {
         assertEquals("Basic NzpzZWNyZXQ=", captor.getValue().headers().firstValue("Authorization").orElseThrow());
     }
 
+    @Test void resolvesEthernetMacAndGponSerialFromOnePage() throws Exception {
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("""
+            {"total":3,"registros":[
+              {"onu_mac":"aabb.ccdd.ee01","login":"fibra-1"},
+              {"onu_mac":" dacm-ed1b6e01 ","login":"fibra-2"},
+              {"mac":"AA:BB:CC:DD:EE:03","login":"roteador"}]}
+            """);
+        when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+            .thenReturn(response);
+        assertEquals(java.util.Map.of("AA:BB:CC:DD:EE:01", "fibra-1", "DACMED1B6E01", "fibra-2"),
+            client.findFiberLogins(java.util.Set.of("AA:BB:CC:DD:EE:01", "DACMED1B6E01", "AA:BB:CC:DD:EE:03")));
+        verify(http).send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any());
+    }
+
     @Test void rejectsApiErrorsAndTruncatedResultsWithoutExposingResponse() throws Exception {
         for (String body : new String[]{"{\"type\":\"error\",\"message\":\"secret\"}", "{\"total\":100001,\"registros\":[]}"}) {
             var error = assertThrows(ResponseStatusException.class, () -> client.parse(body, "AA:BB:CC:DD:EE:FF"));

@@ -57,12 +57,9 @@ public class IxcClient {
     public List<Login> findByMacs(Collection<String> values) {
         var macs = values.stream().map(IxcClient::normalizeMac).distinct().toList();
         if (macs.isEmpty()) return List.of();
-        if (url.isBlank() || token.isBlank()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+        if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
             "Configure IXC_URL e IXC_TOKEN no .env.");
         try {
-            URI endpoint = URI.create((url.endsWith("/webservice/v1") ? url : url + "/webservice/v1") + "/radusuarios");
-            if (!"https".equalsIgnoreCase(endpoint.getScheme()) || endpoint.getHost() == null || endpoint.getUserInfo() != null)
-                throw new IllegalArgumentException();
             var result = new LinkedHashMap<String, Login>();
             var allowed = new HashSet<>(macs);
             boolean single = macs.size() == 1;
@@ -74,13 +71,7 @@ public class IxcClient {
                     "query", single ? macs.getFirst() : "0", "oper", single ? "=" : ">",
                     "page", Integer.toString(page), "rp", Integer.toString(pageSize),
                     "sortname", "radusuarios.id", "sortorder", "asc");
-                var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
-                    .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(token.getBytes(StandardCharsets.UTF_8)))
-                    .header("ixcsoft", "listar").header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
-                var response = http.send(request, HttpResponse.BodyHandlers.ofString());
-                if (response.statusCode() < 200 || response.statusCode() >= 300) throw unavailable();
-                var root = readPage(response.body());
+                var root = listPage("radusuarios", body);
                 for (var login : parseRows(root, allowed)) result.put(login.mac + ":" + login.id, login);
                 received += root.path("registros").size();
                 if (received >= root.path("total").asInt()) break;
@@ -92,6 +83,70 @@ public class IxcClient {
             Thread.currentThread().interrupt();
             throw unavailable();
         } catch (Exception ex) { throw unavailable(); }
+    }
+
+    public boolean configured() {
+        return !url.isBlank() && !token.isBlank();
+    }
+
+    public Map<String, String> findFiberLogins(Set<String> identifiers) {
+        if (identifiers.isEmpty()) return Map.of();
+        var logins = new HashMap<String, String>();
+        var ambiguous = new HashSet<String>();
+        try {
+            int received = 0;
+            for (int page = 1; ; page++) {
+                var root = listPage("radusuarios", Map.of(
+                    "qtype", "radusuarios.onu_mac", "query", "", "oper", "!=",
+                    "page", Integer.toString(page), "rp", "1000",
+                    "sortname", "radusuarios.id", "sortorder", "asc"));
+                var records = root.path("registros");
+                for (var row : records) {
+                    String identifier = normalizeFiberIdentifier(row.path("onu_mac").asText());
+                    String login = row.path("login").asText("").strip();
+                    if (identifier == null || !identifiers.contains(identifier) || login.isEmpty()) continue;
+                    String previous = logins.putIfAbsent(identifier, login);
+                    if (previous != null && !previous.equals(login)) ambiguous.add(identifier);
+                }
+                received += records.size();
+                if (received >= root.path("total").asInt()) break;
+                if (page >= 100 || records.isEmpty()) throw unavailable();
+            }
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (Exception ex) {
+            throw unavailable();
+        }
+        ambiguous.forEach(logins::remove);
+        return Map.copyOf(logins);
+    }
+
+    public static String normalizeFiberIdentifier(String value) {
+        if (value == null) return null;
+        String identifier = value.strip();
+        try {
+            return normalizeMac(identifier);
+        } catch (ResponseStatusException ex) {
+            if (!identifier.matches("(?i)[a-z]{4}-?[0-9a-f]{8}")) return null;
+            String serial = identifier.replace("-", "").toUpperCase(Locale.ROOT);
+            return serial.matches("[0-9A-F]{12}") ? normalizeMac(serial) : serial;
+        }
+    }
+
+    private JsonNode listPage(String resource, Map<String, String> body) throws java.io.IOException, InterruptedException {
+        URI endpoint = URI.create((url.endsWith("/webservice/v1") ? url : url + "/webservice/v1") + "/" + resource);
+        if (!"https".equalsIgnoreCase(endpoint.getScheme()) || endpoint.getHost() == null || endpoint.getUserInfo() != null)
+            throw unavailable();
+        var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10))
+            .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(token.getBytes(StandardCharsets.UTF_8)))
+            .header("ixcsoft", "listar").header("Content-Type", "application/json")
+            .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body))).build();
+        var response = http.send(request, HttpResponse.BodyHandlers.ofString());
+        if (response.statusCode() < 200 || response.statusCode() >= 300) throw unavailable();
+        return readPage(response.body());
     }
 
     public record Plan(String download, String upload) {}

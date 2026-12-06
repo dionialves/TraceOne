@@ -39,8 +39,14 @@
       <th th:if="${isAdmin}" scope="col" class="table-selection-cell" data-sort-disabled>
         <input id="fiber-select-all" type="checkbox" aria-label="Selecionar todas as ONUs desta página" disabled>
       </th>
-      <th scope="col">MAC</th><th scope="col">RX ONU (dBm)</th><th scope="col">Descrição</th>
-      <th scope="col">OLT</th><th scope="col">Interface PON</th><th scope="col">VLAN</th><th scope="col">Estado operacional</th>
+      <th th:if="${erpConfigured}" scope="col">Login</th>
+      <th scope="col">MAC</th>
+      <th scope="col">OLT</th>
+      <th scope="col">Interface PON</th>
+      <th scope="col">Descrição</th>
+      <th scope="col">RX ONU (dBm)</th>
+      <th scope="col">VLAN</th>
+      <th scope="col">Estado Operacional</th>
     </tr></thead>
     <tbody id="fiber-rows">
       <tr th:each="onu : ${clients}">
@@ -48,11 +54,12 @@
           <input type="checkbox" name="onu" form="fiber-delete-form" disabled
                  th:value="|${onu.hostId}/${onu.index}|" th:aria-label="|Selecionar ONU ${onu.mac ?: (onu.serialNumber ?: onu.index)}|">
         </td>
+        <td th:if="${erpConfigured}" th:text="${onu.erpLogin ?: (onu.mac ?: (onu.serialNumber ?: '—'))}"></td>
         <td th:text="${onu.mac ?: (onu.serialNumber ?: '—')}"></td>
-        <td th:attr="data-sort-value=${onu.signal}" th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
-        <td th:text="${onu.description ?: '—'}"></td>
         <td><a class="system-table-link" th:href="@{/olt/{id}(id=${onu.hostId})}" th:text="${oltNames[onu.hostId].name}"></a></td>
         <td th:text="${onu.pon ?: '—'}"></td>
+        <td th:text="${onu.description ?: '—'}"></td>
+        <td th:attr="data-sort-value=${onu.signal}" th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
         <td th:text="${onu.vlan ?: '—'}"></td>
         <td th:text="${onu.operationalState ?: '—'}"
             th:style="${onu.operationalState == 'UP' ? 'color:var(--success)' : (onu.operationalState == 'DOWN' ? 'color:var(--error)' : null)}"></td>

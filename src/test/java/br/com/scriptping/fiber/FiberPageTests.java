@@ -38,8 +38,8 @@ class FiberPageTests {
             .thenReturn(List.of(new FiberInventory.HostOption("43", "OLT <nova>", "192.0.2.43")));
         when(inventory.clients()).thenReturn(List.of(
             new FiberInventory.Onu("42", "1.7", null, new BigDecimal("-23.12"),
-                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5"),
-            new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null)));
+                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null),
+            new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null, null)));
 
         mvc.perform(get("/olt")).andExpect(status().isOk())
             .andExpect(content().string(containsString("Add OLT")))
