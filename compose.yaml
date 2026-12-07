@@ -99,6 +99,7 @@ services:
       - routiva
       - --secure
       - --create
+      - --permissive
       - --umask
       - "077"
       - --map-file
