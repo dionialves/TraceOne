@@ -400,7 +400,7 @@
     try {
       const preview = await request('/' + selected.id + '/binding', reviewed);
       if (pending !== reviewed) return;
-      $('radio-binding-preview').textContent = `Vincular novas coletas ao login ${preview.login} quando o IXC não identificar um login. O histórico mantém a identificação original.`;
+      $('radio-binding-preview').textContent = `Transferir todo o histórico deste MAC para o login ${preview.login}, validado no IXC.`;
       $('radio-binding-confirm').hidden = false;
     } catch (error) { if (pending === reviewed) $('radio-binding-preview').textContent = error.message; }
   };

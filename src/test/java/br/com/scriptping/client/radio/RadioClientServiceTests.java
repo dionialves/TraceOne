@@ -2,6 +2,7 @@ package br.com.scriptping.client.radio;
 
 import br.com.scriptping.accesspoint.AccessPointRepository;
 import br.com.scriptping.equipment.EquipmentProvider;
+import br.com.scriptping.ixc.IxcClient;
 import br.com.scriptping.zabbix.Host;
 import br.com.scriptping.zabbix.ZabbixService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,6 +23,7 @@ class RadioClientServiceTests {
     private RadioClientService service;
     private AccessPointRepository aps;
     private ZabbixService inventory;
+    private IxcClient ixc;
 
     @BeforeEach void setup() {
         var source = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID()
@@ -33,8 +35,9 @@ class RadioClientServiceTests {
         aps.add(host);
         inventory = mock(ZabbixService.class);
         when(inventory.hosts()).thenReturn(List.of(host));
+        ixc = mock(IxcClient.class);
         service = new RadioClientService(db, new TransactionTemplate(new DataSourceTransactionManager(source)),
-            mapper, inventory, aps);
+            mapper, inventory, aps, ixc);
     }
 
     private RadioCollection.Sample sample(long at, String signal, String... names) {
@@ -79,15 +82,30 @@ class RadioClientServiceTests {
             assertThat(service.historyCount(client.get("id").toString())).isEqualTo(1));
     }
 
-    @Test void manualLinkAppliesOnlyToFutureCollectionsWithoutIxcIdentity() {
+    @Test void manualLinkRequiresIxcValidationAndMovesAllCollectionsOfTheMac() {
         service.persistCollection(batch("first", 100));
-        String provisional = service.list().getFirst().get("id").toString();
+        service.persistCollection(batch("second", 5100, "bob"));
+        service.persistCollection(batch("third", 10100, "alice"));
+        String provisional = service.list().stream().filter(client -> client.get("login") == null)
+            .findFirst().orElseThrow().get("id").toString();
+
+        assertThatThrownBy(() -> service.manual(provisional, "alice", true))
+            .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+            .hasMessageContaining("422");
+        assertThat(service.list()).hasSize(3);
+
+        when(ixc.hasUniqueLogin("alice")).thenReturn(true);
+        assertThat(service.manual(provisional, "alice", false)).containsEntry("login", "alice");
+        assertThat(service.list()).hasSize(3);
+
         service.manual(provisional, "alice", true);
-        service.persistCollection(batch("second", 5100));
-        service.persistCollection(batch("third", 10100, "bob"));
-        assertThat(service.history(provisional, 0)).singleElement().satisfies(collection ->
-            assertThat(collection.get("execution_id")).isEqualTo("first"));
-        assertThat(service.list().stream().map(client -> client.get("login"))).containsExactlyInAnyOrder("alice", "bob", null);
+        service.persistCollection(batch("fourth", 15100));
+        assertThat(service.list()).singleElement().satisfies(client -> {
+            assertThat(client.get("login")).isEqualTo("alice");
+            assertThat(service.history(client.get("id").toString(), 0))
+                .extracting(collection -> collection.get("execution_id"))
+                .containsExactly("fourth", "third", "second", "first");
+        });
     }
 
     @Test void disconnectedClientHasOnePartialCollectionWithoutInventedMetrics() {

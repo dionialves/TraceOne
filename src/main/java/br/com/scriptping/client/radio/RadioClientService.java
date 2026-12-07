@@ -20,14 +20,16 @@ public class RadioClientService {
     private final ObjectMapper json;
     private final ZabbixService inventory;
     private final AccessPointRepository aps;
+    private final IxcClient ixc;
 
     public RadioClientService(JdbcTemplate db, TransactionTemplate tx, ObjectMapper json,
-                              ZabbixService inventory, AccessPointRepository aps) {
+                              ZabbixService inventory, AccessPointRepository aps, IxcClient ixc) {
         this.db = db;
         this.tx = tx;
         this.json = json;
         this.inventory = inventory;
         this.aps = aps;
+        this.ixc = ixc;
     }
 
     public void persistCollection(RadioCollection.Batch batch) {
@@ -69,12 +71,12 @@ public class RadioClientService {
     }
 
     private String identify(String mac, String login, boolean ambiguous, long at) {
-        if (login != null) return loginClient(login, at);
-        db.update("""
+        if (login == null) db.update("""
             INSERT INTO radio_client(id, provisional_mac, created_at)
             VALUES (?, ?, ?) ON CONFLICT DO NOTHING
             """, id(), mac, at);
-        var provisional = one("SELECT id, future_login FROM radio_client WHERE provisional_mac = ?", mac);
+        var provisional = one("SELECT id, future_login FROM radio_client WHERE provisional_mac = ? FOR UPDATE", mac);
+        if (login != null) return loginClient(login, at);
         return !ambiguous && provisional.get("future_login") instanceof String futureLogin
             ? loginClient(futureLogin, at) : provisional.get("id").toString();
     }
@@ -294,16 +296,28 @@ public class RadioClientService {
     public Map<String, Object> manual(String source, String login, boolean confirm) {
         if (login == null || login.isBlank() || login.strip().length() > 255)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um login válido.");
+        String requestedLogin = login.strip();
         return tx.execute(status -> {
-            var client = one("SELECT provisional_mac FROM radio_client WHERE id = ? AND provisional_mac IS NOT NULL FOR UPDATE", source);
-            if (client == null) throw new ResponseStatusException(HttpStatus.CONFLICT, "Cadastro provisório não encontrado.");
+            var client = one("""
+                SELECT provisional_mac, created_at FROM radio_client
+                WHERE id = ? AND provisional_mac IS NOT NULL FOR UPDATE
+                """, source);
+            if (client == null || one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", source) == null)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Cadastro provisório não encontrado.");
+            String mac = client.get("provisional_mac").toString();
             var visible = visibleHosts();
-            var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE client_id = ?", source);
+            var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE mac = ?", mac);
             if (hosts.isEmpty() || hosts.stream().anyMatch(row -> !visible.contains(row.get("host_id"))))
                 throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sem acesso a todos os APs deste vínculo.");
-            String futureLogin = login.strip();
-            if (confirm) db.update("UPDATE radio_client SET future_login = ? WHERE id = ?", futureLogin, source);
-            return Map.of("login", futureLogin);
+            if (!ixc.hasUniqueLogin(requestedLogin))
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "O login informado deve corresponder a um único cadastro no IXC.");
+            if (confirm) {
+                String target = loginClient(requestedLogin, ((Number) client.get("created_at")).longValue());
+                db.update("UPDATE radio_collection SET client_id = ? WHERE mac = ? AND client_id <> ?", target, mac, target);
+                db.update("UPDATE radio_client SET future_login = ? WHERE id = ?", requestedLogin, source);
+            }
+            return Map.of("login", requestedLogin);
         });
     }
 }

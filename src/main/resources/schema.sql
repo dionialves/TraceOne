@@ -250,6 +250,7 @@ CREATE TABLE IF NOT EXISTS radio_collection (
 );
 CREATE INDEX IF NOT EXISTS idx_radio_collection_client_observed
     ON radio_collection(client_id, observed_to DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_radio_collection_mac ON radio_collection(mac);
 CREATE INDEX IF NOT EXISTS idx_radio_collection_host_observed
     ON radio_collection(host_id, observed_to DESC);
 

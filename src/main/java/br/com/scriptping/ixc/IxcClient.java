@@ -85,6 +85,24 @@ public class IxcClient {
         } catch (Exception ex) { throw unavailable(); }
     }
 
+    public boolean hasUniqueLogin(String login) {
+        if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+            "Configure IXC_URL e IXC_TOKEN no .env.");
+        try {
+            var page = listPage("radusuarios", Map.of("qtype", "radusuarios.login",
+                "query", login, "oper", "=", "page", "1", "rp", "2",
+                "sortname", "radusuarios.id", "sortorder", "asc"));
+            var records = page.path("registros");
+            return page.path("total").asInt() == 1 && records.size() == 1
+                && login.equals(records.get(0).path("login").asText("").strip());
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (java.io.IOException | IllegalArgumentException ex) {
+            throw unavailable();
+        }
+    }
+
     public boolean configured() {
         return !url.isBlank() && !token.isBlank();
     }

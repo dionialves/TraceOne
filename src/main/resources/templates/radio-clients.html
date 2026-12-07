@@ -78,7 +78,7 @@
   </dl>
 </section>
 <form id="radio-binding" class="connection-form" hidden>
-<h3 class="modal-section-title">Vincular login</h3><p>O vínculo será usado nas próximas visitas quando o IXC estiver indisponível. Coletas de proprietários anteriores serão preservadas.</p>
+<h3 class="modal-section-title">Vincular login</h3><p>Confirme o login no IXC para transferir o histórico deste MAC.</p>
 <div th:replace="~{design-system :: modalFieldAction('radio-login', 'Login IXC', ~{radio-clients :: bindingControls})}">
   <th:block th:fragment="bindingControls">
     <input type="text" id="radio-login" maxlength="255" autocomplete="off" required>
