@@ -1,4 +1,3 @@
-.ap-page button:not(.system-button) { cursor: pointer; border: 1px solid var(--border, #28485e); border-radius: 8px; padding: 10px 16px; background: #0c2030; color: inherit; font: inherit; }
 .ap-page button:disabled { opacity: .45; cursor: default; }
 .ap-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 20px; }
 .ap-toolbar h2 { margin: 0; font-size: 18px; }
@@ -13,7 +12,6 @@
 .ap-heading-copy { display:flex; align-items:center; gap:20px; min-width:0; }
 .ap-icon { display:inline-flex; flex-shrink:0; vertical-align:middle; }
 .ap-icon svg { width:18px; height:18px; }
-.ap-page button:not(.system-button) { display:inline-flex; align-items:center; justify-content:center; gap:10px; transition:background .15s, border-color .15s; }
 .ap-page button:focus-visible, .ap-page summary:focus-visible, .ap-page a:focus-visible { outline:2px solid var(--ap-accent); outline-offset:3px; }
 .ap-page .availability-host-section { padding:22px; overflow:visible; min-width:0; }
 .ap-page #ap-retry { margin:0 0 16px; }

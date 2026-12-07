@@ -115,39 +115,41 @@
             </figure>
           </section>
         </th:block>
-        <section class="olt-panel olt-rx-distribution" aria-labelledby="olt-rx-distribution-title">
-          <h3 id="olt-rx-distribution-title">Potência RX das ONUs</h3>
-          <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
-          <th:block th:if="${hasOnuCollection}" th:with="signal=${onuData.signals}, total=${signal.total()}">
-            <p th:if="${total == 0}">Nenhuma leitura de potência RX na escala.</p>
-            <th:block th:if="${total > 0}"
-                      th:with="greenEnd=${signal.green * 100.0 / total},
-                               blueEnd=${(signal.green + signal.blue) * 100.0 / total},
-                               orangeEnd=${(signal.green + signal.blue + signal.orange) * 100.0 / total},
-                               stops=|var(--olt-rx-green) 0 ${greenEnd}%, var(--olt-rx-blue) ${greenEnd}% ${blueEnd}%, var(--olt-rx-orange) ${blueEnd}% ${orangeEnd}%, var(--olt-rx-red) ${orangeEnd}% 100%|">
-              <div th:replace="~{design-system :: donutChart(${stops}, ${total}, '',
-                  |${total} ONUs com leitura de potência RX na escala|,
-                  ~{fiber-olt :: rxDistributionLegend(${signal})})}"></div>
+        <div class="olt-onu-donuts">
+          <section class="olt-panel olt-rx-distribution" aria-labelledby="olt-rx-distribution-title">
+            <h3 id="olt-rx-distribution-title">Potência RX das ONUs</h3>
+            <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
+            <th:block th:if="${hasOnuCollection}" th:with="signal=${onuData.signals}, total=${signal.total()}">
+              <p th:if="${total == 0}">Nenhuma leitura de potência RX na escala.</p>
+              <th:block th:if="${total > 0}"
+                        th:with="greenEnd=${signal.green * 100.0 / total},
+                                 blueEnd=${(signal.green + signal.blue) * 100.0 / total},
+                                 orangeEnd=${(signal.green + signal.blue + signal.orange) * 100.0 / total},
+                                 stops=|var(--olt-rx-green) 0 ${greenEnd}%, var(--olt-rx-blue) ${greenEnd}% ${blueEnd}%, var(--olt-rx-orange) ${blueEnd}% ${orangeEnd}%, var(--olt-rx-red) ${orangeEnd}% 100%|">
+                <div th:replace="~{design-system :: donutChart(${stops}, ${total}, '',
+                    |${total} ONUs com leitura de potência RX na escala|,
+                    ~{fiber-olt :: rxDistributionLegend(${signal})})}"></div>
+              </th:block>
             </th:block>
-          </th:block>
-        </section>
-        <section class="olt-panel olt-capacity" aria-labelledby="olt-capacity-title">
-          <h3 id="olt-capacity-title">Capacidade de ONUs</h3>
-          <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
-          <th:block th:if="${hasOnuCollection}" th:with="capacity=${olt.onuCapacity()}, counts=${onuData.counts}">
-            <th:block th:with="valid=${capacity != null and counts.total <= capacity},
-                               online=${valid ? counts.online * 100.0 / capacity : 0},
-                               offlineEnd=${valid ? (counts.online + counts.offline) * 100.0 / capacity : 0},
-                               occupied=${valid ? counts.total * 100.0 / capacity : 0},
-                               percent=|${#numbers.formatDecimal(online, 1, 'POINT', 1, 'COMMA')}%|,
-                               stops=|var(--olt-capacity-online) 0 ${online}%, var(--olt-capacity-offline) ${online}% ${offlineEnd}%, var(--olt-unknown) ${offlineEnd}% ${occupied}%, var(--olt-track) ${occupied}% 100%|">
-              <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent}, '',
-                  |${percent} da capacidade com ONUs online|,
-                  ~{fiber-olt :: capacityLegend(${counts}, ${capacity}, ${valid})})}"></div>
+          </section>
+          <section class="olt-panel olt-capacity" aria-labelledby="olt-capacity-title">
+            <h3 id="olt-capacity-title">Capacidade de ONUs</h3>
+            <p th:unless="${hasOnuCollection}">Aguardando a primeira coleta de ONUs.</p>
+            <th:block th:if="${hasOnuCollection}" th:with="capacity=${olt.onuCapacity()}, counts=${onuData.counts}">
+              <th:block th:with="valid=${capacity != null and counts.total <= capacity},
+                                 online=${valid ? counts.online * 100.0 / capacity : 0},
+                                 offlineEnd=${valid ? (counts.online + counts.offline) * 100.0 / capacity : 0},
+                                 occupied=${valid ? counts.total * 100.0 / capacity : 0},
+                                 percent=|${#numbers.formatDecimal(online, 1, 'POINT', 1, 'COMMA')}%|,
+                                 stops=|var(--olt-capacity-online) 0 ${online}%, var(--olt-capacity-offline) ${online}% ${offlineEnd}%, var(--olt-unknown) ${offlineEnd}% ${occupied}%, var(--olt-track) ${occupied}% 100%|">
+                <div th:replace="~{design-system :: donutChart(${valid ? stops : null}, ${percent}, '',
+                    |${percent} da capacidade com ONUs online|,
+                    ~{fiber-olt :: capacityLegend(${counts}, ${capacity}, ${valid})})}"></div>
+              </th:block>
+              <p th:if="${capacity != null and counts.total > capacity}">O total de ONUs excede a capacidade registrada.</p>
             </th:block>
-            <p th:if="${capacity != null and counts.total > capacity}">O total de ONUs excede a capacidade registrada.</p>
-          </th:block>
-        </section>
+          </section>
+        </div>
       </div>
     </section>
     <div id="olt-chart-tooltip" class="olt-chart-tooltip olt-floating-tooltip" role="tooltip" hidden></div>
@@ -201,7 +203,7 @@
         <div th:case="'uptime'" class="olt-uptime" data-instant hidden>
           <div><strong data-time-part></strong><span>dias</span></div>
           <div><strong data-time-part></strong><span>horas</span></div>
-          <div><strong data-time-part></strong><span>min</span></div>
+          <div><strong data-time-part></strong><span>minutos</span></div>
         </div>
         <th:block th:case="*" th:insert="~{fiber-olt :: gauge(${key})}"></th:block>
       </th:block>
@@ -214,7 +216,6 @@
   </div>
   <ul th:fragment="metricLegend(key)" class="system-donut-legend">
     <li th:if="${key == 'memory'}" class="olt-metric-total"><span>Total</span><strong data-metric-total></strong></li>
-    <li th:if="${key == 'memory'}" class="olt-metric-free"><span>Livre</span><strong data-metric-free></strong></li>
     <li class="olt-metric-used"><span>Em uso</span><strong data-metric-used></strong></li>
     <li th:unless="${key == 'memory'}" class="olt-metric-free"><span>Livre</span><strong data-metric-free></strong></li>
   </ul>
@@ -224,6 +225,6 @@
   </th:block>
 </template>
 <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>
-<script th:src="@{/olt-monitoring.js(v=21)}" defer></script>
+<script th:src="@{/olt-monitoring.js(v=23)}" defer></script>
 </body>
 </html>

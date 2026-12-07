@@ -167,8 +167,11 @@
     ring.querySelector('strong').textContent = label;
     ring.setAttribute('aria-label', `${label} em uso`);
     gauge.querySelector('[data-metric-used]').textContent = amounts?.used ?? label;
-    gauge.querySelector('[data-metric-free]').textContent = amounts?.free ?? percentFormat.format((100 - percent) / 100);
-    if (amounts) gauge.querySelector('[data-metric-total]').textContent = amounts.total;
+    if (amounts) {
+      gauge.querySelector('[data-metric-total]').textContent = amounts.total;
+    } else {
+      gauge.querySelector('[data-metric-free]').textContent = percentFormat.format((100 - percent) / 100);
+    }
   }
 
   function renderInstant(metrics) {
@@ -183,7 +186,6 @@
     renderGauge('memory', memoryAvailable ? used * 100 / total : null, memoryAvailable ? {
       total: display(total, totalItem.units),
       used: display(used, totalItem.units),
-      free: display(total - used, totalItem.units),
     } : null);
 
     const temperature = latestSeries(metrics.temperature);
@@ -202,7 +204,7 @@
       const minutes = Math.floor(uptime / 60);
       const parts = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60];
       uptimeReading.querySelectorAll('[data-time-part]').forEach((element, index) => {
-        element.textContent = parts[index];
+        element.textContent = String(parts[index]).padStart(2, '0');
       });
     }
   }
