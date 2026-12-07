@@ -1,5 +1,6 @@
 package br.com.scriptping.fiber;
 
+import br.com.scriptping.fiber.FiberInventory.ConnectionQuality;
 import br.com.scriptping.fiber.FiberInventory.Olt;
 import br.com.scriptping.fiber.FiberInventory.Onu;
 import br.com.scriptping.hosts.ManagedHost;
@@ -129,6 +130,7 @@ public class FiberController {
                    @RequestParam(defaultValue = "") List<String> groupId,
                    @RequestParam(defaultValue = "") List<String> hostId,
                    @RequestParam(defaultValue = "all") String onuStatus,
+                   @RequestParam(defaultValue = "") List<String> connection,
                    @RequestParam(defaultValue = "") List<String> mac,
                    @RequestParam(defaultValue = "") String pon,
                    @RequestParam(defaultValue = "") String search, Model model) {
@@ -145,7 +147,12 @@ public class FiberController {
             String label = macLabel(onu);
             if (label != null && !macSearch(label).isEmpty()) macOptions.putIfAbsent(macSearch(label), label);
         }
+        var connectionOptions = ConnectionQuality.values();
+        var selectedConnections = Arrays.stream(connectionOptions)
+            .filter(quality -> connection.contains(quality.name())).collect(Collectors.toSet());
+        boolean erpConfigured = inventory.erpConfigured();
         var filtered = clients.stream()
+            .filter(onu -> selectedConnections.isEmpty() || selectedConnections.contains(onu.connectionQuality()))
             .filter(onu -> selectedHosts.isEmpty() || selectedHosts.contains(onu.hostId()))
             .filter(onu -> selectedGroups.isEmpty() || byId.get(onu.hostId()).groups().stream()
                 .anyMatch(group -> selectedGroups.contains(group.id())))
@@ -158,15 +165,17 @@ public class FiberController {
             .filter(onu -> selectedMacs.isEmpty() || selectedMacs.contains(macSearch(macLabel(onu))))
             .filter(onu -> normalize(onu.mac()).contains(query) || normalize(onu.serialNumber()).contains(query)
                 || normalize(onu.description()).contains(query))
-            .sorted(Comparator.comparing((Onu onu) -> byId.get(onu.hostId()).name(), String.CASE_INSENSITIVE_ORDER))
+            .sorted(Comparator.comparing(onu -> onu.loginOrMac(erpConfigured), String.CASE_INSENSITIVE_ORDER))
             .toList();
         filterOptions(model, olts, selectedGroups, selectedHosts);
         model.addAttribute("onuStatus", Set.of("online", "offline").contains(onuStatus) ? onuStatus : "all");
+        model.addAttribute("connectionOptions", connectionOptions);
+        model.addAttribute("selectedConnections", selectedConnections);
         model.addAttribute("oltNames", byId);
         model.addAttribute("macOptions", macOptions);
         model.addAttribute("selectedMacs", selectedMacs);
         model.addAttribute("clients", filtered);
-        model.addAttribute("erpConfigured", inventory.erpConfigured());
+        model.addAttribute("erpConfigured", erpConfigured);
         model.addAttribute("historyPageSize", FiberInventory.HISTORY_PAGE_SIZE);
         return "fiber-clients";
     }

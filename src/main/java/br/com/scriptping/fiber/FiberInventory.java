@@ -57,9 +57,47 @@ public class FiberInventory {
     public record Olt(String id, String name, String ip, Long lastScan, String scanLabel,
                       List<ManagedHost.Choice> groups, String manufacturer, String model,
                       long onus, long online, long offline, Integer ponCount, long activePons) {}
+    public enum ConnectionQuality {
+        NORMAL("Normal", "color:var(--success)"),
+        ATTENTION("Atenção", "color:var(--warning)"),
+        CRITICAL("Crítico", "color:var(--error)"),
+        UNKNOWN("Sem informação", null);
+
+        private static final BigDecimal ATTENTION_THRESHOLD = BigDecimal.valueOf(-25);
+        private static final BigDecimal CRITICAL_THRESHOLD = BigDecimal.valueOf(-28);
+
+        private final String label;
+        private final String textStyle;
+
+        ConnectionQuality(String label, String textStyle) {
+            this.label = label;
+            this.textStyle = textStyle;
+        }
+
+        public String label() { return label; }
+        public String textStyle() { return textStyle; }
+
+        static ConnectionQuality fromSignal(BigDecimal signal) {
+            if (signal == null) return UNKNOWN;
+            if (signal.compareTo(CRITICAL_THRESHOLD) <= 0) return CRITICAL;
+            if (signal.compareTo(ATTENTION_THRESHOLD) <= 0) return ATTENTION;
+            return NORMAL;
+        }
+    }
+
     public record Onu(String hostId, String index, String mac, BigDecimal signal, String description,
                       String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin,
                       Long lastReadAt) {
+        public String loginOrMac(boolean showErpLogin) {
+            if (showErpLogin && erpLogin != null && !erpLogin.isBlank()) return erpLogin;
+            if (mac != null && !mac.isBlank()) return mac;
+            return serialNumber == null || serialNumber.isBlank() ? index : serialNumber;
+        }
+
+        public ConnectionQuality connectionQuality() {
+            return ConnectionQuality.fromSignal(signal);
+        }
+
         public String lastReadLabel() {
             return lastReadAt == null ? "—" : formatTime(lastReadAt);
         }

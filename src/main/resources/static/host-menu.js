@@ -45,7 +45,7 @@ window.HostMenu = (() => {
 
   function attach(link, container, {
     ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen,
-    availabilityUrl, onApConnection, onApLatency, onApDelete, onOltRefresh, onOltDelete, showWinBox = true
+    availabilityUrl, onApConnection, onApLatency, onApDelete, oltPanelUrl, onOltRefresh, onOltDelete, showWinBox = true
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
@@ -141,8 +141,9 @@ window.HostMenu = (() => {
         }
       }
     }
-    if (onOltRefresh || onOltDelete) {
+    if (oltPanelUrl || onOltRefresh || onOltDelete) {
       const olt = section('OLT');
+      if (oltPanelUrl) action(olt, 'Abrir painel', oltPanelUrl, 'window');
       if (onOltRefresh) action(olt, 'Atualizar', null, 'refresh', onOltRefresh);
       if (onOltDelete) {
         action(olt, 'Excluir', null, 'trash', onOltDelete).classList.add('equipment-action-danger');

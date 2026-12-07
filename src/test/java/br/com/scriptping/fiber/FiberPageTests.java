@@ -94,6 +94,38 @@ class FiberPageTests {
             .andExpect(content().string(not(containsString("Maria"))));
     }
 
+    @Test void filtersConnectionQualityUsingTheSameThresholdsAsRxTextColors() throws Exception {
+        var olt = new FiberInventory.Olt("42", "OLT principal", null, null, "", List.of(),
+            "Datacom", null, 5, 5, 0, 1, 1);
+        var normal = onuWithSignal("normal", "-24.99");
+        var attentionStart = onuWithSignal("attention-start", "-25");
+        var attentionEnd = onuWithSignal("attention-end", "-27.99");
+        var critical = onuWithSignal("critical", "-28");
+        var unknown = onuWithSignal("unknown", null);
+        when(inventory.olts()).thenReturn(List.of(olt));
+        when(inventory.clients()).thenReturn(List.of(normal, attentionStart, attentionEnd, critical, unknown));
+
+        mvc.perform(get("/clientes/fibra").param("connection", "NORMAL"))
+            .andExpect(model().attribute("clients", List.of(normal)))
+            .andExpect(content().string(containsString("style=\"color:var(--success)\"")));
+        mvc.perform(get("/clientes/fibra").param("connection", "ATTENTION"))
+            .andExpect(model().attribute("clients", List.of(attentionEnd, attentionStart)))
+            .andExpect(content().string(containsString("style=\"color:var(--warning)\"")));
+        mvc.perform(get("/clientes/fibra").param("connection", "CRITICAL"))
+            .andExpect(model().attribute("clients", List.of(critical)))
+            .andExpect(content().string(containsString("style=\"color:var(--error)\"")));
+        mvc.perform(get("/clientes/fibra").param("connection", "UNKNOWN"))
+            .andExpect(model().attribute("clients", List.of(unknown)));
+        mvc.perform(get("/clientes/fibra").param("connection", "NORMAL", "UNKNOWN"))
+            .andExpect(model().attribute("clients", List.of(normal, unknown)))
+            .andExpect(content().string(containsString("Pesquisar condição")));
+    }
+
+    private static FiberInventory.Onu onuWithSignal(String index, String signal) {
+        return new FiberInventory.Onu("42", index, null, signal == null ? null : new BigDecimal(signal),
+            null, "1/1/1", null, true, "UP", null, null, null);
+    }
+
     @Test void linksErpLoginToTheClientDialogAndServesItsHistory() throws Exception {
         var olt = new FiberInventory.Olt("42", "OLT principal", null, null, "", List.of(),
             "Datacom", null, 1, 1, 0, 1, 1);

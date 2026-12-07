@@ -10,9 +10,10 @@
     <form th:replace="~{design-system :: queryFilterForm('fiber-filters', @{/clientes/fibra}, 'Filtros de Clientes Fibra', ~{fiber-clients :: filterFields})}"></form>
     <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
     <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>
-    <section class="card availability-host-section" aria-labelledby="fiber-title">
+    <section class="card availability-host-section" aria-labelledby="fiber-title"
+             th:style="${erpConfigured ? '--data-table-min-width:1160px' : '--data-table-min-width:1000px'}">
       <div th:replace="~{design-system :: tableHeading('fiber-title', 'ONUs', 'network', 'fiber-rows')}"></div>
-      <div th:replace="~{design-system :: dataTable('ONUs', ~{fiber-clients :: sections})}"></div>
+      <div th:replace="~{design-system :: dataTableRegion('ONUs', ~{fiber-clients :: sections}, 'hosts-table system-data-table-fixed', '', null, false)}"></div>
       <div class="table-selection-footer">
         <form th:if="${isAdmin}" id="fiber-delete-form" th:action="@{/clientes/fibra/excluir}" method="post">
           <button id="fiber-delete" type="submit" class="system-button system-button-danger" disabled>
@@ -28,6 +29,7 @@
 <dialog th:replace="~{design-system :: standardModal('fiber-client-dialog', null, 'Cliente Fibra',
     null, 'fiber-client-close', null, ~{}, 'fiber-client-scroll', ~{fiber-clients :: clientBody},
     null, ~{fiber-clients :: clientActions})}"></dialog>
+<th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>
 <template th:remove="all">
   <th:block th:fragment="filterFields">
     <th:block th:replace="~{fiber-olts :: hostFilter}"></th:block>
@@ -36,15 +38,33 @@
       <option th:each="entry : ${macOptions}" th:value="${entry.key}" th:text="${entry.value}"
               th:selected="${selectedMacs.contains(entry.key)}"></option>
     </template>
+    <div th:replace="~{multi-picker :: checklist('fiber-connection', 'Conexão', 'activity', 'Todas as conexões', 'Pesquisar condição')}"></div>
+    <template id="fiber-connection-source">
+      <option th:each="quality : ${connectionOptions}" th:value="${quality.name()}"
+              th:text="${quality.label()}" th:selected="${selectedConnections.contains(quality)}"></option>
+    </template>
     <th:block th:replace="~{fiber-olts :: onuStatusFilter}"></th:block>
   </th:block>
   <th:block th:fragment="sections">
+    <colgroup>
+      <col th:if="${isAdmin}" style="width:42px">
+      <col th:if="${erpConfigured}">
+      <col th:style="${erpConfigured ? 'width:155px' : null}">
+      <col>
+      <col style="width:116px">
+      <col>
+      <col style="width:122px">
+      <col style="width:69px">
+      <col style="width:147px">
+      <col style="width:145px">
+    </colgroup>
     <thead><tr>
       <th th:if="${isAdmin}" scope="col" class="table-selection-cell" data-sort-disabled>
         <input id="fiber-select-all" type="checkbox" aria-label="Selecionar todas as ONUs desta página" disabled>
       </th>
-      <th th:if="${erpConfigured}" scope="col">Login</th>
-      <th scope="col">MAC</th>
+      <th th:if="${erpConfigured}" scope="col" aria-sort="ascending">Login/MAC</th>
+      <th scope="col" th:attr="aria-sort=${erpConfigured ? null : 'ascending'}"
+          th:text="${erpConfigured ? 'MAC' : 'Login/MAC'}"></th>
       <th scope="col">OLT</th>
       <th scope="col">Interface PON</th>
       <th scope="col">Descrição</th>
@@ -62,18 +82,21 @@
         <td th:if="${erpConfigured}">
           <a class="system-table-link" aria-haspopup="dialog" aria-controls="fiber-client-dialog"
              th:href="@{/api/clients/fiber/details(hostId=${onu.hostId},index=${onu.index})}"
-             th:text="${onu.erpLogin ?: (onu.mac ?: (onu.serialNumber ?: onu.index))}"></a>
+             th:text="${onu.loginOrMac(erpConfigured)}"></a>
         </td>
         <td>
           <a th:unless="${erpConfigured}" class="system-table-link" aria-haspopup="dialog" aria-controls="fiber-client-dialog"
              th:href="@{/api/clients/fiber/details(hostId=${onu.hostId},index=${onu.index})}"
-             th:text="${onu.mac ?: (onu.serialNumber ?: onu.index)}"></a>
+             th:text="${onu.loginOrMac(erpConfigured)}"></a>
           <th:block th:if="${erpConfigured}" th:text="${onu.mac ?: (onu.serialNumber ?: '—')}"></th:block>
         </td>
-        <td><a class="system-table-link" th:href="@{/olt/{id}(id=${onu.hostId})}" th:text="${oltNames[onu.hostId].name}"></a></td>
+        <td th:attr="data-sort-value=${oltNames[onu.hostId].name}"><a class="system-table-link" th:href="@{/disponibilidade(hostId=${onu.hostId})}" aria-haspopup="menu"
+               th:attr="data-olt-host-link=${onu.hostId},data-management-ip=${oltNames[onu.hostId].ip},data-olt-panel=@{/olt/{id}(id=${onu.hostId})}"
+               th:text="${oltNames[onu.hostId].name}"></a></td>
         <td th:text="${onu.pon ?: '—'}"></td>
         <td th:text="${onu.description ?: '—'}"></td>
-        <td th:attr="data-sort-value=${onu.signal}" th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
+        <td th:attr="data-sort-value=${onu.signal}" th:style="${onu.connectionQuality().textStyle()}"
+            th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
         <td th:text="${onu.vlan ?: '—'}"></td>
         <td th:text="${onu.operationalState ?: '—'}"
             th:title="${onu.present ? null : 'ONU ausente no último escaneamento da OLT'}"

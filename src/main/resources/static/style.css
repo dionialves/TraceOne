@@ -1,7 +1,7 @@
 @import url("/design-tokens.css?v=20261201-equipment");
 @import url("/modal-tabs.css?v=20261203-standard-tabs");
 @import url("/pagination.css?v=20261127-table-states");
-@import url("/data-table.css?v=20261129-breadcrumb-color");
+@import url("/data-table.css?v=20261207-client-column-widths");
 @import url("/signal-indicators.css");
 
 * {

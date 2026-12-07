@@ -24,6 +24,16 @@
   vertical-align:middle;
   white-space:nowrap;
 }
+.system-data-table-fixed {
+  table-layout:fixed;
+}
+.system-data-table-fixed :is(th, td).table-selection-cell {
+  padding-inline:12px;
+}
+.system-data-table-fixed > tbody:not(.system-table-state) > tr > :is(th, td):not(.table-selection-cell) {
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
 .system-data-table thead {
   background:var(--data-table-header-background, #142636);
 }

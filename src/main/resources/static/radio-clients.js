@@ -261,6 +261,20 @@
         cell.textContent = value;
         return cell;
       });
+      if (v.apId && v.ap) {
+        const apLink = document.createElement('a');
+        apLink.className = 'system-table-link';
+        apLink.href = `/ap/${encodeURIComponent(v.apId)}`;
+        apLink.textContent = v.ap;
+        apLink.title = v.ap;
+        cells[0].replaceChildren(apLink);
+        window.HostMenu.attach(apLink, cells[0], {
+          hostId: v.apId,
+          fallbackUrl: apLink.href,
+          availabilityUrl: `/disponibilidade?hostId=${encodeURIComponent(v.apId)}`,
+          canConfigure: Boolean($('host-dialog')),
+        });
+      }
       addSignalBars(cells[3], client.latest);
       cells[3].dataset.connection = v.status;
       row.append(...cells);

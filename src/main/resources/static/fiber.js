@@ -28,6 +28,13 @@
       });
     }
 
+    if (document.getElementById('fiber-connection-source')) {
+      picker('fiber-connection', 'fiber-connection-source', 'connection', 'Todas as conexões', undefined, {
+        preserveSelection: true,
+        selectedLabel: 'condições selecionadas',
+      });
+    }
+
     const initialQuery = new URLSearchParams(new FormData(filters)).toString();
     const submitChangedFilters = () => {
       if (new URLSearchParams(new FormData(filters)).toString() !== initialQuery) {
@@ -197,6 +204,20 @@
       if (!count || !window.confirm(`Deseja excluir ${count} ONU(s) selecionada(s) e todo o histórico de escaneamentos?`)) event.preventDefault();
     });
   }
+
+  // Initialize the menu on demand so large ONU lists only create menus for opened rows.
+  document.getElementById('fiber-rows')?.addEventListener('click', event => {
+    const link = event.target.closest('[data-olt-host-link]');
+    if (!link || link.hasAttribute('aria-expanded')) return;
+    window.HostMenu.attach(link, link.parentElement, {
+      hostId: link.dataset.oltHostLink,
+      ip: link.dataset.managementIp,
+      availabilityUrl: link.href,
+      fallbackUrl: link.href,
+      oltPanelUrl: link.dataset.oltPanel,
+      canConfigure: Boolean(document.getElementById('host-dialog')),
+    });
+  }, { capture: true });
 
   const oltActions = document.getElementById('olt-actions');
   if (oltActions) {
