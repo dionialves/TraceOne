@@ -51,18 +51,13 @@ class RadioClientPageTests {
             .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(1));
     }
 
-    @Test void bindingStartsAtConfirmationEvenIfAnOlderClientSendsADate() throws Exception {
-        long before = System.currentTimeMillis();
+    @Test void bindingConfirmationSavesTheLoginForFutureCollections() throws Exception {
         mvc.perform(post("/api/clients/radio/client-1/binding")
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
                 .contentType("application/json")
-                .content("{\"login\":\"alice\",\"confirm\":true,\"from\":1}"))
+                .content("{\"login\":\"alice\",\"confirm\":true}"))
             .andExpect(status().isOk());
-        var start = org.mockito.ArgumentCaptor.forClass(Long.class);
-        org.mockito.Mockito.verify(clients).manual(org.mockito.ArgumentMatchers.eq("client-1"),
-            org.mockito.ArgumentMatchers.eq("alice"), start.capture(), org.mockito.ArgumentMatchers.eq("user"),
-            org.mockito.ArgumentMatchers.eq(true));
-        assertThat(start.getValue()).isBetween(before, System.currentTimeMillis());
+        org.mockito.Mockito.verify(clients).manual("client-1", "alice", true);
     }
 
     @Test void browserVisitPersistenceEndpointHasBeenRemoved() throws Exception {

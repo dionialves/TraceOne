@@ -28,13 +28,13 @@ class RadioClientAssessmentTaskTests {
     @BeforeEach void setup() throws Exception {
         aps = mock(AccessPointService.class); latency = mock(LatencyAssessmentService.class); clients = mock(RadioClientService.class);
         now = new AtomicLong(100000); clock = mock(Clock.class); when(clock.millis()).thenAnswer(c -> now.get());
-        task = new RadioClientAssessmentTask(aps, latency, clients, 2, 10000, clock, millis -> now.addAndGet(millis));
+        task = new RadioClientAssessmentTask(aps, latency, clients, clock, millis -> now.addAndGet(millis));
         details = new ArrayList<>(); context = new ScheduledTask.Context("execution", details::add);
         when(latency.ready()).thenReturn(true);
         when(aps.list()).thenReturn(List.of(ap("one", true), ap("two", true)));
-        when(latency.prepare(anyString())).thenAnswer(c -> prepared(c.getArgument(0), true));
-        when(aps.read(anyString(), eq("wireless"), isNull())).thenAnswer(c -> snapshot());
-        when(latency.startPrepared(any(), eq(30), eq("task:execution"))).thenAnswer(c -> view(c.getArgument(0), false));
+        when(latency.prepareScheduled(anyString())).thenAnswer(c -> prepared(c.getArgument(0), true));
+        when(aps.read(anyString(), eq("wireless"), isNull(), eq(false))).thenAnswer(c -> snapshot());
+        when(latency.startScheduled(any(), eq(30), eq("task:execution"))).thenAnswer(c -> view(c.getArgument(0), false));
         when(latency.read(anyString(), anyString(), eq("task:execution"))).thenAnswer(c -> view(prepared(c.getArgument(0), true), true));
         when(latency.measurements(any())).thenCallRealMethod();
     }
@@ -61,10 +61,10 @@ class RadioClientAssessmentTaskTests {
         var result = task.execute(Map.of(), context);
         assertThat(result.partial()).isFalse();
         var batches = org.mockito.ArgumentCaptor.forClass(RadioCollection.Batch.class);
-        verify(clients, times(2)).persistCollection(batches.capture(), anyList());
+        verify(clients, times(2)).persistCollection(batches.capture());
         for (var batch : batches.getAllValues()) {
-            assertThat(batch.samples()).hasSize(4);
-            assertThat(batch.samples().getLast().at() - batch.samples().getFirst().at()).isEqualTo(30000);
+            assertThat(batch.samples()).hasSize(30);
+            assertThat(batch.samples().getLast().at() - batch.samples().getFirst().at()).isEqualTo(29000);
             assertThat(batch.tests()).singleElement().satisfies(t -> {
                 assertThat(t.data().get("total")).isEqualTo(30); assertThat(t.data().get("latency")).isEqualTo(2d);
             });
@@ -73,32 +73,32 @@ class RadioClientAssessmentTaskTests {
         }
         var ordered = inOrder(latency, clients);
         ordered.verify(latency).reserve("one", "task:execution");
-        ordered.verify(clients).persistCollection(argThat(b -> b.host().equals("one")), anyList());
+        ordered.verify(clients).persistCollection(argThat(b -> b.host().equals("one")));
         ordered.verify(latency).stop("one", "one", "task:execution");
         ordered.verify(latency).release("one", "task:execution");
         ordered.verify(latency).reserve("two", "task:execution");
         assertThat(details.stream().filter(d -> d.state().equals("COMPLETED"))).hasSize(2);
     }
     @Test void failedApDoesNotStopRemainingInventory() throws Exception {
-        when(latency.prepare("one")).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
+        when(latency.prepareScheduled("one")).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
         assertThat(task.execute(Map.of(), context).partial()).isTrue();
-        verify(clients).persistCollection(argThat(b -> b.host().equals("two")), anyList());
+        verify(clients).persistCollection(argThat(b -> b.host().equals("two")));
         verify(latency).release("one", "task:execution");
         assertThat(details).anyMatch(d -> d.hostId().equals("one") && d.state().equals("FAILED"));
     }
     @Test void unavailableIxcPreservesObservationsButReportsMissingLatency() throws Exception {
         when(aps.list()).thenReturn(List.of(ap("one", true)));
-        when(latency.prepare("one")).thenAnswer(c -> prepared("one", false));
+        when(latency.prepareScheduled("one")).thenAnswer(c -> prepared("one", false));
         when(latency.read(anyString(), anyString(), anyString())).thenAnswer(c -> view(prepared("one", false), true));
         assertThat(task.execute(Map.of(), context).partial()).isTrue();
         var batch = org.mockito.ArgumentCaptor.forClass(RadioCollection.Batch.class);
-        verify(clients).persistCollection(batch.capture(), eq(List.of()));
+        verify(clients).persistCollection(batch.capture());
         assertThat(batch.getValue().samples().getFirst().observedLogins()).isEmpty();
         assertThat(batch.getValue().tests()).isEmpty();
         assertThat(details.getLast().message()).contains("IXC indisponível");
     }
     @Test void interruptionStopsProbesReleasesApAndDoesNotPersistIncompleteBatch() throws Exception {
-        var interrupted = new RadioClientAssessmentTask(aps, latency, clients, 2, 10000, clock,
+        var interrupted = new RadioClientAssessmentTask(aps, latency, clients, clock,
             millis -> { throw new InterruptedException(); });
         assertThatThrownBy(() -> interrupted.execute(Map.of(), context)).isInstanceOf(InterruptedException.class);
         verify(latency).stop("one", "one", "task:execution"); verify(latency).release("one", "task:execution");
@@ -111,18 +111,20 @@ class RadioClientAssessmentTaskTests {
         verify(aps, never()).list(); verifyNoInteractions(clients);
     }
     @Test void failureToPersistIsReportedAndDoesNotRepeatMeasurements() throws Exception {
-        doThrow(new IllegalStateException("database offline")).when(clients).persistCollection(any(), anyList());
+        doThrow(new IllegalStateException("database offline")).when(clients).persistCollection(any());
         assertThatThrownBy(() -> task.execute(Map.of(), context)).isInstanceOf(IllegalStateException.class);
-        verify(latency, times(2)).startPrepared(any(), eq(30), anyString());
+        verify(latency, times(2)).startScheduled(any(), eq(30), anyString());
         verify(latency).release("one", "task:execution"); verify(latency).release("two", "task:execution");
         assertThat(details.stream().filter(d -> d.state().equals("FAILED"))).hasSize(2);
     }
     @Test void staleSnapshotsCannotManufactureHistoricalCoverage() throws Exception {
         when(aps.list()).thenReturn(List.of(ap("one", true)));
-        var stale = snapshot(); when(aps.read(anyString(), eq("wireless"), isNull())).thenReturn(stale);
+        var stale = snapshot();
+        when(aps.read(anyString(), eq("wireless"), isNull(), eq(false))).thenAnswer(call ->
+            new EquipmentProvider.Snapshot(stale.measuredAt() + 1, stale.rows(), null));
         assertThat(task.execute(Map.of(), context).partial()).isTrue();
         var batch = org.mockito.ArgumentCaptor.forClass(RadioCollection.Batch.class);
-        verify(clients).persistCollection(batch.capture(), anyList());
+        verify(clients).persistCollection(batch.capture());
         assertThat(batch.getValue().samples()).hasSize(1);
     }
     @Test void unavailableAndBusyApsAreReportedWithoutChangingClientRecords() {

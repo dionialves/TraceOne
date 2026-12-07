@@ -64,7 +64,7 @@ class AccessPointTests {
     }
     @Test void inventoryChangesPreserveClassificationAndKnownReadings() {
         service.define(List.of("42"));
-        repository.observation("42", "Radio", 0, 123);
+        repository.wirelessObservation("42", new EquipmentProvider.Snapshot(123, List.of(), null));
         local(new Host("42", "Novo nome", "192.0.2.43", List.of()));
         when(inventory.hosts()).thenReturn(List.of(new Host("42", "Novo nome", "192.0.2.43", List.of())));
         assertEquals("Novo nome", service.list().getFirst().name());
@@ -92,7 +92,7 @@ class AccessPointTests {
         when(provider.read(host, "wireless", null)).thenReturn(new EquipmentProvider.Snapshot(124, List.of(), "Indisponível"));
         service.read("42", "wireless", null);
         assertEquals(1, repository.all().getFirst().connectedClients());
-        assertEquals(123L, repository.all().getFirst().lastCollectedAt());
+        assertNull(repository.all().getFirst().lastCollectedAt());
     }
     @Test void servesLatestValidWirelessReadingWithoutConnectingToEquipment() throws Exception {
         service.define(List.of("42"));
@@ -118,36 +118,6 @@ class AccessPointTests {
             .andExpect(jsonPath("$.measuredAt").value(125))
             .andExpect(jsonPath("$.rows").isEmpty());
     }
-    @Test void reconstructsSavedWirelessFromLatestRadioObservationForTheAp() throws Exception {
-        service.define(List.of("42"));
-        db.update("INSERT INTO radio_client(id, login, created_at) VALUES ('client-a', 'cliente.pppoe', 1), ('client-b', NULL, 1)");
-        db.update("""
-            INSERT INTO radio_visit(id, host_id, host_name, owner_id, started_at, touched_at)
-            VALUES ('visit-42', '42', 'AP', 'owner', 1, 200), ('visit-43', '43', 'Outro AP', 'owner', 1, 300)
-            """);
-        db.update("""
-            INSERT INTO radio_observation(id, visit_id, client_id, mac, measured_at, raw_data) VALUES
-            ('obs-a', 'visit-42', 'client-a', 'AA:BB:CC:DD:EE:FF', 200, '{"quality-severity":"2","avg-signal":"-75"}'),
-            ('obs-b', 'visit-42', 'client-b', 'AA:BB:CC:DD:EE:00', 199, '{"quality-severity":"3"}'),
-            ('obs-c', 'visit-43', 'client-a', 'AA:BB:CC:DD:EE:FF', 300, '{"quality-severity":"0"}')
-            """);
-        clearInvocations(provider, inventory);
-        mvc.perform(get("/api/ap/42/latest"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.connectedClients").value(1))
-            .andExpect(jsonPath("$.wireless.measuredAt").value(200))
-            .andExpect(jsonPath("$.wireless.rows.length()").value(1))
-            .andExpect(jsonPath("$.wireless.rows[0]['recorded-login']").value("cliente.pppoe"))
-            .andExpect(jsonPath("$.wireless.rows[0]['quality-severity']").value("2"));
-        verifyNoInteractions(provider, inventory);
-
-        repository.wirelessObservation("42", new EquipmentProvider.Snapshot(201, List.of(), null));
-        mvc.perform(get("/api/ap/42/latest"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.wireless.measuredAt").value(201))
-            .andExpect(jsonPath("$.wireless.rows").isEmpty());
-    }
-
     @Test void opensSavedPanelWithoutEquipmentOrInventoryAccess() throws Exception {
         service.define(List.of("42"));
         service.save("42", valid);

@@ -62,8 +62,16 @@ public class LatencyAssessmentService {
     public synchronized void release(String host, String owner) { reservations.remove(host, owner); }
     public List<Target> targets(String host) { return prepare(host).targets(); }
     public Prepared prepare(String host) {
+        return prepare(host, false);
+    }
+
+    public Prepared prepareScheduled(String host) {
+        return prepare(host, true);
+    }
+
+    private Prepared prepare(String host, boolean scheduled) {
         var ap = aps.host(host);
-        var snapshot = aps.read(host, "wireless", null);
+        var snapshot = scheduled ? aps.read(host, "wireless", null, false) : aps.read(host, "wireless", null);
         if (snapshot.warning() != null && !snapshot.warning().isBlank())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, snapshot.warning());
         // The scheduled radio collection also uses this preparation. Capture overview once per assessment.
@@ -82,7 +90,7 @@ public class LatencyAssessmentService {
                     "", "MAC ausente ou inválido; não foi possível consultar o IP."));
             }
         }
-        if (macs.size() + unidentified.size() > 255) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+        if (!scheduled && macs.size() + unidentified.size() > 255) throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
             "A avaliação suporta até 255 clientes por AP.");
         List<IxcClient.Login> logins = List.of();
         String warning = null;
@@ -94,8 +102,10 @@ public class LatencyAssessmentService {
         for (String mac : macs) {
             var matches = logins.stream().filter(l -> mac.equals(l.mac)).toList();
             var ips = matches.stream().map(l -> l.ip.strip()).filter(ClientPingSessions::isIpv4).distinct().toList();
-            String name = matches.stream().map(l -> l.pppoe).filter(n -> !n.isBlank()).findFirst().orElse(mac);
+            var names = matches.stream().map(l -> l.pppoe.strip()).filter(n -> !n.isBlank()).distinct().toList();
+            String name = names.size() == 1 ? names.getFirst() : mac;
             result.add(new Target(name, mac, ips.size() == 1 ? ips.getFirst() : "",
+                scheduled && names.size() != 1 ? "Sem login IXC inequívoco." :
                 ips.size() == 1 ? null : warning != null ? warning : ips.isEmpty()
                     ? "Sem IPv4 válido no IXC." : "Mais de um IPv4 no IXC."));
         }
@@ -113,6 +123,14 @@ public class LatencyAssessmentService {
         return startPrepared(prepare(host), packets, owner);
     }
     public synchronized View startPrepared(Prepared prepared, int packets, String owner) {
+        return startPrepared(prepared, packets, owner, true);
+    }
+
+    public synchronized View startScheduled(Prepared prepared, int packets, String owner) {
+        return startPrepared(prepared, packets, owner, false);
+    }
+
+    private View startPrepared(Prepared prepared, int packets, String owner, boolean includeAp) {
         String host = prepared.host();
         if (!Set.of(5, 10, 30, 60).contains(packets))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione 5, 10, 30 ou 60 pacotes.");
@@ -124,14 +142,23 @@ public class LatencyAssessmentService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe uma avaliação em andamento neste AP.");
         if (reservations.containsKey(host) && !owner.equals(reservations.get(host)))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "AP reservado para avaliação agendada.");
-        var targets = prepared.targets();
-        if (targets.getFirst().warning() != null)
+        var targets = new ArrayList<>(includeAp ? prepared.targets() : prepared.targets().subList(1, prepared.targets().size()));
+        if (includeAp && targets.getFirst().warning() != null)
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, targets.getFirst().warning());
         long start = clock.millis(), end = start + packets * 1000L + 30000;
         var probes = new ArrayList<String>();
         try {
-            for (var target : targets) probes.add(target.warning() == null
-                ? pings.startPackets(host, owner, target.ip(), packets, end).id() : "");
+            for (int i = 0; i < targets.size(); i++) {
+                var target = targets.get(i);
+                try {
+                    probes.add(target.warning() == null
+                        ? pings.startPackets(host, owner, target.ip(), packets, end).id() : "");
+                } catch (ResponseStatusException error) {
+                    if (includeAp || error.getStatusCode().value() != 503) throw error;
+                    targets.set(i, new Target(target.name(), target.mac(), target.ip(), error.getReason()));
+                    probes.add("");
+                }
+            }
         } catch (RuntimeException error) {
             probes.stream().filter(p -> !p.isEmpty()).forEach(p -> pings.stop(p, host, owner));
             collector.refreshClientPings();

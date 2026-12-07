@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions">
   <script src="/host-menu.js?v=20261207-olt-panel-option" defer></script>
   <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: resources}"></th:block>
-  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261207-ap-host-menu" defer></script>
+  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261207-scheduled-collections" defer></script>
 </head><body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('radio-clients')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>

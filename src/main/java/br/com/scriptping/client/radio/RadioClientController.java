@@ -1,6 +1,5 @@
 package br.com.scriptping.client.radio;
 
-import java.security.Principal;
 import java.util.*;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -30,8 +29,8 @@ public class RadioClientController {
     }
     public record Binding(String login, boolean confirm) {}
     @PostMapping("/api/clients/radio/{id}/binding") @ResponseBody
-    public Object bind(@PathVariable String id, @RequestBody Binding request, Principal operator) {
-        return clients.manual(id, request.login(), System.currentTimeMillis(), operator.getName(), request.confirm());
+    public Object bind(@PathVariable String id, @RequestBody Binding request) {
+        return clients.manual(id, request.login(), request.confirm());
     }
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class) @ResponseBody
     public org.springframework.http.ResponseEntity<?> error(org.springframework.web.server.ResponseStatusException error) {

@@ -4,11 +4,9 @@ import br.com.scriptping.accesspoint.*;
 import br.com.scriptping.equipment.EquipmentProvider;
 import br.com.scriptping.ixc.IxcClient;
 import br.com.scriptping.scheduling.ScheduledTask;
-import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.*;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -18,21 +16,21 @@ public class RadioClientAssessmentTask implements ScheduledTask {
     private final AccessPointService aps;
     private final LatencyAssessmentService latency;
     private final RadioClientService clients;
-    private final int minimum;
-    private final long coverage;
+    private static final int SAMPLES = 30;
+    private static final long INTERVAL_MS = 1000;
     private final Clock clock;
     private final Sleeper sleeper;
     @FunctionalInterface interface Sleeper { void sleep(long millis) throws InterruptedException; }
+
     @org.springframework.beans.factory.annotation.Autowired
-    public RadioClientAssessmentTask(AccessPointService aps, LatencyAssessmentService latency, RadioClientService clients,
-        @Value("${radio.history.minimum-readings:2}") int minimum,
-        @Value("${radio.history.minimum-duration-ms:10000}") long coverage) {
-        this(aps, latency, clients, minimum, coverage, Clock.systemUTC(), Thread::sleep);
+    public RadioClientAssessmentTask(AccessPointService aps, LatencyAssessmentService latency, RadioClientService clients) {
+        this(aps, latency, clients, Clock.systemUTC(), Thread::sleep);
     }
+
     RadioClientAssessmentTask(AccessPointService aps, LatencyAssessmentService latency, RadioClientService clients,
-        int minimum, long coverage, Clock clock, Sleeper sleeper) {
-        this.aps = aps; this.latency = latency; this.clients = clients; this.minimum = Math.max(2, minimum);
-        this.coverage = Math.max(0, coverage); this.clock = clock; this.sleeper = sleeper;
+                              Clock clock, Sleeper sleeper) {
+        this.aps = aps; this.latency = latency; this.clients = clients;
+        this.clock = clock; this.sleeper = sleeper;
     }
     @Override public String key() { return "radio-client-assessment"; }
     @Override public String label() { return "Avaliação de Cliente Rádio"; }
@@ -75,72 +73,108 @@ public class RadioClientAssessmentTask implements ScheduledTask {
         latency.reserve(ap.hostId(), owner);
         LatencyAssessmentService.View view = null;
         try {
-            var prepared = latency.prepare(ap.hostId());
-            if (prepared.targets().size() == 1) return Outcome.completed("Nenhum cliente wireless conectado. Registros anteriores preservados.");
-            var samples = new LinkedHashMap<String, RadioCollection.Sample>();
-            observe(samples, prepared.snapshot(), prepared.logins());
-            long firstAt = prepared.snapshot().measuredAt(), nextRead = clock.millis() + 10000;
-            long windowEnd = clock.millis() + Math.max(30000, Math.max(coverage, (minimum - 1L) * 10000));
-            view = latency.startPrepared(prepared, 30, owner);
-            long deadline = Math.max(view.endsAt(), windowEnd) + 15000;
-            boolean readFailure = false;
-            while (true) {
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                long now = clock.millis();
-                if (now >= nextRead) {
-                    try {
-                        var snapshot = aps.read(ap.hostId(), "wireless", null);
-                        if (snapshot.warning() != null && !snapshot.warning().isBlank()) readFailure = true;
-                        else observe(samples, snapshot, prepared.logins());
-                    } catch (ResponseStatusException error) { readFailure = true; }
-                    nextRead = clock.millis() + 10000;
-                }
-                view = latency.read(ap.hostId(), view.id(), owner);
-                if ((view.completed() || view.failed()) && clock.millis() >= windowEnd) break;
-                if (clock.millis() >= deadline) break;
-                sleeper.sleep(1000);
+            var prepared = latency.prepareScheduled(ap.hostId());
+            var initial = prepared.snapshot();
+            var targets = new LinkedHashMap<String, List<IxcClient.Login>>();
+            for (var row : initial.rows()) {
+                String mac = connectedMac(row);
+                if (mac != null) targets.putIfAbsent(mac, new ArrayList<>());
             }
-            long touched = clock.millis();
+            for (var login : prepared.logins()) {
+                if (targets.containsKey(login.mac)) targets.get(login.mac).add(login);
+            }
+            if (prepared.targets().size() == 1) {
+                clients.persistCollection(new RadioCollection.Batch(executionId, ap.hostId(), ap.name(),
+                    clock.millis(), List.of(), List.of(), List.of(), initial));
+                return Outcome.completed("Nenhum cliente wireless conectado.");
+            }
+
+            var discovered = new LinkedHashMap<String, RadioCollection.Sample>();
+            observe(discovered, initial, targets);
+            var samples = new LinkedHashMap<String, RadioCollection.Sample>();
+            EquipmentProvider.Snapshot latest = initial;
+            view = latency.startScheduled(prepared, SAMPLES, owner);
+            long nextRead = clock.millis() + INTERVAL_MS;
+            boolean readFailure = false;
+            for (int round = 0; round < SAMPLES; round++) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                long wait = nextRead - clock.millis();
+                if (wait > 0) sleeper.sleep(wait);
+                nextRead = clock.millis() + INTERVAL_MS;
+                try {
+                    var snapshot = aps.read(ap.hostId(), "wireless", null, false);
+                    if ((snapshot.warning() == null || snapshot.warning().isBlank())
+                            && snapshot.measuredAt() > latest.measuredAt()) {
+                        latest = snapshot;
+                        observe(samples, snapshot, targets);
+                    } else readFailure = true;
+                } catch (ResponseStatusException error) {
+                    readFailure = true;
+                }
+            }
+            while (!view.completed() && !view.failed()) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                view = latency.read(ap.hostId(), view.id(), owner);
+                if (!view.completed() && !view.failed()) sleeper.sleep(INTERVAL_MS);
+            }
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (latest == initial) throw new IllegalStateException("Nenhuma rodada wireless válida.");
+
             var captured = List.copyOf(samples.values());
             var measured = latency.measurements(view);
-            var batch = new RadioCollection.Batch(UUID.nameUUIDFromBytes((executionId + "/" + ap.hostId()).getBytes(StandardCharsets.UTF_8)).toString(),
-                ap.hostId(), ap.name(), owner, firstAt, touched, captured, measured);
-            clients.persistCollection(batch, prepared.logins());
-            var byMac = new LinkedHashMap<String, List<RadioCollection.Sample>>();
-            captured.forEach(sample -> byMac.computeIfAbsent(sample.mac(), key -> new ArrayList<>()).add(sample));
-            long eligible = byMac.values().stream().filter(list -> list.size() >= minimum
-                && list.getLast().at() - list.getFirst().at() >= coverage).count();
-            long noIp = prepared.targets().stream().filter(t -> !t.mac().isBlank() && t.warning() != null).count();
-            long noMeasurement = Math.max(0, byMac.size() - measured.size());
-            long ambiguous = byMac.values().stream().filter(list -> list.stream().anyMatch(sample -> sample.observedLogins().size() > 1)).count();
-            boolean partial = !prepared.ixcAvailable() || readFailure || view.failed() || !view.completed()
-                || eligible < byMac.size() || noMeasurement > 0 || ambiguous > 0
-                || view.results().stream().anyMatch(result -> result.target().warning() == null
-                    && result.samples().stream().filter(point -> point.loss() != null).count() < 30)
-                || prepared.targets().stream().anyMatch(t -> t.warning() != null);
-            return new Outcome(partial, byMac.size() + " clientes observados; " + eligible + " com coleta histórica válida; "
-                + measured.size() + " com medição ICMP; " + noIp + " sem IP válido; " + noMeasurement + " sem medição; " + ambiguous + " com identidade ambígua."
-                + (!prepared.ixcAvailable() ? " Consulta ao IXC indisponível; vínculos existentes preservados." : "")
-                + (readFailure ? " Houve falha em leituras wireless adicionais." : "")
-                + (view.failed() || !view.completed() ? " Avaliação de latência incompleta." : ""));
+            var batch = new RadioCollection.Batch(executionId, ap.hostId(), ap.name(), clock.millis(),
+                List.copyOf(discovered.values()), captured, measured, withLogins(latest, targets));
+            clients.persistCollection(batch);
+            var counts = new HashMap<String, Integer>();
+            captured.forEach(sample -> counts.merge(sample.mac(), 1, Integer::sum));
+            long complete = counts.values().stream().filter(count -> count == SAMPLES).count();
+            boolean partial = !prepared.ixcAvailable() || readFailure || view.failed() || complete < targets.size()
+                || prepared.targets().stream().skip(1).anyMatch(target -> target.warning() != null)
+                || view.results().stream().anyMatch(result -> result.target().warning() != null
+                    || result.samples().stream().filter(point -> point.loss() != null).count() < SAMPLES);
+            return new Outcome(partial, targets.size() + " clientes identificados; " + counts.size() + " com leitura wireless; "
+                + complete + " com 30 amostras; " + measured.size() + " com medição ICMP."
+                + (!prepared.ixcAvailable() ? " Consulta ao IXC indisponível." : "")
+                + (readFailure ? " Houve rodadas wireless sem leitura válida." : "")
+                + (view.failed() ? " Avaliação de latência incompleta." : ""));
         } finally {
             try { if (view != null) latency.stop(ap.hostId(), view.id(), owner); }
             finally { latency.release(ap.hostId(), owner); }
         }
     }
-    private void observe(Map<String, RadioCollection.Sample> samples, EquipmentProvider.Snapshot snapshot, List<IxcClient.Login> logins) {
+
+    private static String connectedMac(Map<String, String> row) {
+        if ("disconnected".equals(row.get("connection-status"))) return null;
+        try { return IxcClient.normalizeMac(row.get("mac-address")); }
+        catch (ResponseStatusException invalid) { return null; }
+    }
+
+    private static List<String> loginNames(List<IxcClient.Login> matches) {
+        return matches.stream().map(login -> login.pppoe.strip()).filter(name -> !name.isBlank()).distinct().toList();
+    }
+
+    private void observe(Map<String, RadioCollection.Sample> samples, EquipmentProvider.Snapshot snapshot,
+                         Map<String, List<IxcClient.Login>> targets) {
         for (var row : snapshot.rows()) {
-            if ("disconnected".equals(row.get("connection-status"))) continue;
-            String mac;
-            try { mac = IxcClient.normalizeMac(row.get("mac-address")); }
-            catch (ResponseStatusException invalid) { continue; }
-            var matches = logins.stream().filter(login -> mac.equals(login.mac)).toList();
-            var names = matches.stream().map(login -> login.pppoe.strip()).filter(name -> !name.isBlank()).distinct().toList();
+            String mac = connectedMac(row);
+            var matches = targets.get(mac);
+            if (matches == null) continue;
             var ips = matches.stream().map(login -> login.ip.strip()).filter(br.com.scriptping.IpAddress::isValid).distinct().toList();
             var raw = new LinkedHashMap<>(row);
             if (ips.size() == 1) raw.put("ip-address", ips.getFirst());
             samples.putIfAbsent(mac + "/" + snapshot.measuredAt(), new RadioCollection.Sample(snapshot.measuredAt(), mac,
-                Collections.unmodifiableMap(raw), List.copyOf(names)));
+                Collections.unmodifiableMap(raw), loginNames(matches)));
         }
+    }
+
+    private EquipmentProvider.Snapshot withLogins(EquipmentProvider.Snapshot snapshot, Map<String, List<IxcClient.Login>> targets) {
+        var rows = snapshot.rows().stream().map(row -> {
+            var names = loginNames(targets.getOrDefault(connectedMac(row), List.of()));
+            if (names.size() != 1) return row;
+            var enriched = new LinkedHashMap<>(row);
+            enriched.put("recorded-login", names.getFirst());
+            return enriched;
+        }).toList();
+        return new EquipmentProvider.Snapshot(snapshot.measuredAt(), rows, null);
     }
 }

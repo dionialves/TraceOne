@@ -111,6 +111,10 @@ public class AccessPointService {
     }
 
     public EquipmentProvider.Snapshot read(String id, String section, String selectedInterface) {
+        return read(id, section, selectedInterface, true);
+    }
+
+    public EquipmentProvider.Snapshot read(String id, String section, String selectedInterface, boolean saveSnapshot) {
         var host = host(id);
         var c = authentication.view(id);
         if ("INACTIVE".equals(c.status())) {
@@ -123,7 +127,7 @@ public class AccessPointService {
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Fabricante ainda não suportado."));
         if (!provider.capabilities().contains(section)) throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED, "Recurso não suportado.");
         var result = provider.read(host, section, selectedInterface);
-        if (result.warning() == null || result.warning().isBlank()) {
+        if (saveSnapshot && (result.warning() == null || result.warning().isBlank())) {
             if (section.equals("overview") || section.equals("interfaces")) repository.sectionObservation(id, section, result);
             if (section.equals("wireless")) repository.wirelessObservation(id, result);
         }

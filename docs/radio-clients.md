@@ -1,98 +1,60 @@
 # Clientes Rádio
 
-Acesse **Clientes Rádio** no menu ou `/clientes/radio`.
-A criação e a atualização automática de clientes, observações, coletas e resultados de
-latência são feitas exclusivamente pela tarefa **Avaliação de Cliente Rádio**.
-Abrir um AP, consultar seus clientes, executar uma avaliação manual ou fechar a página
-não grava dados no histórico de Clientes Rádio. A consulta ao vivo e os diagnósticos
-manuais continuam disponíveis; os resultados manuais expiram após cinco minutos.
+A tarefa **Avaliação de Cliente Rádio** do Agendador grava o histórico de
+`/clientes/radio`. O painel do AP continua exibindo sua última leitura salva.
+Leituras do painel e avaliações manuais não alteram `access_point.last_collected_at`.
 
-## Tarefa de avaliação
+## Coleta agendada
 
-Em **Configuração → Agendador de tarefas**, crie um agendamento e escolha
-**Avaliação de Cliente Rádio** (`radio-client-assessment`). A tarefa tem parâmetros fixos:
-todos os APs cadastrados, processados em sequência, e 30 pacotes por destino.
-Nenhum agendamento é criado/ativado automaticamente na instalação.
+A tarefa verifica se o coletor ICMP está saudável e percorre os APs ativos em
+sequência. Em cada AP, a primeira leitura define a lista de MACs e permite buscar
+os logins no IXC em lote. São feitas 30 rodadas wireless, com cadência alvo de
+um segundo e sem sobrepor requisições ao mesmo AP. Em paralelo, o coletor envia
+até 30 pings por cliente com um único login e um único IPv4 válido no IXC.
 
-O coletor deve estar habilitado e saudável. Cada execução fixa a lista de APs no início.
-APs que não estão no inventário autorizado são registrados como falha, sem exclusão de dados.
-Para cada AP:
+Cada rodada usa uma leitura do AP para todos os clientes que já faziam parte da
+lista inicial. Amostras ausentes ou repetidas ficam fora das médias. A coleta
+conserva a contagem efetiva e pode ser parcial. A perda é calculada sobre os
+resultados ICMP registrados. Sem teste, latência e perda ficam vazias. Se todos
+os pacotes medidos expirarem, a perda chega a 100% e a latência fica vazia.
 
-1. Reserva o AP contra avaliações concorrentes do navegador ou de outra tarefa.
-2. Lê os clientes wireless por API e relaciona MACs com os logins/IPs do IXC.
-3. Inicia a mesma avaliação de latência usada pelo navegador, com 30 pacotes por destino,
-   incluindo o AP como referência. Máximo atual de 255 clientes por AP e IPv4 para ICMP.
-4. Faz novas leituras wireless a cada dez segundos durante a janela de avaliação.
-5. Consolida o lote e grava observações, identidade, coleta elegível e latência numa transação.
-6. Remove os probes temporários, libera a reserva e segue ao próximo AP.
+Ao fechar o AP, uma transação grava o cadastro em `radio_client`, uma linha
+consolidada por MAC em `radio_collection` e atualiza
+`access_point.last_collected_at`. A linha contém métricas wireless, diagnóstico
+e ICMP. O último retrato wireless continua em `access_point` para o painel do
+equipamento. Uma descoberta bem-sucedida sem clientes também atualiza o horário.
+Falha no AP ou na gravação preserva o horário anterior. O Agendador registra
+o resultado por AP e continua com os próximos equipamentos.
 
-Cada chamada da API do equipamento fecha sua conexão antes de retornar; o processamento
-usa os dados capturados em memória. O processo não fabrica sessões HTTP. A consulta ao
-IXC é reaproveitada para a identificação e a persistência, sem uma segunda busca no fechamento.
-Os resultados por AP são persistidos à medida que terminam: uma falha posterior não desfaz
-APs já concluídos. Não há repetição automática de medições ou gravações que falharam.
+O login confirmado pelo IXC identifica o cliente. Quando não há identificação
+inequívoca, o MAC pode aparecer como cadastro provisório. O vínculo manual nesse
+cadastro orienta futuras coletas sem login do IXC e não habilita ping por si só.
+Mudanças de login preservam a identidade já gravada no histórico.
 
-A janela é de pelo menos trinta segundos, estendida quando necessário para atender
-`RADIO_HISTORY_MINIMUM_READINGS` e `RADIO_HISTORY_MINIMUM_DURATION_MS`. Uma leitura
-repetida com o mesmo horário não conta como uma nova amostra. Por padrão são necessárias
-duas leituras distintas cobrindo dez segundos por cliente para gerar uma coleta histórica.
-Clientes que entraram tarde ou saíram cedo podem ter apenas observações, sem substituir
-sua última coleta elegível. O diagnóstico original de conexão/sinal é preservado.
-`RADIO_HISTORY_INACTIVITY_MS` não é mais utilizado; não existem visitas do navegador.
+## Atualização do banco existente
 
-## Falhas e acompanhamento
+1. Faça backup do PostgreSQL. Pause os agendamentos de avaliação de rádio e
+   evite exclusões de clientes durante a janela de migração.
+2. Pare o TraceOne antes de executar a migração. O script move a tabela
+   original para `radio_collection_legacy` e prepara a nova `radio_collection`.
+   No DBeaver, abra o arquivo e use **Executar script SQL**. Pelo terminal:
 
-A aba **Histórico de execuções** do agendamento mostra o resultado geral e os resultados
-por AP, incluindo aguardando, em andamento, concluído, com ressalvas, falha e interrupção.
-Detalhes por AP informam clientes observados, cobertura histórica, medições ICMP e ausência de IP.
+   ```sh
+   psql -v ON_ERROR_STOP=1 -d BANCO_TRACEONE -f deploy/sql/migrate-radio-collections.sql
+   ```
 
-- Falha em um AP: registra e segue para o próximo. Todos os APs falhando resulta em falha geral.
-- IXC indisponível: mantém observações, preserva vínculos existentes e marca ressalvas;
-  clientes sem IP resolvido não são pingados.
-- Cliente sem IP válido/ambíguo: observação preservada, sem latência inventada.
-- Erros de envio/coleta: não entram no denominador de perda e geram ressalvas.
-- Perda ICMP total: perda de 100%, latência indisponível; não significa erro de envio.
-- Falha numa leitura posterior: nunca interpreta erro como AP vazio nem apaga clientes.
-- AP ocupado por avaliação manual: registra falha daquele AP e continua, sem cancelar a medição manual.
-- Interrupção: solicita encerramento dos probes; o AP incompleto não é persistido.
-- Reinício: marca execução e itens pendentes/em andamento como interrompidos; sem retomada automática.
-- Outro agendamento da mesma tarefa em execução: nova ocorrência ignorada, com motivo no histórico.
+3. Suba a nova versão e confira Clientes Rádio, o histórico dos clientes identificados e provisórios
+   e o painel dos APs. A migração preserva os resumos antigos, incorpora o
+   resultado ICMP associado a cada período e cria um registro parcial para grupos
+   de observações que nunca tiveram resumo. Amostras brutas individuais e testes
+   sem associação a um período ficam nas tabelas antigas até a remoção. O valor
+   anterior de `last_collected_at` é preservado até a próxima coleta agendada do AP.
+4. Após conferir a migração, execute o comando de remoção. O SQL aborta se
+   houver algum resumo ou grupo de observações sem registro migrado.
 
-Dados ainda em memória do AP atual podem ser perdidos num encerramento abrupto.
-Uma falha de gravação deixa o lote daquele AP sem persistência e é registrada, sem sucesso indevido.
+   ```sh
+   psql -v ON_ERROR_STOP=1 -d BANCO_TRACEONE -f deploy/sql/drop-legacy-radio-tables.sql
+   ```
 
-## Identidade e histórico
-
-O login IXC identifica o cliente e o MAC identifica o equipamento. Sem login inequívoco,
-preserva-se o vínculo vigente; sem vínculo, cria-se um provisório. Consultas ambíguas
-permanecem pendentes. Amostras originais e períodos de vínculo são preservados.
-
-As médias históricas utilizam os valores originais, com contagens individuais, e não os
-valores `avg-*` do diagnóstico. TX/RX e P Throughput são apresentados em Mbps.
-
-A ação explícita **Vincular login** permanece disponível para corrigir identidades: mostra
-destino, períodos e quantidade de coletas elegíveis antes da confirmação. Registra o
-operador e a data de início, sem iniciar coleta ou pings. Períodos que cruzam vínculos
-identificados encerrados exigem revisão da data. Segmentos sem cobertura suficiente
-permanecem apenas como observações.
-
-Latência/perda históricas são fornecidas apenas pela avaliação da tarefa. Cada resultado
-pertence ao lote e ao MAC testado, associado à observação existente no início da medição.
-A avaliação válida mais recente é selecionada dentro do período do cliente.
-
-Listagem e histórico consideram apenas APs do inventário autorizado; vinculação manual
-exige acesso a todos os APs das observações afetadas. Unicidade e bloqueio transacional
-de identidade protegem alterações concorrentes.
-
-## Implementação
-
-- `LatencyAssessmentService`: resolução dos destinos, execução dos pings, reserva por AP
-  e cálculo dos resultados. Usado pelo navegador e pela tarefa.
-- `LatencyAssessmentController`: adaptador HTTP, sem persistência de Clientes Rádio.
-- `RadioClientAssessmentTask`: orquestração sequencial e relatório por AP.
-- `RadioCollection`: lote de amostras/resultados sem dependência de sessão.
-- `RadioClientService.persistCollection`: único processamento/persistência do lote;
-  não consulta o IXC. Seu único produtor automático é a tarefa.
-
-O antigo `RadioVisitService`, o cabeçalho `X-Radio-Visit`, os identificadores de visita
-na página e o endpoint de fechamento da visita foram removidos.
+5. Reative os agendamentos. Uma instalação nova cria diretamente as tabelas
+   usadas pelo fluxo novo.

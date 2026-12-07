@@ -306,6 +306,7 @@
     for (const [key, unit] of [['signal', 'dBm'], ['latency', 'ms'], ['loss', '%']])
       $('radio-summary-' + key).textContent = tableFormat(connection[key], unit);
     $('radio-binding').hidden = !!client.login; $('radio-binding').reset();
+    $('radio-login').value = client.future_login || '';
     $('radio-binding-preview').textContent = ''; $('radio-dialog-state').textContent = '';
     $('radio-binding-confirm').hidden = true;
     $('radio-dialog').showModal();
@@ -399,8 +400,7 @@
     try {
       const preview = await request('/' + selected.id + '/binding', reviewed);
       if (pending !== reviewed) return;
-      const periods = preview.periods.map(p => `${p.client_id}: ${date(p.valid_from)} até ${p.valid_to == null ? 'atual' : date(p.valid_to)}`).join('; ');
-      $('radio-binding-preview').textContent = `Destino: ${preview.target?.login || pending.login} (${preview.target?.id || 'cadastro atual'}). ${preview.collections} coletas serão incorporadas. O vínculo começa na confirmação. Vínculos anteriores: ${periods || 'nenhum'}.`;
+      $('radio-binding-preview').textContent = `Vincular novas coletas ao login ${preview.login} quando o IXC não identificar um login. O histórico mantém a identificação original.`;
       $('radio-binding-confirm').hidden = false;
     } catch (error) { if (pending === reviewed) $('radio-binding-preview').textContent = error.message; }
   };
