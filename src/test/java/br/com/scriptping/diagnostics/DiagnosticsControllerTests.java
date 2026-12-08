@@ -1,6 +1,9 @@
 package br.com.scriptping.diagnostics;
 
 import br.com.scriptping.zabbix.*;
+import br.com.scriptping.ingestion.ClientPingSessions;
+import br.com.scriptping.ingestion.CollectorClient;
+import org.springframework.mock.web.MockHttpSession;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.datasource.embedded.*;
@@ -8,7 +11,7 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class DiagnosticsControllerTests {
@@ -18,12 +21,16 @@ class DiagnosticsControllerTests {
     private final ZabbixService inventory = mock(ZabbixService.class);
     private final ZabbixClient client = mock(ZabbixClient.class);
 
+    private final ClientPingSessions sessions = new ClientPingSessions();
+    private final CollectorClient collector = new CollectorClient(null, "", "", "", "", "", true, 1000, 1500);
+
     @BeforeEach void setup() {
         db = new EmbeddedDatabaseBuilder().generateUniqueName(true).setType(EmbeddedDatabaseType.H2).build();
         jdbc = new NamedParameterJdbcTemplate(db);
         jdbc.getJdbcTemplate().execute("CREATE TABLE ping_sample(id BIGINT,host_id VARCHAR,target VARCHAR,measured_at BIGINT,latency DOUBLE,error VARCHAR)");
         when(inventory.hosts()).thenReturn(List.of(new Host("h", "Router", "10.0.0.1", List.of(new Host.Group("g", "POP")))));
-        mvc = MockMvcBuilders.standaloneSetup(new DiagnosticsController(inventory, client, jdbc)).build();
+        collector.setClientPings(sessions);
+        mvc = MockMvcBuilders.standaloneSetup(new DiagnosticsController(inventory, client, jdbc, collector, sessions)).build();
     }
     @AfterEach void close() { db.shutdown(); }
 
@@ -79,6 +86,39 @@ class DiagnosticsControllerTests {
             .andExpect(jsonPath("$[0].ping").isEmpty())
             .andExpect(jsonPath("$[0].loss").isEmpty());
     }
+    @Test void manualPingCombinesContinuousAndTemporaryHostsAndStopsTheRun() throws Exception {
+        var groups = List.of(new Host.Group("g", "POP"));
+        var continuous = new Host("h", "Router", "10.0.0.1", groups);
+        var acknowledged = new Host("a", "Com incidente", "10.0.0.2", groups, true);
+        var disabled = new Host("d", "Disponibilidade desativada", "10.0.0.3", groups);
+        var invalid = new Host("i", "Sem IPv4", "2001:db8::1", groups);
+        when(inventory.hosts()).thenReturn(List.of(continuous, acknowledged, disabled, invalid));
+        collector.synchronize(List.of(continuous, acknowledged));
+        var owner = new MockHttpSession();
+
+        var response = mvc.perform(post("/api/diagnostics/groups/g/live").session(owner))
+            .andExpect(status().isOk()).andReturn().getResponse();
+        var runId = new com.fasterxml.jackson.databind.ObjectMapper().readTree(response.getContentAsString()).get("id").asText();
+        var run = sessions.readGroup(runId, "g", owner.getId());
+        org.assertj.core.api.Assertions.assertThat(run.probes()).containsOnlyKeys("a", "d");
+        jdbc.getJdbcTemplate().update("INSERT INTO ping_sample VALUES(?,?,?,?,?,?)",
+            1L, "h", "10.0.0.1", run.startedAt(), 4d, null);
+        jdbc.getJdbcTemplate().update("INSERT INTO ping_sample VALUES(?,?,?,?,?,?)",
+            2L, run.probes().get("a"), "10.0.0.2", run.startedAt(), 7d, null);
+        jdbc.getJdbcTemplate().update("INSERT INTO ping_sample VALUES(?,?,?,?,?,?)",
+            3L, run.probes().get("d"), "10.0.0.3", run.startedAt(), null, "Tempo esgotado");
+
+        mvc.perform(get("/api/diagnostics/groups/g/live").session(owner).param("run", runId))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[0].ping").value(4d))
+            .andExpect(jsonPath("$[1].ping").value(7d))
+            .andExpect(jsonPath("$[2].loss").value(100d))
+            .andExpect(jsonPath("$[3].state").value("Sem IPv4 válido"));
+        mvc.perform(get("/api/diagnostics/groups/g/live").param("run", runId)).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/diagnostics/groups/g/live/{run}", runId).session(owner)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/diagnostics/groups/g/live").session(owner).param("run", runId)).andExpect(status().isNotFound());
+    }
+
     @Test void staleSamplesDoNotAppearAsLive() throws Exception {
         sample(1,"10.0.0.1",20000,5d,null);
         mvc.perform(get("/api/diagnostics/groups/g/live")).andExpect(jsonPath("$[0].ping").isEmpty())

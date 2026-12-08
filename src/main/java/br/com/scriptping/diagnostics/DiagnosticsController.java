@@ -1,6 +1,10 @@
 package br.com.scriptping.diagnostics;
 
 import br.com.scriptping.zabbix.*;
+import br.com.scriptping.ingestion.ClientPingSessions;
+import br.com.scriptping.ingestion.CollectorClient;
+import br.com.scriptping.ingestion.PingSample;
+import jakarta.servlet.http.HttpSession;
 import java.util.*;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.http.*;
@@ -13,12 +17,16 @@ public class DiagnosticsController {
     private final ZabbixService inventory;
     private final ZabbixClient zabbix;
     private final NamedParameterJdbcTemplate jdbc;
+    private final CollectorClient collector;
+    private final ClientPingSessions sessions;
 
     public DiagnosticsController(ZabbixService inventory, ZabbixClient zabbix,
-            NamedParameterJdbcTemplate jdbc) {
+            NamedParameterJdbcTemplate jdbc, CollectorClient collector, ClientPingSessions sessions) {
         this.inventory = inventory;
         this.zabbix = zabbix;
         this.jdbc = jdbc;
+        this.collector = collector;
+        this.sessions = sessions;
     }
 
     @GetMapping({"/diagnostico/grupos", "/diagnostico/grupos/{id}"})
@@ -46,22 +54,51 @@ public class DiagnosticsController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(groups);
     }
 
+    public record PingRun(String id) {}
+
+    @PostMapping("/api/diagnostics/groups/{id}/live")
+    @ResponseBody
+    public ResponseEntity<PingRun> startPing(@PathVariable String id, HttpSession owner) {
+        var run = collector.startGroupPing(id, owner.getId(), hosts(id));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new PingRun(run.id()));
+    }
+
+    @DeleteMapping("/api/diagnostics/groups/{id}/live/{run}")
+    @ResponseBody
+    public ResponseEntity<Void> stopPing(@PathVariable String id, @PathVariable String run, HttpSession owner) {
+        if (sessions.stopGroup(run, id, owner.getId())) collector.refreshClientPings();
+        return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, String>> error(ResponseStatusException ex) {
+        return ResponseEntity.status(ex.getStatusCode()).cacheControl(CacheControl.noStore())
+            .body(Map.of("message", Objects.requireNonNullElse(ex.getReason(), "Diagnóstico indisponível.")));
+    }
+
     public record Live(String id, Long measuredAt, Double ping, Double loss, String state) {}
     @GetMapping("/api/diagnostics/groups/{id}/live")
     @ResponseBody
-    public ResponseEntity<List<Live>> live(@PathVariable String id, @RequestParam(required = false) Long since) {
+    public ResponseEntity<List<Live>> live(@PathVariable String id, @RequestParam(required = false) Long since,
+            @RequestParam(required = false) String run, HttpSession owner) {
         var hosts = hosts(id);
         long now = System.currentTimeMillis();
-        var samples = new HashMap<String, List<br.com.scriptping.ingestion.PingSample>>();
+        var execution = run == null ? null : sessions.readGroup(run, id, owner.getId());
+        // Temporary probes use synthetic IDs so they never enter the host availability history.
+        var probes = execution == null ? Map.<String, String>of() : execution.probes();
+        var cutoff = execution == null ? since : Long.valueOf(execution.startedAt());
+        var samples = new HashMap<String, List<PingSample>>();
         jdbc.query("SELECT id,host_id,target,measured_at,latency,error FROM ping_sample WHERE host_id IN (:ids) AND measured_at >= :since ORDER BY measured_at DESC,id DESC",
-            Map.of("ids", hosts.stream().map(Host::id).toList(), "since", since == null ? now - 60000 : Math.min(since, now)), rs -> {
-                var sample = new br.com.scriptping.ingestion.PingSample(rs.getLong("id"), rs.getString("host_id"),
+            Map.of("ids", hosts.stream().map(h -> probes.getOrDefault(h.id(), h.id())).toList(),
+                "since", cutoff == null ? now - 60000 : Math.min(cutoff, now)), rs -> {
+                var sample = new PingSample(rs.getLong("id"), rs.getString("host_id"),
                     rs.getString("target"), rs.getLong("measured_at"), (Double) rs.getObject("latency"), rs.getString("error"));
                 samples.computeIfAbsent(sample.hostId(), key -> new ArrayList<>()).add(sample);
             });
         var result = hosts.stream().map(h -> {
-            if (h.acknowledgedIcmpProblem()) return new Live(h.id(), null, null, null, "Não monitorado — incidente reconhecido");
-            var rows = samples.getOrDefault(h.id(), List.of()).stream().filter(s -> s.target().equals(h.ip())).toList();
+            if (execution != null && !CollectorClient.pingable(h)) return new Live(h.id(), null, null, null, "Sem IPv4 válido");
+            if (execution == null && h.acknowledgedIcmpProblem()) return new Live(h.id(), null, null, null, "Não monitorado — incidente reconhecido");
+            var rows = samples.getOrDefault(probes.getOrDefault(h.id(), h.id()), List.of()).stream().filter(s -> s.target().equals(h.ip())).toList();
             if (rows.isEmpty()) return new Live(h.id(), null, null, null, "Sem dados recentes");
             var latest = rows.getFirst();
             long valid = rows.stream().filter(s -> s.outcome() != 2).count();
@@ -69,7 +106,7 @@ public class DiagnosticsController {
             Double ping = rows.stream().filter(s -> s.outcome() == 0 && s.latency() != null)
                 .mapToDouble(s -> s.latency()).average().stream().boxed().findFirst().orElse(null);
             boolean stale = now - latest.measuredAt() > 10000;
-            return new Live(h.id(), latest.measuredAt(), stale && since == null ? null : ping, stale && since == null ? null : loss,
+            return new Live(h.id(), latest.measuredAt(), stale && cutoff == null ? null : ping, stale && cutoff == null ? null : loss,
                 stale ? "Coleta atrasada" : latest.outcome() == 0 ? "Respondendo" : latest.outcome() == 1 ? "Sem resposta" : "Falha na coleta");
         }).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);

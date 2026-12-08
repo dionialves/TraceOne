@@ -1,7 +1,9 @@
 package br.com.scriptping.ingestion;
 
 import br.com.scriptping.collector.proto.*;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.*;
@@ -11,6 +13,23 @@ class ClientPingSessionsTests {
         return Result.newBuilder().setHostId(id).setTarget("192.0.2.15")
             .setScheduledAt(at * 1000000).setRttNs(2500000).setStatus(status).build();
     }
+    @Test void groupProbesUseCollectorCapacityAndExpireTogether() {
+        var sessions = new ClientPingSessions();
+        var targets = new LinkedHashMap<String, String>();
+        for (int host = 1; host <= 300; host++) targets.put("host-" + host, "192.0.2.15");
+
+        var run = sessions.startGroup("group", "owner", targets, 9700);
+        assertThat(sessions.configurations(1000, 1500, 20)).hasSize(300);
+        assertThatThrownBy(() -> sessions.startGroup("other", "owner", Map.of("extra", "192.0.2.16"), 9700))
+            .isInstanceOf(ResponseStatusException.class);
+        assertThat(sessions.configurations(1000, 1500, 20)).hasSize(300);
+
+        sessions.expire(run.startedAt() + 15000);
+        assertThat(sessions.configurations(1000, 1500, 20)).isEmpty();
+        assertThatThrownBy(() -> sessions.readGroup(run.id(), "group", "owner"))
+            .isInstanceOf(ResponseStatusException.class);
+    }
+
     @Test void fixedWindowStopsWithoutPollingAndRejectsSamplesOutsideWindow() {
         var sessions = new ClientPingSessions();
         long start = System.currentTimeMillis(), end = start + 60000;

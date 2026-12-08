@@ -37,10 +37,11 @@
       sortRows();
     });
   }
-  let liveTimer, liveBusy = false, pollGeneration = 0;
+  let liveTimer, pollGeneration = 0;
   let limits = {};
   let pingRunning = false;
-  let liveSince = Date.now();
+  let pingRun = null;
+  const liveUrl = `/api/diagnostics/groups/${encodeURIComponent(groupId)}/live`;
   function badge(cell, value, state = 'neutral') {
     cell.replaceChildren();
     const span = document.createElement('span');
@@ -54,12 +55,17 @@
     $('diagnostic-retry').hidden = !error;
     $('diagnostic-feedback-icon').hidden = !error;
   }
-  async function get(url) {
+  async function request(url, method = 'GET', keepalive = false) {
     let response;
-    try { response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) }); }
+    try { response = await fetch(url, { method, keepalive, cache: 'no-store', signal: AbortSignal.timeout(15000) }); }
     catch { throw new Error('Não foi possível conectar ao servidor. Tente novamente.'); }
-    if (!response.ok) throw new Error(response.status === 404 ? 'Grupo não encontrado no inventário monitorado.' : 'Não foi possível atualizar os dados. Tente recarregar.');
-    return response.json();
+    if (!response.ok) {
+      const data = await response.json().catch(() => null);
+      const error = new Error(data?.message || 'Não foi possível atualizar os dados. Tente novamente.');
+      error.status = response.status;
+      throw error;
+    }
+    return response.status === 204 ? null : response.json();
   }
   function textCell(tr, text, header = false) {
     const cell = document.createElement(header ? 'th' : 'td');
@@ -68,7 +74,7 @@
     tr.append(cell); return cell;
   }
   async function details() {
-    const data = await get(`/api/diagnostics/groups/${encodeURIComponent(groupId)}/details`);
+    const data = await request(`/api/diagnostics/groups/${encodeURIComponent(groupId)}/details`);
     hosts = data.hosts;
     limits = data.limits || {};
     cells.clear(); tableRows.clear();
@@ -132,9 +138,9 @@
     feedback(data.warning, Boolean(data.warning));
   }
   async function live() {
-    const since = liveSince, generation = pollGeneration;
-    const data = await get(`/api/diagnostics/groups/${encodeURIComponent(groupId)}/live?since=${since}`);
-    if (!pingRunning || stopped || generation !== pollGeneration || since !== liveSince) return;
+    const generation = pollGeneration;
+    const data = await request(`${liveUrl}?run=${encodeURIComponent(pingRun)}`);
+    if (stopped || generation !== pollGeneration) return;
     for (const row of data) {
       const target = cells.get(row.id); if (!target) continue;
       const fresh = ['Respondendo', 'Sem resposta'].includes(row.state);
@@ -145,7 +151,7 @@
       const lossState = row.loss == null || !fresh ? 'neutral'
         : Number.isFinite(limits.lossCritical) && row.loss >= limits.lossCritical ? 'critical'
         : Number.isFinite(limits.lossNormal) ? row.loss > limits.lossNormal ? 'warning' : 'success' : 'neutral';
-      badge(target[0], row.ping == null ? row.state === 'Sem resposta' ? 'Sem resposta' : 'Sem dados' : format(row.ping, ' ms'), pingState);
+      badge(target[0], row.ping == null ? row.state : format(row.ping, ' ms'), pingState);
       badge(target[1], row.loss == null ? 'Sem dados' : format(row.loss), lossState);
       target[2].dataset.state = row.state === 'Respondendo' ? 'up' : row.state === 'Sem resposta' ? 'down' : 'unknown';
       const measured = row.measuredAt ? ` · ${new Date(row.measuredAt).toLocaleString('pt-BR')}` : '';
@@ -157,23 +163,21 @@
   async function poll() {
     const generation = pollGeneration;
     if (stopped || !pingRunning) return;
-    if (!document.hidden && !busy && !liveBusy) {
-      liveBusy = true;
+    if (!busy) {
       globalThis.TableState?.loading('diagnostic-hosts');
       try {
         await live();
         if (pingRunning && generation === pollGeneration) globalThis.TableState?.done('diagnostic-hosts');
       } catch (error) {
-        if (pingRunning && generation === pollGeneration) globalThis.TableState?.error('diagnostic-hosts', error.message);
+        if (pingRunning && generation === pollGeneration) {
+          if (error.status === 404) stopPing()?.catch(() => {});
+          globalThis.TableState?.error('diagnostic-hosts', error.message);
+        }
       }
-      finally { liveBusy = false; }
     }
     if (!stopped && pingRunning && generation === pollGeneration) liveTimer = setTimeout(poll, 2000);
   }
-  $('diagnostic-ping').addEventListener('click', () => {
-    pingRunning = !pingRunning;
-    pollGeneration++;
-    clearTimeout(liveTimer);
+  function renderPingButton() {
     const button = $('diagnostic-ping');
     const label = pingRunning ? 'Parar ping' : 'Iniciar ping';
     button.replaceChildren(window.AppIcon(pingRunning ? 'stop' : 'play'));
@@ -181,9 +185,37 @@
     button.setAttribute('aria-pressed', String(pingRunning));
     button.title = label;
     $('auto-summary').textContent = pingRunning ? 'Ping em execução · 2 s' : 'Ping parado';
-    if (!pingRunning) globalThis.TableState?.done('diagnostic-hosts');
+  }
+  function stopPing(keepalive = false) {
+    const run = pingRun;
+    pingRun = null;
+    pingRunning = false;
+    pollGeneration++;
+    clearTimeout(liveTimer);
+    renderPingButton();
+    globalThis.TableState?.done('diagnostic-hosts');
+    if (run) return request(`${liveUrl}/${encodeURIComponent(run)}`, 'DELETE', keepalive);
+  }
+  $('diagnostic-ping').addEventListener('click', async () => {
     if (pingRunning) {
-      liveSince = Date.now();
+      try { await stopPing(); }
+      catch (error) { globalThis.TableState?.error('diagnostic-hosts', error.message); }
+      return;
+    }
+    const button = $('diagnostic-ping');
+    const generation = ++pollGeneration;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.classList.add('system-button-loading');
+    try {
+      const run = await request(liveUrl, 'POST');
+      if (stopped || generation !== pollGeneration) {
+        await request(`${liveUrl}/${encodeURIComponent(run.id)}`, 'DELETE', true).catch(() => {});
+        return;
+      }
+      pingRun = run.id;
+      pingRunning = true;
+      renderPingButton();
       for (const [id, target] of cells) {
         const values = tableRows.get(id).values; values.ping = null; values.loss = null;
         badge(target[0], 'Aguardando'); badge(target[1], 'Aguardando');
@@ -193,13 +225,19 @@
       }
       if (['ping', 'loss'].includes(sortKey)) sortRows();
       poll();
+    } catch (error) {
+      if (!stopped && generation === pollGeneration) globalThis.TableState?.error('diagnostic-hosts', error.message);
+    } finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.classList.remove('system-button-loading');
     }
   });
   $('diagnostic-retry').addEventListener('click', () => start().catch(e => feedback(e.message, true)));
-  window.addEventListener('pagehide', () => { stopped=true; pollGeneration++; clearTimeout(liveTimer); });
-  window.addEventListener('pageshow', event => { if (event.persisted && groupId) { stopped=false; poll(); } });
+  window.addEventListener('pagehide', () => { stopped = true; stopPing(true)?.catch(() => {}); });
+  window.addEventListener('pageshow', event => { if (event.persisted) stopped = false; });
   async function start() {
-    const groups = await get('/api/diagnostics/groups');
+    const groups = await request('/api/diagnostics/groups');
     const group = groups.find(g => g.id===groupId);
     if (!group) throw new Error('Grupo não encontrado no inventário monitorado.');
     $('diagnostic-title').textContent=group.name; $('diagnostic-description').textContent='Hosts do grupo e comunicação em tempo real.';

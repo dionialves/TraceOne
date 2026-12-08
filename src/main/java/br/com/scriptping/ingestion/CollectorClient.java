@@ -17,6 +17,8 @@ import io.netty.channel.unix.DomainSocketAddress;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import java.io.File;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
@@ -25,7 +27,9 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.actuate.health.Health;
 import org.springframework.boot.actuate.health.HealthIndicator;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 /** One bounded persistence consumer. gRPC callbacks never execute database work. */
 @Component("collector")
@@ -71,6 +75,26 @@ public class CollectorClient implements HealthIndicator {
         if (!connected) return;
         try { sendConfiguration(); }
         catch (RuntimeException error) { disconnect(generation, "Falha ao atualizar alvos temporários"); }
+    }
+
+    public synchronized ClientPingSessions.GroupRun startGroupPing(String group, String owner, List<Host> members) {
+        if (!enabled) throw new ResponseStatusException(
+            HttpStatus.SERVICE_UNAVAILABLE, "Coletor desabilitado.");
+        var monitored = new HashMap<String, String>();
+        for (Host host : hosts) {
+            if (pingable(host)) monitored.put(host.id(), host.ip());
+        }
+        var targets = new LinkedHashMap<String, String>();
+        for (Host host : members) {
+            if (pingable(host) && !host.ip().equals(monitored.get(host.id()))) targets.put(host.id(), host.ip());
+        }
+        var run = clientPings.startGroup(group, owner, targets, monitored.size());
+        if (!targets.isEmpty()) refreshClientPings();
+        return run;
+    }
+
+    public static boolean pingable(Host host) {
+        return IpAddress.isValid(host.ip()) && !host.ip().contains(":");
     }
 
     private int retries;
@@ -125,7 +149,7 @@ public class CollectorClient implements HealthIndicator {
     private void sendConfiguration() {
         var config = Configuration.newBuilder().setReplace(true);
         for (Host host : hosts)
-            if (IpAddress.isValid(host.ip()) && !host.ip().contains(":")) config.addHosts(
+            if (pingable(host)) config.addHosts(
                 HostConfig.newBuilder()
                     .setHostId(host.id())
                     .setTarget(host.ip())
@@ -136,7 +160,7 @@ public class CollectorClient implements HealthIndicator {
             );
         if (clientPings != null) {
             clientPingRevision = clientPings.revision();
-            config.addAllHosts(clientPings.configurations(interval, timeout, store.latencyLimit()));
+            config.addAllHosts(clientPings.configurations(interval, timeout, store.latencyLimit(), config.getHostsCount()));
         }
         commands.onNext(Command.newBuilder().setProtocolVersion(1).setConfig(config).build());
     }
