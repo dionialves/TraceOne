@@ -6,15 +6,15 @@
   <title>Mapas de rede • TraceOne</title><link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/svg+xml" href="/favicon.svg"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <th:block th:replace="~{design-system :: base}"></th:block><link rel="stylesheet" href="/availability.css?v=20261127-table-states">
   <th:block th:replace="~{design-system :: picker}"></th:block>
-  <th:block th:replace="~{design-system :: dialogStyles}"></th:block><link rel="stylesheet" href="/single-picker.css?v=20261117-icon-picker"><link rel="stylesheet" href="/maps.css?v=20261208-availability-summary"><script src="/shell.js?v=20261129-submenu" defer></script><script src="/group-picker.js?v=20261120-disabled-options" defer></script><script src="/pop-summary.js?v=20261208-availability-summary" defer></script><script src="/map-overview.js?v=20261208-availability" defer></script><script src="/map-switch.js?v=20261208-availability" defer></script><script src="/map-links.js?v=20261124-line-appearance" defer></script><script src="/single-picker.js?v=20261117-icon-categories" defer></script><script src="/map-traffic.js?v=20261125-capacity-source" defer></script><script src="/map-connection-tooltip.js?v=20261125-capacity-source" defer></script><script src="/map-element-controls.js?v=20261125-scale-indicator" defer></script><script src="/group-link-interfaces.js?v=20261127-table-states" defer></script><link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions"><script src="/host-menu.js?v=20261206-ap-last" defer></script><script src="/maps.js?v=20261208-availability-summary" defer></script>
+  <th:block th:replace="~{design-system :: dialogStyles}"></th:block><link rel="stylesheet" href="/single-picker.css?v=20261117-icon-picker"><link rel="stylesheet" href="/maps.css?v=20261208-library-heading"><script src="/shell.js?v=20261129-submenu" defer></script><script src="/group-picker.js?v=20261120-disabled-options" defer></script><script src="/pop-summary.js?v=20261208-availability-summary" defer></script><script src="/map-overview.js?v=20261208-availability" defer></script><script src="/map-switch.js?v=20261208-availability" defer></script><script src="/map-links.js?v=20261124-line-appearance" defer></script><script src="/single-picker.js?v=20261117-icon-categories" defer></script><script src="/map-traffic.js?v=20261125-capacity-source" defer></script><script src="/map-connection-tooltip.js?v=20261125-capacity-source" defer></script><script src="/map-element-controls.js?v=20261125-scale-indicator" defer></script><script src="/group-link-interfaces.js?v=20261127-table-states" defer></script><link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions"><script src="/host-menu.js?v=20261206-ap-last" defer></script><script src="/maps.js?v=20261208-availability-summary" defer></script>
   <th:block th:replace="~{design-system :: filters}"></th:block>
 <th:block th:replace="~{design-system :: layout}"></th:block><th:block th:replace="~{design-system :: actions}"></th:block><th:block th:replace="~{host-dialog :: resources}"></th:block></head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('maps')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
-<main class="page-content settings-page">
+<main class="page-content">
   <section id="library" class="availability-page">
-    <div class="availability-heading page-action-heading"><div><p class="eyebrow">TOPOLOGIA DE REDE</p>
+    <div class="availability-heading page-action-heading equipment-list-heading"><div><p class="eyebrow">TOPOLOGIA DE REDE</p>
       <h1>Mapas de rede</h1><p>Visualize e organize os mapas de topologia da sua rede, com seus elementos e conexões.</p>
     </div><button type="button" id="create" th:hidden="${!isAdmin}" class="system-button system-button-primary map-action query-primary-action" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo mapa</button></div>
     <section class="card map-library-filters query-filter-bar" aria-label="Filtros dos mapas de rede">
@@ -33,7 +33,7 @@
       <nav th:replace="~{design-system :: tablePagination('Paginação dos mapas', 'map-pagination', 'mapas', 'maps', null)}"></nav>
     </section>
   </section>
-  <section id="workspace" class="settings-panel" hidden>
+  <section id="workspace" class="settings-panel settings-page" hidden>
     <div class="page-heading">
       <div class="map-heading-copy">
 

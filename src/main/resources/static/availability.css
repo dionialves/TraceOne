@@ -157,10 +157,9 @@
 .availability-page .host-list-table tbody th small.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; border:0; }
 
 /* Filter and publication context, matching the compact dashboard header. */
-.availability-page .availability-filters { align-items:end; gap:14px 50px; padding:16px 26px; border-color:#204b63; border-radius:12px; background:linear-gradient(110deg,#092334,#081e2d); margin-bottom:20px; }
+.availability-page .availability-filters { align-items:end; gap:14px var(--query-filter-column-gap); padding:16px 26px; border-color:#204b63; border-radius:12px; background:linear-gradient(110deg,#092334,#081e2d); margin-bottom:20px; }
 .availability-page .availability-period-filter { width:274px; min-width:0; flex:none; }
-.availability-page .availability-filters .group-filter { position:relative; width:290px; min-width:0; margin-left:50px; font-size:14px; }
-.availability-page .availability-filters .group-filter::before { content:''; position:absolute; left:-26px; top:14px; height:45px; width:1px; background:#24516a; }
+.availability-page .availability-filters .group-filter { position:relative; width:290px; min-width:0; font-size:14px; }
 .availability-filter-label { display:flex; align-items:center; gap:10px; color:#bdd3e3; font-size:14px; line-height:20px; font-weight:400; }
 .availability-context-icon { width:20px; height:20px; flex:0 0 20px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; color:#b6d3e6; }
 .availability-page .availability-filters select,
@@ -181,8 +180,7 @@
 @media(max-width:760px) {
  .availability-page .availability-filters { align-items:stretch; gap:18px; padding:16px; }
  .availability-page .availability-filters .availability-period-filter,
- .availability-page .availability-filters .group-filter { width:100%; min-width:0; margin-left:0; }
- .availability-page .availability-filters .group-filter::before { display:none; }
+ .availability-page .availability-filters .group-filter { width:100%; min-width:0; }
  .availability-context { flex-direction:column; align-items:stretch; }
  .availability-context-item { align-items:flex-start; gap:8px; }
  .availability-context-item .availability-context-icon { margin-top:2px; }
@@ -251,7 +249,7 @@
 
 /* Keep the dashboard sections on the same spacing as the indicator cards. */
 .availability-dashboard .availability-page { --availability-section-gap: 14px; }
-.availability-dashboard .availability-page > :is(.availability-heading, .availability-filters, .availability-grid, .history-charts, .availability-host-section) {
+.availability-dashboard .availability-page > :is(.availability-grid, .history-charts, .availability-host-section) {
   margin: 0 0 var(--availability-section-gap);
 }
 .availability-dashboard .availability-page > :is(.availability-grid, .history-charts) {

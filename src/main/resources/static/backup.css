@@ -1,10 +1,3 @@
-.backup-page .page-action-heading {
-  flex-wrap: wrap;
-}
-.backup-page .page-action-heading .settings-actions {
-  margin: 0;
-  align-items: center;
-}
 #backup-text-dialog-subtitle {
   overflow-wrap: anywhere;
 }

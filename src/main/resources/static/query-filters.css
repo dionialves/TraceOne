@@ -1,4 +1,16 @@
 /* Shared page query layout. Opt in explicitly; settings and import dialogs are excluded. */
+.query-filter-row {
+  --query-filter-column-gap:12px;
+  --query-filter-field-width:290px;
+}
+.query-filter-row .query-filter-field { max-width:var(--query-filter-field-width); }
+
+.query-filter-bar {
+  box-sizing:border-box;
+  min-height:108px;
+  align-content:center;
+}
+
 .availability-page .query-filter-bar {
   padding:16px 26px;
   margin:0 0 24px;
@@ -7,12 +19,15 @@
   background:linear-gradient(110deg,#092334,#081e2d);
   overflow:visible;
 }
+/* Filter cards may load after the generic Availability card styles. */
+.availability-page .card.query-filter-bar { padding-block:16px; }
+
 .availability-page .query-filter-row {
   display:flex;
   flex-wrap:wrap;
   align-items:end;
   justify-content:flex-start;
-  gap:24px 50px;
+  gap:24px var(--query-filter-column-gap);
 }
 .availability-page .query-filter-row { margin-bottom:0; }
 .availability-page form.query-filter-bar { margin-bottom:24px; }
@@ -20,37 +35,23 @@
   display:flex;
   flex:1 0 auto;
   align-items:center;
+  justify-content:flex-end;
   gap:12px;
 }
-.query-filter-actions > .system-button-group {
+.query-filter-actions:not(.query-filter-actions-end) > .system-button-group {
   margin-inline:auto;
-}
-@media (min-width:761px) {
-  .availability-page .query-filter-row:has(> .query-filter-actions) { column-gap:12px; }
-  .query-filter-row:has(> .query-filter-actions) > .query-filter-field + .query-filter-field {
-    margin-inline-start:38px;
-  }
 }
 .availability-page .query-filter-row > .query-filter-field {
   position:relative;
   display:flex;
   flex-direction:column;
   align-items:stretch;
-  flex:0 1 290px;
-  width:290px;
+  flex:0 1 var(--query-filter-field-width);
+  width:var(--query-filter-field-width);
   min-width:0;
   gap:8px;
   margin:0;
   font:inherit;
-}
-.query-filter-row > .query-filter-field + .query-filter-field::before {
-  content:'';
-  position:absolute;
-  left:-26px;
-  top:14px;
-  height:45px;
-  width:1px;
-  background:#24516a;
 }
 .availability-page .query-filter-row .query-filter-label,
 .availability-page .query-filter-row .availability-filter-label {
@@ -115,34 +116,21 @@
   text-overflow:ellipsis;
 }
 .query-filter-row .group-picker-trigger > svg { flex-shrink:0; }
-.availability-page .query-filter-row > .availability-range { flex:1 1 260px; }
+.availability-page .query-filter-row > .availability-range { flex:0 1 260px; }
 @media(max-width:760px) {
   .availability-page .query-filter-bar { padding:16px; }
   .availability-page .query-filter-row { gap:18px; }
   .availability-page .query-filter-row > .query-filter-field { flex:1 1 100%; width:100%; }
-  .query-filter-row > .query-filter-field + .query-filter-field::before { display:none; }
 }
 
 /* Map library uses the same page-query layout. */
 #library .map-library-filters.query-filter-bar { padding:16px 26px; }
-#library .map-library-filters .query-filter-row { gap:24px 50px; }
-#library .map-library-filters .query-filter-field { display:flex; flex-direction:column; gap:8px; flex:0 1 290px; width:290px; }
-#library .map-library-filters #create { height:46px; margin-left:auto; font:600 13px/20px var(--font-ui); }
+#library .map-library-filters .query-filter-row { gap:24px var(--query-filter-column-gap); }
+#library .map-library-filters .query-filter-field { display:flex; flex-direction:column; gap:8px; flex:0 1 var(--query-filter-field-width); width:var(--query-filter-field-width); }
 @media(max-width:760px) {
   #library .map-library-filters.query-filter-bar { padding:16px; }
   #library .map-library-filters .query-filter-row { gap:18px; }
   #library .map-library-filters .query-filter-field { flex:1 1 100%; width:100%; }
-}
-
-/* Action colors, height, typography and icons come exclusively from buttons.css.
-   query-primary-action is only a placement hook for page-heading actions. */
-/* Primary actions belong to the page heading, outside the query controls. */
-.availability-page .page-action-heading { display:flex; justify-content:space-between; align-items:flex-start; gap:20px; }
-.page-action-heading > .query-primary-action { flex-shrink:0; margin-left:auto; }
-#library .page-action-heading > .query-primary-action { margin-top:24px; }
-@media(max-width:650px) {
-  .availability-page .page-action-heading { flex-wrap:wrap; }
-  #library .page-action-heading > .query-primary-action { margin-top:0; }
 }
 
 /* Text searches opt into the same control geometry as the other page queries. */
@@ -170,9 +158,6 @@
     color: var(--text);
     border-color: var(--border-strong);
     background-color: var(--surface-bg);
-  }
-  .app-surface-adaptive .query-filter-row > .query-filter-field + .query-filter-field::before {
-    background: var(--border);
   }
 }
 

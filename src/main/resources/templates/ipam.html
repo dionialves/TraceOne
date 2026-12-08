@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="/availability.css?v=30261127-table-states">
   <th:block th:replace="~{design-system :: filters}"></th:block>
   <th:block th:replace="~{design-system :: picker}"></th:block>
-  <link rel="stylesheet" href="/ipam.css?v=50">
+  <link rel="stylesheet" href="/ipam.css?v=20261208-prefix-actions">
   <script src="/shell.js?v=20261129-submenu" defer></script>
   <script src="/group-picker.js" defer></script>
   <th:block th:if="${ipTab}">
@@ -32,7 +32,8 @@
                   vlanDetails=${view == 'memberships' ? vlan.domain + ' · ' + purposeLabels[vlan.purpose] + ' · ' + statusLabels[vlan.status] + (#strings.isEmpty(vlan.description) ? '' : ' · ' + vlan.description) : null},
                   description=${view == 'prefixes' ? 'Gerenciamento de prefixos de endereçamento IP' : (view == 'prefix' ? detail.prefix.description : (view == 'vlans' ? 'Gerencie as VLANs cadastradas na sua rede.' : vlanDetails))}">
       <div>
-        <p class="eyebrow">IPAM</p>
+        <p th:if="${#lists.isEmpty(breadcrumbs)}" class="eyebrow">IPAM</p>
+        <th:block th:replace="~{design-system :: breadcrumb('network', ${breadcrumbs})}"></th:block>
         <div class="system-page-title">
           <h1 th:text="${title}"></h1>
         </div>
@@ -70,11 +71,7 @@
       </div>
     </div>
 
-    <th:block th:unless="${view == 'prefix'}">
-      <th:block th:replace="~{design-system :: breadcrumb('network', ${breadcrumbs})}"></th:block>
-    </th:block>
-
-    <section th:unless="${view == 'prefix'}" class="card query-filter-bar" th:classappend="${view == 'prefixes' ? 'ipam-prefix-filters' : null}" aria-label="Pesquisar registros">
+    <section th:unless="${view == 'prefix'}" class="card query-filter-bar" aria-label="Pesquisar registros">
       <div class="query-filter-row">
         <div class="query-filter-field">
           <label class="query-filter-label" for="ipam-search"><svg th:replace="~{shell :: icon('search')}"></svg>Pesquisar</label>
@@ -96,9 +93,17 @@
               <option th:each="option : ${prefixPurposes}" th:value="${option.key}" th:text="${option.value}"></option>
             </select>
           </div>
-          <div class="ipam-tree-actions" role="group" aria-label="Árvore de prefixos">
-            <button th:replace="~{design-system :: action('ipam-tree-expand', 'chevron-down', 'Expandir árvore')}"></button>
-            <button th:replace="~{design-system :: action('ipam-tree-collapse', 'chevron-right', 'Recolher árvore')}"></button>
+          <div class="query-filter-actions query-filter-actions-end">
+            <div class="system-button-group" role="group" aria-label="Árvore de prefixos">
+              <button id="ipam-tree-expand" type="button" class="system-button system-button-icon-only"
+                      aria-label="Expandir árvore" title="Expandir árvore">
+                <svg th:replace="~{shell :: icon('chevron-down')}"></svg>
+              </button>
+              <button id="ipam-tree-collapse" type="button" class="system-button system-button-icon-only"
+                      aria-label="Recolher árvore" title="Recolher árvore">
+                <svg th:replace="~{shell :: icon('chevron-right')}"></svg>
+              </button>
+            </div>
           </div>
         </th:block>
       </div>

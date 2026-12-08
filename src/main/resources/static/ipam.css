@@ -81,7 +81,7 @@
   margin-bottom: 16px;
   padding: 10px 14px;
 }
-.availability-page .ipam-address-toolbar .query-filter-row { gap: 10px 26px; }
+.availability-page .ipam-address-toolbar .query-filter-row { gap: 10px var(--query-filter-column-gap); }
 .availability-page .ipam-address-toolbar .query-filter-field {
   flex: 0 1 auto;
   width: auto;
@@ -92,10 +92,6 @@
   height: 36px;
   padding: 6px 10px;
   border-radius: 6px;
-}
-.ipam-address-toolbar .query-filter-field + .query-filter-field::before {
-  left: -14px;
-  top: 5px;
 }
 .ipam-segmented { display: flex; align-items: center; gap: 2px; }
 .ipam-address-table { --data-table-min-width: 0; }
@@ -142,7 +138,6 @@ button.ipam-free-range:focus-visible { outline: 2px solid var(--focus); outline-
 .ipam-address-description-field, .ipam-address-origin { grid-column: 1 / -1; }
 .ipam-address-origin { margin: 0; color: var(--muted); font-size: 13px; }
 @media (max-width: 600px) {
-  .query-filter-row > .ipam-address-mode::before { display: none; }
   .ipam-address-table .system-data-table td { font-size: 11px; }
   .ipam-address-table .system-data-table td:nth-child(2) { white-space: normal; }
 }
@@ -260,14 +255,6 @@ tr[data-purpose="MANAGEMENT"] .ipam-prefix-purpose { color: #c4a5f4; }
 .ipam-tree-guide-last { inset-block-end: 50%; }
 .ipam-tree-guide-last::after { inset-block-start: 100%; }
 
-.ipam-tree-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-@media (min-width: 761px) {
-  .availability-page .ipam-prefix-filters .query-filter-row { gap: 16px 28px; }
-  .availability-page .ipam-prefix-filters .query-filter-field { flex: 1 1 130px; }
-  .availability-page .ipam-prefix-filters .query-filter-field:first-child { flex: 1.5 1 180px; }
-  .ipam-prefix-filters .query-filter-field + .query-filter-field::before { left: -14px; }
-}
-
 .ipam-prefix-list td.ipam-prefix-usable { white-space: normal; }
 
 .ipam-prefix-detail-page .ipam-detail-overview {
@@ -336,7 +323,7 @@ tr[data-purpose="MANAGEMENT"] .ipam-prefix-purpose { color: #c4a5f4; }
 
 #ipam-discovery-filters .query-filter-row {
   display: grid;
-  grid-template-columns: minmax(0, 290px) minmax(0, 290px) repeat(2, 180px) minmax(36px, 1fr);
+  grid-template-columns: repeat(2, minmax(0, var(--query-filter-field-width))) repeat(2, 180px) minmax(36px, 1fr);
 }
 #ipam-discovery-filters .query-filter-field { width: auto; }
 #ipam-discovery-filters .query-filter-segmented {
@@ -400,14 +387,16 @@ tr[data-purpose="MANAGEMENT"] .ipam-prefix-purpose { color: #c4a5f4; }
 }
 @media (max-width: 1200px) {
   #ipam-discovery-filters .query-filter-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 18px;
+    grid-template-columns: repeat(2, minmax(0, var(--query-filter-field-width))) minmax(0, 1fr);
+    gap: 18px var(--query-filter-column-gap);
   }
-  #ipam-discovery-filters .query-filter-field::before { display: none; }
+  #ipam-discovery-filters .query-filter-field:nth-child(odd) { grid-column: 1; }
+  #ipam-discovery-filters .query-filter-field:nth-child(even) { grid-column: 2; }
   #ipam-discovery-filters .query-clear-filters { grid-column: 1 / -1; margin-block-end: 0; }
 }
 @media (max-width: 480px) {
   #ipam-discovery-filters .query-filter-row { grid-template-columns: minmax(0, 1fr); }
+  #ipam-discovery-filters .query-filter-field:nth-child(n) { grid-column: 1; }
 }
 
 .ipam-scan-results {

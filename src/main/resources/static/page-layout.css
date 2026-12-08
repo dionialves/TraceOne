@@ -1,8 +1,13 @@
-/* Page geometry follows Availability; dialog and settings filters do not opt in. */
+/* Page queries follow Grupo de Hosts, including lists nested inside the workspace. */
 .page-content {
   --page-heading-gap:28px;
-  --page-filter-height:108px;
 }
+.availability-dashboard main.page-content:has(> .availability-heading, > .page-action-heading, > .availability-page > .availability-heading) {
+  --page-heading-gap:14px;
+  padding-top:24px;
+}
+/* The map library is a section inside main. Count the top inset only once. */
+.page-content > .availability-page:has(> .availability-heading) { padding-top:0; }
 main.page-content.settings-page { padding-top:20px; }
 .page-content .availability-heading,
 .page-content > .page-heading,
@@ -36,17 +41,28 @@ main.page-content.settings-page { padding-top:20px; }
   letter-spacing:1.5px;
   color:#94a3b8;
 }
-.page-content .page-action-heading > .query-primary-action { margin-top:0; }
-.page-content .page-action-heading.equipment-list-heading { align-items:center; }
-.page-content .equipment-list-heading h1 { margin:0 0 4px; }
-.availability-page .query-filter-bar {
-  min-height:var(--page-filter-height);
-  padding:16px 26px;
-  margin:0 0 24px;
+.page-content .page-action-heading {
+  display:flex;
+  flex-flow:row wrap;
+  align-items:center;
+  justify-content:space-between;
 }
-.availability-page .query-filter-row {
-  align-items:end;
-  gap:24px 50px;
+.page-content .page-action-heading > :first-child { min-width:0; }
+.page-content .page-action-heading > :last-child:not(:first-child) {
+  margin:0 0 0 auto;
+  max-width:100%;
+}
+.page-content .page-action-heading > div:not(:first-child) {
+  align-items:center;
+  justify-content:flex-end;
+}
+.page-content .page-action-heading > .query-primary-action { flex-shrink:0; }
+.page-content .availability-heading .system-breadcrumb ol { margin:0; }
+.availability-page .query-filter-bar {
+  padding:16px 26px;
+}
+.availability-dashboard .availability-page > .query-filter-bar {
+  margin:0 0 24px;
 }
 .availability-page .query-filter-row .query-filter-field {
   gap:8px;
@@ -69,7 +85,6 @@ main.page-content.settings-page { padding-top:20px; }
 }
 @media(max-width:760px) {
   .availability-page .query-filter-bar { padding:16px; }
-  .availability-page .query-filter-row { gap:18px; }
 }
 
 .system-breadcrumb-heading { min-width: 0; }

@@ -6,7 +6,13 @@
 <div class="app-workspace">
   <header th:replace="~{shell :: topbar}"></header>
   <main class="page-content availability-page">
-    <div class="availability-heading"><h1>Clientes Fibra</h1></div>
+    <div class="availability-heading">
+      <div>
+        <p class="eyebrow">REDE DE FIBRA</p>
+        <h1>Clientes Fibra</h1>
+        <p>Acompanhe o estado das ONUs, a potência do sinal óptico e o histórico de leituras.</p>
+      </div>
+    </div>
     <form th:replace="~{design-system :: queryFilterForm('fiber-filters', @{/clientes/fibra}, 'Filtros de Clientes Fibra', ~{fiber-clients :: filterFields})}"></form>
     <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
     <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>

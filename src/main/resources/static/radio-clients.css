@@ -1,4 +1,3 @@
-.radio-clients-page .query-filter-row > .query-filter-field { flex:1 1 420px; max-width:640px; }
 .radio-clients-page { --data-table-min-width:1150px; }
 #radio-history { --data-table-min-width:760px; }
 #radio-history .system-data-table { table-layout:auto; }
@@ -20,7 +19,6 @@
 #radio-dialog-state { color:var(--error); font-size:13px; }
 #radio-dialog :is(#radio-dialog-state, #radio-binding-preview, #radio-history-state):empty { display:none; }
 
-.radio-clients-page .query-filter-row > .query-filter-field { flex:1 1 240px; max-width:none; }
 :is(#radio-rows, #radio-history-items) [data-connection=normal] { color:var(--success); }
 :is(#radio-rows, #radio-history-items) [data-connection=attention] { color:var(--warning); }
 :is(#radio-rows, #radio-history-items) [data-connection=critical] { color:var(--error); }
