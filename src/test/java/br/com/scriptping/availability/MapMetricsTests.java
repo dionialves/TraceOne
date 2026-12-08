@@ -10,17 +10,18 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class MapMetricsTests {
-    @Test void mapWeightsMeasurementsAndClassifiesTheSelectedMetricInsteadOfWorstHost() {
+    @Test void mapAveragesAvailabilityPerHostAndWeightsLatencyAndLossByMeasurements() {
         var group = new Host.Group("g", "Rede");
         var a = new Host("a", "A", "10.0.0.1", List.of(group, group));
         var b = new Host("b", "B", "10.0.0.2", List.of(group));
+        var noSamples = new Host("c", "C", "10.0.0.3", List.of(group));
         var period = new AvailabilitySnapshot.PeriodData(0, List.of(), Map.of(
-            "a", data(999, 0, 9990), "b", data(0, 1, 0)));
+            "a", data(999, 0, 9990), "b", data(0, 1, 0), "c", data(0, 0, 0)));
         var repository = mock(AvailabilitySnapshotRepository.class);
-        when(repository.load()).thenReturn(new AvailabilitySnapshot(2, "v", 100, 100, null, List.of(a,b), Map.of(60, period)));
+        when(repository.load()).thenReturn(new AvailabilitySnapshot(2, "v", 100, 100, null, List.of(a,b,noSamples), Map.of(60, period)));
         var builder = mock(PacketLossAnalysisService.class);
         var inventory = mock(ZabbixService.class);
-        when(inventory.hosts()).thenReturn(List.of(a,b));
+        when(inventory.hosts()).thenReturn(List.of(a,b,noSamples));
         var cache = new AvailabilitySnapshotCache(builder, repository, inventory);
         cache.restore();
         clearInvocations(repository);
@@ -29,18 +30,31 @@ class MapMetricsTests {
         var combined = result.elements().stream().filter(e -> e.id().equals("g")).findFirst().orElseThrow();
         assertThat(combined.latency()).isEqualTo(10d);
         assertThat(combined.loss()).isEqualTo(.1);
+        assertThat(combined.availability()).isEqualTo(50d);
+        assertThat(combined.availabilityState()).isEqualTo("CRITICO");
+        assertThat(combined.availabilitySummary().average()).isEqualTo(50d);
+        assertThat(combined.availabilitySummary().minimum()).isZero();
+        assertThat(combined.availabilitySummary().aboveLimit()).isEqualTo(1);
+        assertThat(combined.availabilitySummary().hosts())
+            .extracting(NetworkMapController.AvailabilityReading::name).containsExactly("B", "A");
         assertThat(combined.lossSummary().average()).isEqualTo(.1);
         assertThat(combined.lossSummary().maximum()).isEqualTo(100d);
         assertThat(combined.lossSummary().aboveLimit()).isEqualTo(1);
         assertThat(combined.lossSummary().hosts().getFirst().id()).isEqualTo("b");
         assertThat(combined.latencyState()).isEqualTo("NORMAL");
         assertThat(combined.lossState()).isEqualTo("NORMAL");
+        assertThat(result.elements().stream().filter(e -> e.id().equals("a")).findFirst().orElseThrow().availability()).isEqualTo(100d);
         var lost = result.elements().stream().filter(e -> e.id().equals("b")).findFirst().orElseThrow();
         assertThat(lost.latency()).isNull();
         assertThat(lost.latencyState()).isEqualTo("SEM_DADOS");
         assertThat(lost.loss()).isEqualTo(100d);
         assertThat(lost.lossState()).isEqualTo("CRITICO");
-        assertThat(result.elements().stream().filter(e -> e.id().equals("missing")).findFirst().orElseThrow().loss()).isNull();
+        assertThat(lost.availability()).isZero();
+        assertThat(lost.availabilityState()).isEqualTo("CRITICO");
+        var missing = result.elements().stream().filter(e -> e.id().equals("missing")).findFirst().orElseThrow();
+        assertThat(missing.loss()).isNull();
+        assertThat(missing.availability()).isNull();
+        assertThat(missing.availabilityState()).isEqualTo("SEM_DADOS");
         var changed = new Host("a", "A", "10.0.0.9", List.of(group));
         assertThat(cache.mapMetrics(60, Set.of(), Set.of("a"), List.of(changed,b)).elements().getFirst().metrics().latency()).isNull();
         verifyNoInteractions(repository, builder);
@@ -61,6 +75,8 @@ class MapMetricsTests {
             .metrics(new NetworkMapController.MetricRequest(Set.of(), Set.of("a", "b", "c"), 60));
         assertThat(result.elements()).extracting(NetworkMapController.MetricElement::latencyState)
             .containsExactly("ATENCAO", "ATENCAO", "CRITICO");
+        assertThat(result.elements()).extracting(NetworkMapController.MetricElement::availabilityState)
+            .containsExactly("NORMAL", "ATENCAO", "NORMAL");
         assertThat(result.elements()).extracting(NetworkMapController.MetricElement::lossState)
             .containsExactly("NORMAL", "CRITICO", "NORMAL");
     }

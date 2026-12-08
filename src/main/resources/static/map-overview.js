@@ -32,9 +32,10 @@ function mapNodeStatuses(nodes, view, stateOf, loaded, colors, labels) {
 
 function renderMapOverview({nodes, view, stateOf, updatedAt, failed, busy, colors, labels}) {
   const get = id => document.getElementById(id);
-  const names = {incidents:'Incidentes', latency:'Latência', loss:'Perda de pacotes'};
+  const names = {incidents:'Incidentes', availability:'Disponibilidade', latency:'Latência', loss:'Perda de pacotes'};
   const paths = {
     incidents:'M12 3 2 21h20L12 3Zm0 5v6m0 3v1',
+    availability:'M2 12h5l3-7 4 14 3-7h5',
     latency:'M3 18 9 12l4 3 8-10m-6 0h6v6',
     loss:'M3 5h6v6H3V5Zm12 8h6v6h-6v-6ZM9 8h5m3 0h4M3 16h5m3 0h4',
   };

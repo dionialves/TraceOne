@@ -61,7 +61,11 @@ public class NetworkMapController {
     }
 
     public record MetricRequest(Set<String> groups, Set<String> hosts, int minutes) {}
-    public record MetricElement(String type, String id, Double latency, Double loss, String latencyState, String lossState, PopLatencyService.Summary lossSummary) {}
+    public record MetricElement(String type, String id, Double latency, Double loss, String latencyState, String lossState, PopLatencyService.Summary lossSummary, Double availability, String availabilityState,
+        AvailabilitySummary availabilitySummary) {}
+    public record AvailabilityReading(String name, Double value, String state) {}
+    public record AvailabilitySummary(Double average, Double minimum, int aboveLimit, String state,
+        List<AvailabilityReading> hosts) {}
     public record MetricResponse(long from, long to, String version, long builtAt, List<MetricElement> elements) {}
 
     @PostMapping("/metrics")
@@ -84,11 +88,36 @@ public class NetworkMapController {
         return new MetricResponse(result.from(), result.to(), result.version(), result.builtAt(), result.elements().stream().filter(e -> !e.type().equals("host") || request.hosts().contains(e.id())).map(e -> {
             var m = e.metrics();
             String latencyState = m.latency() == null ? "SEM_DADOS" : m.latency() > 20 ? "CRITICO" : m.latency() >= 15 ? "ATENCAO" : "NORMAL";
+            var members = selected.stream().filter(h -> e.type().equals("host") ? h.id().equals(e.id())
+                : h.groups().stream().anyMatch(g -> g.id().equals(e.id()))).toList();
             return new MetricElement(e.type(), e.id(), m.latency(), m.loss(), latencyState,
                 lossPolicy.windowQuality(m.lost(), m.total()).name(),
-                lossSummary(selected.stream().filter(h -> e.type().equals("host") ? h.id().equals(e.id())
-                    : h.groups().stream().anyMatch(g -> g.id().equals(e.id()))).toList(), hostMetrics, sampleTimes));
+                lossSummary(members, hostMetrics, sampleTimes),
+                e.availability(), availabilityState(e.availability()),
+                availabilitySummary(e.availability(), members, hostMetrics));
         }).toList());
+    }
+
+    private static AvailabilitySummary availabilitySummary(Double average, List<Host> members,
+        Map<String, br.com.scriptping.availability.HostAvailabilityService.Metrics> hostMetrics) {
+        var rows = members.stream()
+            .filter(host -> hostMetrics.containsKey(host.id()) && hostMetrics.get(host.id()).operational() != null)
+            .map(host -> {
+                Double value = hostMetrics.get(host.id()).operational();
+                return new AvailabilityReading(host.name(), value, availabilityState(value));
+            })
+            .sorted(java.util.Comparator.comparing(AvailabilityReading::value).thenComparing(AvailabilityReading::name))
+            .toList();
+        Double minimum = rows.isEmpty() ? null : rows.getFirst().value();
+        int alerts = (int) rows.stream().filter(row -> !"NORMAL".equals(row.state())).count();
+        return new AvailabilitySummary(average, minimum, alerts, availabilityState(minimum),
+            rows.stream().limit(3).toList());
+    }
+
+    private static String availabilityState(Double operational) {
+        if (operational == null) return "SEM_DADOS";
+        if (operational >= 99.9) return "NORMAL";
+        return operational >= 99.0 ? "ATENCAO" : "CRITICO";
     }
 
     private PopLatencyService.Summary lossSummary(List<Host> hosts,

@@ -310,7 +310,7 @@ const MapSwitch = (() => {
     const top = sector ? -92 : radio ? -90 : -55;
     image(svg, group, sector ? 'sector-radio' : radio ? 'radio' : 'switch', -shape.width / 2, top, shape.width, shape.height, bodyFilter);
     group.append(svg('rect', {x: -shape.width / 2, y: top, width: shape.width, height: shape.height,
-      rx: 6, fill: 'transparent', stroke: selected && !options.selectionFrame ? 'var(--cyan)' : 'none',
+      rx: 6, fill: 'transparent', stroke: selected && !options.selectionFrame ? 'var(--cyan)' : options.availabilityColor || 'none',
       'stroke-width': 1.5, 'vector-effect': 'non-scaling-stroke',
       'pointer-events': 'all'}));
     const status = pingIndicator(options.pingState);

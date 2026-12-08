@@ -154,6 +154,7 @@ body:has(#workspace.map-expanded) { overflow:hidden; }
   display:inline-flex; align-items:center; min-height:22px; padding:0 8px; border-radius:6px; white-space:nowrap;
 }
 .pop-summary .pop-metrics { display:grid; grid-template-columns:repeat(3, 1fr); gap:0; }
+.pop-summary .pop-metrics > :only-child { grid-column:1 / -1; }
 .pop-summary .pop-metric {
   display:flex; flex-direction:column; align-items:center; justify-content:center;
   min-width:0; padding:0 8px;

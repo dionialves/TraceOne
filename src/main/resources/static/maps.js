@@ -34,9 +34,9 @@ function metricSummary(node) {
   const metric = metricStates.get((node.hostId ? 'host:' + node.hostId : 'group:' + node.groupId));
   const value = metric?.[mapView];
   const state = metric?.[mapView + 'State'];
-  const label = mapView === 'latency' ? 'Latência média' : 'Perda de pacote';
-  const formatted = value == null ? 'Sem dados' : value.toLocaleString('pt-BR', {maximumFractionDigits:2}) + (mapView === 'latency' ? ' ms' : '%');
-  return {view:mapView, current:mapView === 'loss' ? metric?.lossSummary : (typeof latencySummaries === 'undefined' ? null : latencySummaries.get(node.hostId ? 'host:' + node.hostId : 'group:' + node.groupId)), label, formatted, state:metricLabels[state] || 'Sem dados', color:metricColors[state] || colors[0],
+  const label = {availability:'Disponibilidade operacional', latency:'Latência média', loss:'Perda de pacote'}[mapView];
+  const formatted = value == null ? 'Sem dados' : value.toLocaleString('pt-BR', {maximumFractionDigits:mapView === 'availability' ? 3 : 2}) + (mapView === 'latency' ? ' ms' : '%');
+  return {view:mapView, current:mapView === 'availability' ? metric?.availabilitySummary : mapView === 'loss' ? metric?.lossSummary : (typeof latencySummaries === 'undefined' ? null : latencySummaries.get(node.hostId ? 'host:' + node.hostId : 'group:' + node.groupId)), label, formatted, stateCode:state, state:metricLabels[state] || 'Sem dados', color:metricColors[state] || colors[0],
     detailsUrl: '/disponibilidade?' + new URLSearchParams({
       minutes: $('map-period').value,
       groupId: node.groupId || (typeof inventory === 'undefined' ? [] :
@@ -475,6 +475,7 @@ function draw() {
       selectionFrame: editing && tool === 'select' && selection.size === 1,
       connectedPorts: MapSwitch.connectedPorts(n, links),
       pingState: editing ? 'unknown' : pingStateFor(n.hostId),
+      availabilityColor: metric?.view === 'availability' ? metric.color : undefined,
       interactive: editing, connect: tool === 'connect', origin: connectionOrigin?.nodeId === n.id ? connectionOrigin.portId : null,
       onPort: portId => connectEndpoint(n, portId)
     } : n.icon === 'pop' ? {popStatus: popStatus(monitored ? level - 2 : -2, metric, editing)} : undefined);

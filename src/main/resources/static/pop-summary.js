@@ -105,7 +105,7 @@ class PopSummary {
         if (!anchor || anchor.isConnected === false || this.stage.hidden) { this.close(); return; }
         this.position(anchor.getBoundingClientRect());
         this.updateFooter();
-        if (this.node.hostId && !this.box.contains(document.activeElement) && !this.hostCache?.get(this.node.hostId)?.pending && Date.now() - (this.hostCache?.get(this.node.hostId)?.at || 0) >= 15000)
+        if (this.node.hostId && this.metric?.(this.node)?.view !== 'availability' && !this.box.contains(document.activeElement) && !this.hostCache?.get(this.node.hostId)?.pending && Date.now() - (this.hostCache?.get(this.node.hostId)?.at || 0) >= 15000)
           this.renderHost();
         this.frame = requestAnimationFrame(track);
       };
@@ -148,11 +148,11 @@ class PopSummary {
   render() {
     if (!this.node) return;
     this.box.classList.toggle('pop-host-summary', !!this.node.hostId);
-    if (this.node.hostId) { this.renderHost(); return; }
-    this.box.setAttribute('aria-label', 'Resumo do POP');
     const metric = this.metric?.(this.node);
+    if (this.node.hostId && metric?.view !== 'availability') { this.renderHost(); return; }
+    this.box.setAttribute('aria-label', this.node.hostId ? 'Resumo do host' : 'Resumo do POP');
     this.monitoringUpdatedAt = undefined;
-    if (metric) { this.renderMetric(metric); return; }
+    if (metric) { this.renderMonitoring(metric); return; }
     const summary = summarizePop(this.hosts(this.node), this.minimumSeverity?.() ?? 0, this.showAcknowledged?.() ?? true);
     const fresh = this.freshness();
     const el = (tag, text, className) => {
@@ -366,36 +366,12 @@ class PopSummary {
       .catch(() => { entry.error = true; })
       .finally(() => {
         entry.pending = false; entry.at = Date.now();
-        if (this.node?.hostId === id) this.renderHost();
+        if (this.node?.hostId === id) this.render();
       });
-  }
-  renderMetric(metric) {
-    if (metric.view === 'latency' || metric.view === 'loss') {
-      this.renderMonitoring(metric);
-      return;
-    }
-    const el = (tag, text, className) => {
-      const item = document.createElement(tag);
-      item.textContent = text;
-      if (className) item.className = className;
-      return item;
-    };
-    const heading = el('header', this.node.name);
-    const value = el('h3', `${metric.label}: ${metric.formatted}`);
-    const state = el('p', metric.state);
-    state.style.color = metric.color;
-    const fresh = this.freshness();
-    this.box.replaceChildren(heading, value, state, el('p', metric.period), el('small', metric.range));
-    if (!fresh.updatedAt) this.box.append(el('p', fresh.failed ? 'Indicadores indisponíveis.' : 'Carregando indicadores…'));
-    else {
-      const footer = el('footer', '');
-      footer.append(el('span', '', 'pop-freshness'));
-      this.box.append(footer);
-      this.updateFooter();
-    }
   }
   renderMonitoring(metric) {
     const loss = metric.view === 'loss';
+    const availability = metric.view === 'availability';
     const summary = metric.current;
     const el = (tag, text, className) => {
       const item = document.createElement(tag);
@@ -407,7 +383,7 @@ class PopSummary {
       CRITICO:'#ff0000'};
     const color = state => colors[state] || 'var(--muted)';
     const format = value => value == null ? 'Sem dados' :
-      value.toLocaleString('pt-BR', {maximumFractionDigits:loss ? 1 : 2}) + (loss ? '%' : ' ms');
+      value.toLocaleString('pt-BR', {maximumFractionDigits:availability ? 3 : loss ? 1 : 2}) + (loss || availability ? '%' : ' ms');
     this.box.style.setProperty('--pop-severity', 'var(--warning, #fced4e)');
     const heading = el('header');
     const symbol = el('span', undefined, 'pop-symbol');
@@ -419,12 +395,17 @@ class PopSummary {
     if (summary) heading.append(el('span', `${summary.aboveLimit} em alerta`, 'pop-badge'));
     this.box.replaceChildren(heading);
     const metrics = el('div', undefined, 'pop-metrics');
-    for (const [label, value, state] of [
+    const indicators = availability ? [
+      [this.node.hostId ? 'Disponibilidade operacional' : 'Disponibilidade média', format(summary?.average), metric.stateCode],
+      ['Menor disponibilidade', format(summary?.minimum), summary?.state],
+      ['Em alerta', summary?.minimum == null ? 'Sem dados' : summary.aboveLimit, summary?.aboveLimit ? summary.state : null]
+    ] : [
       [loss ? 'Perda média' : 'Latência média', format(summary?.average), null],
       [loss ? 'Maior perda' : 'Maior latência', format(summary?.maximum), summary?.state],
       ['Acima do limite', summary?.maximum == null ? 'Sem dados' : summary.aboveLimit,
         summary?.aboveLimit ? summary.state : null]
-    ]) {
+    ];
+    for (const [label, value, state] of (availability && this.node.hostId ? indicators.slice(0, 1) : indicators)) {
       const item = el('div', undefined, 'pop-metric');
       const line = el('div', undefined, 'pop-metric-value');
       line.style.color = state ? color(state) : 'var(--text)';
@@ -433,25 +414,28 @@ class PopSummary {
       metrics.append(item);
     }
     this.box.append(metrics);
+    if (availability) this.box.append(el('small', metric.period, 'pop-note'));
     if (loss) this.box.append(el('small', 'Perda consolidada por pacotes · ' + metric.period, 'pop-note'));
     if (this.freshness().failed) this.box.append(el('p', 'Não foi possível atualizar os dados deste POP.', 'pop-message'));
-    this.box.append(el('h3', loss ? 'Maiores perdas' : 'Maiores latências'));
-    const list = el('ul', undefined, 'pop-incidents');
-    for (const host of summary?.hosts || []) {
-      const item = el('li');
-      const bar = el('span', undefined, 'pop-severity');
-      bar.style.color = color(host.state);
-      bar.setAttribute('aria-label', host.state === 'CRITICO' ? 'Crítico' : host.state === 'ATENCAO' ? 'Atenção' : host.state === 'NORMAL' ? 'Normal' : 'Sem dados');
-      bar.setAttribute('role', 'img');
-      const copy = el('div', undefined, 'pop-incident-copy');
-      const row = el('div', undefined, 'pop-incident-heading');
-      row.append(el('strong', host.name));
-      copy.append(row, el('small', loss ? 'Perda de pacotes' : 'Latência atual'));
-      item.append(bar, copy, el('span', format(host.latency), 'pop-reading'));
-      list.append(item);
+    if (!(availability && this.node.hostId)) {
+      this.box.append(el('h3', availability ? 'Menores disponibilidades' : loss ? 'Maiores perdas' : 'Maiores latências'));
+      const list = el('ul', undefined, 'pop-incidents');
+      for (const host of summary?.hosts || []) {
+        const item = el('li');
+        const bar = el('span', undefined, 'pop-severity');
+        bar.style.color = color(host.state);
+        bar.setAttribute('aria-label', host.state === 'CRITICO' ? 'Crítico' : host.state === 'ATENCAO' ? 'Atenção' : host.state === 'NORMAL' ? 'Normal' : 'Sem dados');
+        bar.setAttribute('role', 'img');
+        const copy = el('div', undefined, 'pop-incident-copy');
+        const row = el('div', undefined, 'pop-incident-heading');
+        row.append(el('strong', host.name));
+        copy.append(row, el('small', availability ? 'Disponibilidade operacional' : loss ? 'Perda de pacotes' : 'Latência atual'));
+        item.append(bar, copy, el('span', format(availability ? host.value : host.latency), 'pop-reading'));
+        list.append(item);
+      }
+      this.box.append(list);
+      if (!summary?.hosts?.length) this.box.append(el('p', 'Sem dados', 'pop-no-hosts'));
     }
-    this.box.append(list);
-    if (!summary?.hosts?.length) this.box.append(el('p', 'Sem dados', 'pop-no-hosts'));
     const footer = el('footer');
     const updated = el('span', undefined, 'pop-updated');
     updated.append(popIcon('refresh', 12), el('span', undefined, 'pop-freshness'));
@@ -464,7 +448,7 @@ class PopSummary {
       footer.append(details);
     }
     this.box.append(footer);
-    this.monitoringUpdatedAt = summary?.updatedAt ?? null;
+    this.monitoringUpdatedAt = availability ? undefined : summary?.updatedAt ?? null;
     this.updateFooter();
   }
   updateFooter() {
@@ -474,7 +458,7 @@ class PopSummary {
     const updatedAt = this.monitoringUpdatedAt === undefined ? fresh.updatedAt : this.monitoringUpdatedAt;
     if (!updatedAt) { freshness.textContent = 'Horário indisponível'; return; }
     const age = Math.max(0, Math.floor((Date.now() - updatedAt) / 1000));
-    const failed = this.node?.hostId ? this.hostCache?.get(this.node.hostId)?.error ||
+    const failed = this.node?.hostId && this.metric?.(this.node)?.view !== 'availability' ? this.hostCache?.get(this.node.hostId)?.error ||
       this.hostCache?.get(this.node.hostId)?.data?.warning : fresh.failed;
     const text = failed || age > 90
       ? `Dados desatualizados · última atualização ${new Date(updatedAt).toLocaleTimeString('pt-BR')}`

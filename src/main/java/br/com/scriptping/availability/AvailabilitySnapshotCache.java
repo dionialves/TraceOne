@@ -229,9 +229,10 @@ public class AvailabilitySnapshotCache {
             generation == null ? "" : generation.snapshot.version(), List.copyOf(rows));
     }
 
-    public record MapMetric(String type, String id, HostAvailabilityService.Metrics metrics, Long lastSampleAt) {
+    public record MapMetric(String type, String id, HostAvailabilityService.Metrics metrics,
+        Long lastSampleAt, Double availability) {
         public MapMetric(String type, String id, HostAvailabilityService.Metrics metrics) {
-            this(type, id, metrics, null);
+            this(type, id, metrics, null, metrics.operational());
         }
     }
     public record MapMetrics(long from, long to, String version, long builtAt, List<MapMetric> elements) {}
@@ -246,6 +247,7 @@ public class AvailabilitySnapshotCache {
         var totals = new LinkedHashMap<String, AvailabilitySnapshot.Observation>();
         groups.forEach(id -> totals.put("group:" + id, AvailabilitySnapshot.Observation.EMPTY));
         hosts.forEach(id -> totals.put("host:" + id, AvailabilitySnapshot.Observation.EMPTY));
+        var groupAvailability = new HashMap<String, DoubleSummaryStatistics>();
         var targets = new HashMap<String, Host>();
         generation.snapshot.hosts().forEach(h -> targets.put(h.id(), h));
         var catalogue = new LinkedHashMap<String, Host>();
@@ -258,12 +260,26 @@ public class AvailabilitySnapshotCache {
             if (data == null || previous == null || !Objects.equals(previous.ip(), host.ip())
                 || host.acknowledgedIcmpProblem()) continue;
             if (hosts.contains(host.id())) totals.put("host:" + host.id(), data.total());
-            host.groups().stream().map(Host.Group::id).distinct().filter(groups::contains)
-                .forEach(id -> totals.compute("group:" + id, (key, total) -> total.plus(data.total())));
+            Double availability = data.total().metrics().operational();
+            host.groups().stream().map(Host.Group::id).distinct().filter(groups::contains).forEach(id -> {
+                String key = "group:" + id;
+                totals.compute(key, (groupKey, total) -> total.plus(data.total()));
+                if (availability != null) {
+                    groupAvailability.computeIfAbsent(key, groupKey -> new DoubleSummaryStatistics()).accept(availability);
+                }
+            });
         }
         var elements = totals.entrySet().stream().map(e -> {
             int separator = e.getKey().indexOf(':');
-            return new MapMetric(e.getKey().substring(0, separator), e.getKey().substring(separator + 1), e.getValue().metrics(), e.getValue().lastSampleAt());
+            String type = e.getKey().substring(0, separator);
+            var metrics = e.getValue().metrics();
+            Double availability = metrics.operational();
+            if (type.equals("group")) {
+                var statistics = groupAvailability.get(e.getKey());
+                availability = statistics == null ? null : statistics.getAverage();
+            }
+            return new MapMetric(type, e.getKey().substring(separator + 1), metrics,
+                e.getValue().lastSampleAt(), availability);
         }).toList();
         return new MapMetrics(period.from(), generation.snapshot.to(), generation.snapshot.version(),
             generation.snapshot.builtAt(), elements);
