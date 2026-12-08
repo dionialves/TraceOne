@@ -2,6 +2,7 @@ package br.com.scriptping.client.radio;
 
 import br.com.scriptping.accesspoint.AccessPointRepository;
 import br.com.scriptping.ixc.IxcClient;
+import br.com.scriptping.zabbix.Host;
 import br.com.scriptping.zabbix.ZabbixService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -268,9 +269,9 @@ public class RadioClientService {
     }
 
     public List<Map<String, Object>> list() {
-        var groups = new HashMap<String, List<br.com.scriptping.zabbix.Host.Group>>();
-        inventory.hosts().forEach(host -> groups.put(host.id(), host.groups()));
-        if (groups.isEmpty()) return List.of();
+        var hosts = new HashMap<String, Host>();
+        inventory.hosts().forEach(host -> hosts.put(host.id(), host));
+        if (hosts.isEmpty()) return List.of();
         return rows("""
             WITH ranked AS (
                 SELECT c.id,
@@ -282,13 +283,15 @@ public class RadioClientService {
             FROM ranked r JOIN radio_collection c ON c.id = r.id
             JOIN radio_client client ON client.id = c.client_id
             WHERE r.rn = 1 ORDER BY client.login, client.provisional_mac
-            """.formatted(placeholders(groups.size())), groups.keySet().toArray()).stream().map(row -> {
+            """.formatted(placeholders(hosts.size())), hosts.keySet().toArray()).stream().map(row -> {
                 var client = new LinkedHashMap<String, Object>();
                 client.put("id", row.get("client_id"));
                 for (String key : List.of("login", "provisional_mac", "future_login", "created_at")) client.put(key, row.remove(key));
                 client.put("observedFrom", row.remove("first_at"));
                 client.put("latest", collection(row));
-                client.put("groups", groups.get(row.get("host_id")));
+                var host = hosts.get(row.get("host_id"));
+                client.put("groups", host.groups());
+                client.put("apIp", host.ip());
                 return (Map<String, Object>) client;
             }).toList();
     }

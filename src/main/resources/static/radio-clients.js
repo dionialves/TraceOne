@@ -238,7 +238,6 @@
     const visible = filterClients(clients, marked('client'), marked('ap'), marked('status'), marked('group'))
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
-    TablePagination.render('radio-pagination', clientPage, 50, pagination.total, target => { clientPage = target; render(); });
     clientRows.replaceChildren(...pagination.rows.map(client => {
       const row = document.createElement('tr'), v = tableValues(client);
       if (selectAll) {
@@ -270,6 +269,7 @@
         cells[0].replaceChildren(apLink);
         window.HostMenu.attach(apLink, cells[0], {
           hostId: v.apId,
+          ip: client.apIp,
           fallbackUrl: apLink.href,
           availabilityUrl: `/disponibilidade?hostId=${encodeURIComponent(v.apId)}`,
           canConfigure: Boolean($('host-dialog')),
@@ -286,6 +286,7 @@
     });
     updateSelection();
     globalThis.TableState?.done('radio-rows');
+    TablePagination.render('radio-pagination', clientPage, 50, pagination.total, target => { clientPage = target; render(); });
   }
   async function load() {
     globalThis.TableState?.loading('radio-rows');
