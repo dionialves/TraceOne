@@ -115,6 +115,7 @@ class IncidentsControllerTests {
     @Test void acceptsQueryFiltersInRequestBody() {
         when(inventory.hosts()).thenReturn(List.of(a, b));
         when(client.activeIncidents(List.of("1"))).thenReturn(Map.of("1", List.of(
+            new ZabbixClient.Incident("Fechamento solicitado", 4, "98", 1000, false, false, 0, true),
             new ZabbixClient.Incident("Link", 4, "99", 1000))));
         var response = controller.groupedData(new IncidentsController.QueryRequest("g", "1", "4"));
         assertEquals(1, response.getBody().total());

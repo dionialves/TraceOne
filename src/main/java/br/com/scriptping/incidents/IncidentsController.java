@@ -203,6 +203,7 @@ public class IncidentsController {
             for (var host : selected) {
                 if (!events.containsKey(host.id())) warning = "Dados parciais: alguns hosts não estão disponíveis no Zabbix.";
                 for (var incident : events.getOrDefault(host.id(), List.of())) {
+                    if (incident.closing()) continue;
                     if (incident.eventId().isBlank()) {
                         warning = "Dados parciais: eventos sem identificador não puderam ser apresentados.";
                         continue;

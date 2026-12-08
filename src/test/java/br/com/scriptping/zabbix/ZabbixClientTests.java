@@ -206,6 +206,9 @@ class ZabbixClientTests {
             var withMessages = client.activeIncidents(List.of("1")).get("1").getFirst();
             assertThat(withMessages.messageCount()).isEqualTo(2);
             assertThat(withMessages.hasMessages()).isTrue();
+            assertThat(withMessages.closing()).isFalse();
+            api.problems = api.problems.replace("{\"message\":\"Segunda\"}", "{\"message\":\"Segunda\",\"action\":\"5\"}");
+            assertThat(client.activeIncidents(List.of("1")).get("1").getFirst().closing()).isTrue();
             api.problems = "[]";
             assertThat(client.activeIncidents(List.of("1")).get("1")).isEmpty();
         }
