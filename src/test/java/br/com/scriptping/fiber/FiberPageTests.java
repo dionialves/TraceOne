@@ -87,6 +87,7 @@ class FiberPageTests {
         mvc.perform(get("/clientes/fibra").param("oltId", "42").param("search", "dacmed8cf2e5"))
             .andExpect(status().isOk())
             .andExpect(content().string(containsString(">DACMED8CF2E5</a>")))
+            .andExpect(content().string(containsString(">1/1/1</td>")))
             .andExpect(content().string(containsString(">UP</td>")))
             .andExpect(content().string(containsString(">Última leitura</th>")))
             .andExpect(content().string(containsString(">31/12/1969 21:00</td>")))
@@ -131,8 +132,10 @@ class FiberPageTests {
             "Datacom", null, 1, 1, 0, 1, 1);
         var onu = new FiberInventory.Onu("42", "1/1/1:7", "aa:bb:cc:dd:ee:ff", null,
             "Cliente", "1/1/1", "300", true, "UP", null, "fibra-7", 0L);
+        var unlinked = new FiberInventory.Onu("42", "1/1/1:8", "aa:bb:cc:dd:ee:00", null,
+            null, "1/1/1", null, true, "DOWN", null, null, null);
         when(inventory.olts()).thenReturn(List.of(olt));
-        when(inventory.clients()).thenReturn(List.of(onu));
+        when(inventory.clients()).thenReturn(List.of(onu, unlinked));
         when(inventory.erpConfigured()).thenReturn(true);
         var collection = new FiberInventory.OnuCollection(onu.lastReadLabel(), onu.pon(), onu.description(),
             onu.vlan(), onu.signal(), onu.operationalState());
@@ -142,12 +145,25 @@ class FiberPageTests {
         mvc.perform(get("/clientes/fibra")).andExpect(status().isOk())
             .andExpect(content().string(containsString("aria-controls=\"fiber-client-dialog\"")))
             .andExpect(content().string(containsString(">fibra-7</a>")))
+            .andExpect(content().string(containsString(">PON / Número</th>")))
+            .andExpect(content().string(containsString(">1/1/1 - 7</td>")))
             .andExpect(content().string(containsString("Histórico de escaneamentos")))
             .andExpect(content().string(containsString("form=\"fiber-client-delete-form\"")))
             .andExpect(content().string(containsString("id=\"fiber-history-rows\"")));
+        mvc.perform(get("/clientes/fibra").param("client", "fibra-7", unlinked.mac())
+                .param("onuStatus", "online"))
+            .andExpect(status().isOk())
+            .andExpect(model().attribute("clients", List.of(onu)))
+            .andExpect(content().string(containsString("aria-label=\"ONUs online\" aria-pressed=\"true\"")))
+            .andExpect(content().string(containsString("aria-label=\"ONUs offline\" aria-pressed=\"false\"")))
+            .andExpect(content().string(containsString("Pesquisar login ou MAC")));
+        mvc.perform(get("/clientes/fibra").param("client", unlinked.mac()))
+            .andExpect(status().isOk())
+            .andExpect(model().attribute("clients", List.of(unlinked)));
         mvc.perform(get("/api/clients/fiber/details").param("hostId", "42").param("index", onu.index()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.onu.erpLogin").value("fibra-7"))
+            .andExpect(jsonPath("$.ponPositionLabel").value("1/1/1 - 7"))
             .andExpect(jsonPath("$.history[0].operationalState").value("UP"))
             .andExpect(jsonPath("$.total").value(1));
     }

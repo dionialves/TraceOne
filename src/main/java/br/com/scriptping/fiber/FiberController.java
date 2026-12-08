@@ -132,6 +132,7 @@ public class FiberController {
                    @RequestParam(defaultValue = "all") String onuStatus,
                    @RequestParam(defaultValue = "") List<String> connection,
                    @RequestParam(defaultValue = "") List<String> mac,
+                   @RequestParam(defaultValue = "") List<String> client,
                    @RequestParam(defaultValue = "") String pon,
                    @RequestParam(defaultValue = "") String search, Model model) {
         var olts = inventory.olts();
@@ -151,7 +152,11 @@ public class FiberController {
         var selectedConnections = Arrays.stream(connectionOptions)
             .filter(quality -> connection.contains(quality.name())).collect(Collectors.toSet());
         boolean erpConfigured = inventory.erpConfigured();
+        var clientOptions = clients.stream().map(onu -> onu.loginOrMac(erpConfigured))
+            .distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        var selectedClients = Set.copyOf(client);
         var filtered = clients.stream()
+            .filter(onu -> selectedClients.isEmpty() || selectedClients.contains(onu.loginOrMac(erpConfigured)))
             .filter(onu -> selectedConnections.isEmpty() || selectedConnections.contains(onu.connectionQuality()))
             .filter(onu -> selectedHosts.isEmpty() || selectedHosts.contains(onu.hostId()))
             .filter(onu -> selectedGroups.isEmpty() || byId.get(onu.hostId()).groups().stream()
@@ -174,6 +179,8 @@ public class FiberController {
         model.addAttribute("oltNames", byId);
         model.addAttribute("macOptions", macOptions);
         model.addAttribute("selectedMacs", selectedMacs);
+        model.addAttribute("clientOptions", clientOptions);
+        model.addAttribute("selectedClients", selectedClients);
         model.addAttribute("clients", filtered);
         model.addAttribute("erpConfigured", erpConfigured);
         model.addAttribute("historyPageSize", FiberInventory.HISTORY_PAGE_SIZE);

@@ -88,6 +88,14 @@ public class FiberInventory {
     public record Onu(String hostId, String index, String mac, BigDecimal signal, String description,
                       String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin,
                       Long lastReadAt) {
+        public String ponPositionLabel() {
+            if (pon == null || pon.isBlank()) return "—";
+            String prefix = pon + ":";
+            if (index == null || !index.startsWith(prefix)) return pon;
+            String number = index.substring(prefix.length());
+            return number.matches("[0-9]+") ? pon + " - " + number : pon;
+        }
+
         public String loginOrMac(boolean showErpLogin) {
             if (showErpLogin && erpLogin != null && !erpLogin.isBlank()) return erpLogin;
             if (mac != null && !mac.isBlank()) return mac;
@@ -258,7 +266,11 @@ public class FiberInventory {
                                 BigDecimal signal, String operationalState) {}
 
     public record ClientDetails(Onu onu, String oltName, String lastReadLabel,
-                                List<OnuCollection> history, long total, long page) {}
+                                List<OnuCollection> history, long total, long page) {
+        public String getPonPositionLabel() {
+            return onu.ponPositionLabel();
+        }
+    }
 
     public ClientDetails clientDetails(String hostId, String index, long requestedPage) {
         var onu = jdbc.query("SELECT " + ONU_COLUMNS + " FROM fiber_onu WHERE host_id = ? AND onu_index = ?",

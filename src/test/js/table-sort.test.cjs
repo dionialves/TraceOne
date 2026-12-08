@@ -21,3 +21,12 @@ test('uses natural ordering for host names and keeps equal records in source ord
   assert.deepEqual(order(['Host 10', 'Host 2', 'Hóst 2', 'Host 1'], 'ascending'),
     ['Host 1', 'Host 2', 'Hóst 2', 'Host 10']);
 });
+
+test('sorts fiber positions numerically by PON and ONU number', () => {
+  const positions = ['1/1/1 - 21', '1/1/10 - 2', '1/1/1 - 9', '0/4 - 44',
+    '1/1/1 - 20', '1/1/2 - 4', '1/1/1 - 19'];
+  const sorted = ['0/4 - 44', '1/1/1 - 9', '1/1/1 - 19', '1/1/1 - 20',
+    '1/1/1 - 21', '1/1/2 - 4', '1/1/10 - 2'];
+  assert.deepEqual(order(positions, 'ascending'), sorted);
+  assert.deepEqual(order(positions, 'descending'), [...sorted].reverse());
+});

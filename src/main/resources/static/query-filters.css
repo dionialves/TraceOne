@@ -16,6 +16,21 @@
 }
 .availability-page .query-filter-row { margin-bottom:0; }
 .availability-page form.query-filter-bar { margin-bottom:24px; }
+.query-filter-row > .query-filter-actions {
+  display:flex;
+  flex:1 0 auto;
+  align-items:center;
+  gap:12px;
+}
+.query-filter-actions > .system-button-group {
+  margin-inline:auto;
+}
+@media (min-width:761px) {
+  .availability-page .query-filter-row:has(> .query-filter-actions) { column-gap:12px; }
+  .query-filter-row:has(> .query-filter-actions) > .query-filter-field + .query-filter-field {
+    margin-inline-start:38px;
+  }
+}
 .availability-page .query-filter-row > .query-filter-field {
   position:relative;
   display:flex;

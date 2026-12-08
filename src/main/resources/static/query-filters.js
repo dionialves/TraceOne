@@ -24,7 +24,9 @@ document.addEventListener('DOMContentLoaded', () => {
     svg.setAttribute('aria-hidden', 'true');
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', 'M3 4h18l-7 8v7l-4 2v-9L3 4m13 12 5 5m0-5-5 5');
-    svg.append(path); button.append(svg); row.append(button);
+    svg.append(path); button.append(svg);
+    const actions = row.querySelector?.('.query-filter-actions') || row;
+    actions.append(button);
     const clearQuery = bar.dataset?.clearQuery !== undefined;
     const update = () => {
       const active = [...row.querySelectorAll(filterSelector)].some(control => {

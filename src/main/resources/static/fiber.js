@@ -20,6 +20,17 @@
       allText: 'Selecionar todos os hosts',
     });
 
+    if (document.getElementById('fiber-client-source')) {
+      const clients = picker('fiber-client', 'fiber-client-source', 'client', 'Todos os clientes', undefined, {
+        preserveSelection: true,
+        selectedLabel: 'clientes selecionados',
+        allText: 'Selecionar todos os clientes',
+      });
+      filters.addEventListener('formdata', ({ formData }) => {
+        if (clients.selectedOptions.length === clients.options.length) formData.delete(clients.name);
+      });
+    }
+
     if (document.getElementById('fiber-mac-source')) {
       picker('fiber-mac', 'fiber-mac-source', 'mac', 'Todos os MACs', undefined, {
         preserveSelection: true,
@@ -35,13 +46,62 @@
       });
     }
 
-    const initialQuery = new URLSearchParams(new FormData(filters)).toString();
+    const filterQuery = () => new URLSearchParams(new FormData(filters)).toString();
+    let appliedQuery = filterQuery();
+    let pendingQuery;
     const submitChangedFilters = () => {
-      if (new URLSearchParams(new FormData(filters)).toString() !== initialQuery) {
+      if (filterQuery() !== (pendingQuery ?? appliedQuery)) {
         filters.requestSubmit();
       }
     };
     filters.elements.onuStatus?.addEventListener('change', submitChangedFilters);
+    const statusButtons = filters.querySelectorAll('#fiber-onu-status button');
+    if (statusButtons.length) {
+      const status = filters.elements.onuStatus;
+      const rows = document.getElementById('fiber-rows');
+      let appliedStatus = status.value;
+      let statusRequest;
+      const showStatus = value => {
+        status.value = value;
+        for (const button of statusButtons) {
+          button.setAttribute('aria-pressed', String(button.value === value));
+        }
+        status.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      for (const button of statusButtons) {
+        button.addEventListener('click', async () => {
+          if (button.value === status.value) return;
+          statusRequest?.abort();
+          const request = new AbortController();
+          statusRequest = request;
+          showStatus(button.value);
+          const url = new URL(filters.action);
+          pendingQuery = filterQuery();
+          url.search = pendingQuery;
+          TableState.loading(rows.id);
+          try {
+            const response = await fetch(url, { signal: request.signal });
+            if (!response.ok) throw new Error();
+            const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+            if (request.signal.aborted) return;
+            const results = page.getElementById(rows.id);
+            if (!results) throw new Error();
+            rows.replaceChildren(...results.rows);
+            TablePagination.reset('fiber-pages');
+            TableState.done(rows.id);
+            appliedStatus = button.value;
+            appliedQuery = pendingQuery;
+            window.history.replaceState(window.history.state, '', url);
+          } catch {
+            if (request.signal.aborted) return;
+            showStatus(appliedStatus);
+            TableState.error(rows.id, 'Não foi possível atualizar a lista de ONUs.');
+          } finally {
+            if (statusRequest === request) pendingQuery = undefined;
+          }
+        });
+      }
+    }
     for (const menu of filters.querySelectorAll('details.incident-picker')) {
       menu.addEventListener('toggle', () => {
         if (!menu.open) submitChangedFilters();
@@ -67,12 +127,12 @@
     let trigger;
     let request;
 
-    function renderSummary({ onu, oltName, lastReadLabel }) {
+    function renderSummary({ onu, oltName, lastReadLabel, ponPositionLabel }) {
       const fields = [
         ['Login', onu.erpLogin || onu.mac || onu.serialNumber || onu.index],
         ['MAC', onu.mac || onu.serialNumber],
         ['OLT', oltName],
-        ['Interface PON', onu.pon],
+        ['PON / Número', ponPositionLabel ?? onu.pon],
         ['Descrição', onu.description],
         ['RX ONU (dBm)', signal(onu.signal)],
         ['VLAN', onu.vlan],

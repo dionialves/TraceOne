@@ -33,6 +33,11 @@
 <template th:remove="all">
   <th:block th:fragment="filterFields">
     <th:block th:replace="~{fiber-olts :: hostFilter}"></th:block>
+    <div th:replace="~{multi-picker :: checklist('fiber-client', 'Clientes', 'user', 'Todos os clientes', 'Pesquisar login ou MAC')}"></div>
+    <template id="fiber-client-source">
+      <option th:each="client : ${clientOptions}" th:value="${client}" th:text="${client}"
+              th:selected="${selectedClients.contains(client)}"></option>
+    </template>
     <div th:replace="~{multi-picker :: checklist('fiber-mac', 'MAC', 'search', 'Todos os MACs', 'Pesquisar MAC')}"></div>
     <template id="fiber-mac-source">
       <option th:each="entry : ${macOptions}" th:value="${entry.key}" th:text="${entry.value}"
@@ -43,7 +48,27 @@
       <option th:each="quality : ${connectionOptions}" th:value="${quality.name()}"
               th:text="${quality.label()}" th:selected="${selectedConnections.contains(quality)}"></option>
     </template>
-    <th:block th:replace="~{fiber-olts :: onuStatusFilter}"></th:block>
+    <div class="query-filter-actions">
+      <select name="onuStatus" data-filter-default="all" hidden>
+        <option value="all" th:selected="${onuStatus == 'all'}">Todas</option>
+        <option value="online" th:selected="${onuStatus == 'online'}">Online</option>
+        <option value="offline" th:selected="${onuStatus == 'offline'}">Offline</option>
+      </select>
+      <div id="fiber-onu-status" class="system-button-group" role="group" aria-label="Status das ONUs">
+        <button type="button" class="system-button system-button-icon-only" value="all"
+                title="Todas as ONUs" aria-label="Todas as ONUs" th:attr="aria-pressed=${onuStatus == 'all'}">
+          <svg th:replace="~{shell :: icon('network')}"></svg>
+        </button>
+        <button type="button" class="system-button system-button-icon-only" value="online"
+                title="ONUs online" aria-label="ONUs online" th:attr="aria-pressed=${onuStatus == 'online'}">
+          <svg th:replace="~{shell :: icon('plug')}"></svg>
+        </button>
+        <button type="button" class="system-button system-button-icon-only" value="offline"
+                title="ONUs offline" aria-label="ONUs offline" th:attr="aria-pressed=${onuStatus == 'offline'}">
+          <svg th:replace="~{shell :: icon('plug-off')}"></svg>
+        </button>
+      </div>
+    </div>
   </th:block>
   <th:block th:fragment="sections">
     <colgroup>
@@ -66,7 +91,7 @@
       <th scope="col" th:attr="aria-sort=${erpConfigured ? null : 'ascending'}"
           th:text="${erpConfigured ? 'MAC' : 'Login/MAC'}"></th>
       <th scope="col">OLT</th>
-      <th scope="col">Interface PON</th>
+      <th scope="col">PON / Número</th>
       <th scope="col">Descrição</th>
       <th scope="col">RX ONU (dBm)</th>
       <th scope="col">VLAN</th>
@@ -93,7 +118,7 @@
         <td th:attr="data-sort-value=${oltNames[onu.hostId].name}"><a class="system-table-link" th:href="@{/disponibilidade(hostId=${onu.hostId})}" aria-haspopup="menu"
                th:attr="data-olt-host-link=${onu.hostId},data-management-ip=${oltNames[onu.hostId].ip},data-olt-panel=@{/olt/{id}(id=${onu.hostId})}"
                th:text="${oltNames[onu.hostId].name}"></a></td>
-        <td th:text="${onu.pon ?: '—'}"></td>
+        <td th:text="${onu.ponPositionLabel()}"></td>
         <td th:text="${onu.description ?: '—'}"></td>
         <td th:attr="data-sort-value=${onu.signal}" th:style="${onu.connectionQuality().textStyle()}"
             th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
