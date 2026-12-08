@@ -5,12 +5,15 @@ import com.jcraft.jsch.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Bounded read-only exec channels. Unknown host keys are pinned; changed keys are rejected. */
+/** Bounded read-only exec channels. Host keys are recorded and updated on equipment replacement. */
 @Component
 public class UbiquitiSsh {
+    private static final Logger log = LoggerFactory.getLogger(UbiquitiSsh.class);
     private final JSch client = new JSch();
     public UbiquitiSsh(@Value("${ap.ssh-known-hosts-file:./data/ap-known-hosts}") String filename) throws Exception {
         Path path = Path.of(filename).toAbsolutePath();
@@ -23,11 +26,20 @@ public class UbiquitiSsh {
         client.setHostKeyRepository(new HostKeyRepository() {
             public synchronized int check(String host, byte[] key) {
                 int result = known.check(host, key);
-                if (result == NOT_INCLUDED) {
-                    try { known.add(new HostKey(host, key), null); return known.check(host, key); }
-                    catch (JSchException ex) { return CHANGED; }
+                if (result == OK) {
+                    return OK;
                 }
-                return result;
+                try {
+                    HostKey presented = new HostKey(host, key);
+                    if (result == CHANGED) {
+                        known.remove(host, presented.getType());
+                        log.warn("Chave de identidade SSH alterada para {}. A nova chave foi aceita.", host);
+                    }
+                    known.add(presented, null);
+                    return known.check(host, key);
+                } catch (JSchException ex) {
+                    return CHANGED;
+                }
             }
             public void add(HostKey key, UserInfo info) { known.add(key, info); }
             public void remove(String host, String type) { known.remove(host, type); }
