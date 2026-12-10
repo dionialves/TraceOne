@@ -4,6 +4,14 @@ import br.com.scriptping.fiber.FiberInventory.ConnectionQuality;
 import br.com.scriptping.fiber.FiberInventory.Olt;
 import br.com.scriptping.fiber.FiberInventory.Onu;
 import br.com.scriptping.hosts.ManagedHost;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.time.Instant;
+import java.util.function.Consumer;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.Pattern;
@@ -23,10 +31,12 @@ public class FiberController {
     private final FiberInventory inventory;
 
     private final OltMonitoring monitoring;
+    private final ObjectMapper json;
 
-    public FiberController(FiberInventory inventory, OltMonitoring monitoring) {
+    public FiberController(FiberInventory inventory, OltMonitoring monitoring, ObjectMapper json) {
         this.inventory = inventory;
         this.monitoring = monitoring;
+        this.json = json;
     }
 
     @GetMapping("/olt")
@@ -130,6 +140,8 @@ public class FiberController {
                    @RequestParam(defaultValue = "") List<String> groupId,
                    @RequestParam(defaultValue = "") List<String> hostId,
                    @RequestParam(defaultValue = "all") String onuStatus,
+                   @RequestParam(defaultValue = "all") String loginStatus,
+                   @RequestParam(defaultValue = "all") String descriptionStatus,
                    @RequestParam(defaultValue = "") List<String> connection,
                    @RequestParam(defaultValue = "") List<String> mac,
                    @RequestParam(defaultValue = "") List<String> client,
@@ -152,6 +164,8 @@ public class FiberController {
         var selectedConnections = Arrays.stream(connectionOptions)
             .filter(quality -> connection.contains(quality.name())).collect(Collectors.toSet());
         boolean erpConfigured = inventory.erpConfigured();
+        String loginFilter = erpConfigured && Set.of("linked", "unlinked").contains(loginStatus) ? loginStatus : "all";
+        boolean incorrectDescription = erpConfigured && "incorrect".equals(descriptionStatus);
         var clientOptions = clients.stream().map(onu -> onu.loginOrMac(erpConfigured))
             .distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
         var selectedClients = Set.copyOf(client);
@@ -164,8 +178,16 @@ public class FiberController {
             .filter(onu -> switch (onuStatus) {
                 case "online" -> onu.present() && "UP".equals(onu.operationalState());
                 case "offline" -> onu.present() && "DOWN".equals(onu.operationalState());
+                case "unknown" -> !onu.present() || onu.operationalState() == null;
                 default -> true;
             })
+            .filter(onu -> switch (loginFilter) {
+                case "linked" -> hasErpLogin(onu);
+                case "unlinked" -> !hasErpLogin(onu);
+                default -> true;
+            })
+            .filter(onu -> !incorrectDescription || (hasErpLogin(onu)
+                && !onu.erpLogin().equals(Objects.toString(onu.description(), ""))))
             .filter(onu -> pon.isEmpty() || pon.equals(onu.pon()))
             .filter(onu -> selectedMacs.isEmpty() || selectedMacs.contains(macSearch(macLabel(onu))))
             .filter(onu -> normalize(onu.mac()).contains(query) || normalize(onu.serialNumber()).contains(query)
@@ -173,7 +195,9 @@ public class FiberController {
             .sorted(Comparator.comparing(onu -> onu.loginOrMac(erpConfigured), String.CASE_INSENSITIVE_ORDER))
             .toList();
         filterOptions(model, olts, selectedGroups, selectedHosts);
-        model.addAttribute("onuStatus", Set.of("online", "offline").contains(onuStatus) ? onuStatus : "all");
+        model.addAttribute("onuStatus", Set.of("online", "offline", "unknown").contains(onuStatus) ? onuStatus : "all");
+        model.addAttribute("loginStatus", loginFilter);
+        model.addAttribute("incorrectDescription", incorrectDescription);
         model.addAttribute("connectionOptions", connectionOptions);
         model.addAttribute("selectedConnections", selectedConnections);
         model.addAttribute("oltNames", byId);
@@ -189,9 +213,51 @@ public class FiberController {
 
     @GetMapping("/api/clients/fiber/details")
     @ResponseBody
-    FiberInventory.ClientDetails clientDetails(@RequestParam String hostId, @RequestParam String index,
+    FiberInventory.ClientDetails clientDetails(@RequestParam(required = false) Long id,
+                                               @RequestParam(required = false) String hostId,
+                                               @RequestParam(required = false) String index,
                                                @RequestParam(defaultValue = "1") long page) {
+        if (id != null) return inventory.clientDetails(id, page);
+        if (hostId == null || index == null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Informe a ONU.");
+        }
         return inventory.clientDetails(hostId, index, page);
+    }
+
+    record LoginProgress(String state, String message, String timestamp) {}
+
+    @PostMapping(value = "/api/clients/fiber/{id}/login", produces = "application/x-ndjson")
+    @ResponseBody
+    ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable long id, @RequestParam String login) {
+        StreamingResponseBody body = output -> {
+            Consumer<LoginProgress> send = event -> {
+                try {
+                    output.write(json.writeValueAsBytes(event));
+                    output.write('\n');
+                    output.flush();
+                } catch (IOException ex) {
+                    throw new UncheckedIOException(ex);
+                }
+            };
+            try {
+                inventory.linkLogin(id, login, message -> send.accept(loginProgress("running", message)));
+                send.accept(loginProgress("success", "Login vinculado com sucesso."));
+            } catch (ResponseStatusException ex) {
+                send.accept(loginProgress("error", ex.getReason()));
+            } catch (UncheckedIOException ex) {
+                throw ex.getCause();
+            } catch (RuntimeException ex) {
+                LOG.error("Falha ao vincular o login à ONU {}", id, ex);
+                send.accept(loginProgress("error", "Não foi possível salvar o vínculo."));
+            }
+        };
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/x-ndjson"))
+            .header("Cache-Control", "no-store")
+            .header("X-Accel-Buffering", "no").body(body);
+    }
+
+    private static LoginProgress loginProgress(String state, String message) {
+        return new LoginProgress(state, message, Instant.now().toString());
     }
 
     private static void filterOptions(Model model, List<Olt> olts, Set<String> selectedGroups,
@@ -203,6 +269,10 @@ public class FiberController {
             .sorted(Comparator.comparing(ManagedHost.Choice::name, String.CASE_INSENSITIVE_ORDER)).toList());
         model.addAttribute("selectedGroups", selectedGroups);
         model.addAttribute("selectedHosts", selectedHosts);
+    }
+
+    private static boolean hasErpLogin(Onu onu) {
+        return onu.erpLogin() != null && !onu.erpLogin().isBlank();
     }
 
     private static String macLabel(Onu onu) {

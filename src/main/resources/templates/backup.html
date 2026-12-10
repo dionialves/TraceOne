@@ -12,11 +12,12 @@
   <th:block th:replace="~{design-system :: picker}"></th:block>
   <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
   <link rel="stylesheet" href="/availability.css?v=20261127-table-states">
-  <link rel="stylesheet" href="/backup.css?v=20261208-page-spacing">
+  <link rel="stylesheet" href="/backup.css?v=20261208-shared-progress">
+  <link th:replace="~{design-system :: progressStyles}">
   <script src="/shell.js" defer></script>
   <script src="/multi-picker.js?v=20261204-clear-search" defer></script>
   <script src="/group-picker.js" defer></script>
-  <script src="/backup.js?v=20261203-swos" defer></script>
+  <script src="/backup.js?v=shared-progress-20261203-swos" defer></script>
 </head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('backup')}"></aside>
@@ -83,19 +84,7 @@
       </div>
       <p id="backup-run-empty" role="status" hidden>Valide a autenticação de um host para fazer o backup.</p>
     </div>
-    <section id="backup-run-progress" aria-labelledby="backup-run-progress-title" hidden>
-      <h3 id="backup-run-progress-title" class="modal-section-title">Progresso do backup</h3>
-      <div id="backup-run-status" role="status" hidden>
-        <svg class="ui-icon backup-run-status-icon" viewBox="0 0 24 24" aria-hidden="true"><use></use></svg>
-        <strong></strong>
-        <span class="backup-run-status-date">
-          <svg th:replace="~{shell :: icon('clock-3')}"></svg>
-          <time></time>
-        </span>
-      </div>
-      <ol id="backup-run-events" aria-live="polite" aria-relevant="additions" hidden></ol>
-      <p id="backup-run-notice" role="status" hidden></p>
-    </section>
+    <section th:replace="~{design-system :: modalProgress('backup-run', 'Progresso do backup')}"></section>
   </div>
   <th:block th:fragment="runActions">
     <button th:replace="~{design-system :: modalButton('backup-run-cancel', null, 'Cancelar', 'close', false, false)}"></button>

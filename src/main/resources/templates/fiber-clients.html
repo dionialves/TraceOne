@@ -35,6 +35,11 @@
 <dialog th:replace="~{design-system :: standardModal('fiber-client-dialog', null, 'Cliente Fibra',
     null, 'fiber-client-close', null, ~{}, 'fiber-client-scroll', ~{fiber-clients :: clientBody},
     null, ~{fiber-clients :: clientActions})}"></dialog>
+<th:block th:if="${erpConfigured}">
+  <dialog th:replace="~{design-system :: standardModal('fiber-login-dialog', 'fiber-login-form', 'Vincular login',
+      null, 'fiber-login-close', null, ~{}, null, ~{fiber-clients :: loginBody},
+      null, ~{fiber-clients :: loginActions})}"></dialog>
+</th:block>
 <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>
 <template th:remove="all">
   <th:block th:fragment="filterFields">
@@ -54,17 +59,14 @@
       <option th:each="quality : ${connectionOptions}" th:value="${quality.name()}"
               th:text="${quality.label()}" th:selected="${selectedConnections.contains(quality)}"></option>
     </template>
-    <div class="query-filter-actions">
+    <div class="query-filter-actions query-filter-actions-wrap" data-filter-tooltips>
       <select name="onuStatus" data-filter-default="all" hidden>
         <option value="all" th:selected="${onuStatus == 'all'}">Todas</option>
         <option value="online" th:selected="${onuStatus == 'online'}">Online</option>
         <option value="offline" th:selected="${onuStatus == 'offline'}">Offline</option>
+        <option value="unknown" th:selected="${onuStatus == 'unknown'}">Desconhecido</option>
       </select>
-      <div id="fiber-onu-status" class="system-button-group" role="group" aria-label="Status das ONUs">
-        <button type="button" class="system-button system-button-icon-only" value="all"
-                title="Todas as ONUs" aria-label="Todas as ONUs" th:attr="aria-pressed=${onuStatus == 'all'}">
-          <svg th:replace="~{shell :: icon('network')}"></svg>
-        </button>
+      <div id="fiber-onu-status" data-fiber-filter="onuStatus" data-fiber-toggle class="system-button-group" role="group" aria-label="Status das ONUs">
         <button type="button" class="system-button system-button-icon-only" value="online"
                 title="ONUs online" aria-label="ONUs online" th:attr="aria-pressed=${onuStatus == 'online'}">
           <svg th:replace="~{shell :: icon('plug')}"></svg>
@@ -73,7 +75,43 @@
                 title="ONUs offline" aria-label="ONUs offline" th:attr="aria-pressed=${onuStatus == 'offline'}">
           <svg th:replace="~{shell :: icon('plug-off')}"></svg>
         </button>
+        <button type="button" class="system-button system-button-icon-only" value="unknown"
+                title="ONUs com estado desconhecido" aria-label="ONUs com estado desconhecido"
+                th:attr="aria-pressed=${onuStatus == 'unknown'}">
+          <svg th:replace="~{shell :: icon('help')}"></svg>
+        </button>
       </div>
+      <th:block th:if="${erpConfigured}">
+        <select name="loginStatus" data-filter-default="all" hidden>
+          <option value="all" th:selected="${loginStatus == 'all'}">Todos</option>
+          <option value="linked" th:selected="${loginStatus == 'linked'}">Com vínculo</option>
+          <option value="unlinked" th:selected="${loginStatus == 'unlinked'}">Sem vínculo</option>
+        </select>
+        <div data-fiber-filter="loginStatus" data-fiber-toggle class="system-button-group"
+             role="group" aria-label="Vínculo com login do ERP">
+          <button type="button" class="system-button system-button-icon-only" value="linked"
+                  title="Com vínculo de login" aria-label="Com vínculo de login"
+                  th:attr="aria-pressed=${loginStatus == 'linked'}">
+            <svg th:replace="~{shell :: icon('check-circle')}"></svg>
+          </button>
+          <button type="button" class="system-button system-button-icon-only" value="unlinked"
+                  title="Sem vínculo de login" aria-label="Sem vínculo de login"
+                  th:attr="aria-pressed=${loginStatus == 'unlinked'}">
+            <svg th:replace="~{shell :: icon('error')}"></svg>
+          </button>
+        </div>
+        <select name="descriptionStatus" data-filter-default="all" hidden>
+          <option value="all" th:selected="${!incorrectDescription}">Todas</option>
+          <option value="incorrect" th:selected="${incorrectDescription}">Incorreta</option>
+        </select>
+        <div data-fiber-filter="descriptionStatus" data-fiber-toggle class="system-button-group">
+          <button type="button" class="system-button system-button-icon-only" value="incorrect"
+                  title="Descrição diferente do login" aria-label="Descrição diferente do login"
+                  th:attr="aria-pressed=${incorrectDescription}">
+            <svg th:replace="~{shell :: icon('file')}"></svg>
+          </button>
+        </div>
+      </th:block>
     </div>
   </th:block>
   <th:block th:fragment="sections">
@@ -108,16 +146,16 @@
       <tr th:each="onu : ${clients}">
         <td th:if="${isAdmin}" class="table-selection-cell">
           <input type="checkbox" name="onu" form="fiber-delete-form" disabled
-                 th:value="|${onu.hostId}/${onu.index}|" th:aria-label="|Selecionar ONU ${onu.mac ?: (onu.serialNumber ?: onu.index)}|">
+                 th:value="${onu.id}" th:aria-label="|Selecionar ONU ${onu.mac ?: (onu.serialNumber ?: onu.index)}|">
         </td>
         <td th:if="${erpConfigured}">
           <a class="system-table-link" aria-haspopup="dialog" aria-controls="fiber-client-dialog"
-             th:href="@{/api/clients/fiber/details(hostId=${onu.hostId},index=${onu.index})}"
+             th:href="@{/api/clients/fiber/details(id=${onu.id})}"
              th:text="${onu.loginOrMac(erpConfigured)}"></a>
         </td>
         <td>
           <a th:unless="${erpConfigured}" class="system-table-link" aria-haspopup="dialog" aria-controls="fiber-client-dialog"
-             th:href="@{/api/clients/fiber/details(hostId=${onu.hostId},index=${onu.index})}"
+             th:href="@{/api/clients/fiber/details(id=${onu.id})}"
              th:text="${onu.loginOrMac(erpConfigured)}"></a>
           <th:block th:if="${erpConfigured}" th:text="${onu.mac ?: (onu.serialNumber ?: '—')}"></th:block>
         </td>
@@ -129,9 +167,9 @@
         <td th:attr="data-sort-value=${onu.signal}" th:style="${onu.connectionQuality().textStyle()}"
             th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
         <td th:text="${onu.vlan ?: '—'}"></td>
-        <td th:text="${onu.operationalState ?: '—'}"
+        <td th:text="${onu.operationalLabel()}"
             th:title="${onu.present ? null : 'ONU ausente no último escaneamento da OLT'}"
-            th:style="${onu.operationalState == 'UP' ? 'color:var(--success)' : (onu.operationalState == 'DOWN' ? 'color:var(--error)' : null)}"></td>
+            th:style="${onu.operationalStyle()}"></td>
         <td th:attr="data-sort-value=${onu.lastReadAt}" th:text="${onu.lastReadLabel()}"></td>
       </tr>
     </tbody>
@@ -164,12 +202,27 @@
     </tr></thead>
     <tbody id="fiber-history-rows" th:attr="data-page-size=${historyPageSize}"></tbody>
   </th:block>
+  <div th:fragment="loginBody" class="modal-form-sections modal-outlined-controls">
+    <div class="modal-form-field">
+      <label for="fiber-login-value">Login</label>
+      <input id="fiber-login-value" name="login" type="text" maxlength="255" autocomplete="off" required>
+    </div>
+    <section th:replace="~{design-system :: modalProgress('fiber-login', 'Progresso do vínculo')}"></section>
+  </div>
+  <th:block th:fragment="loginActions">
+    <button th:replace="~{design-system :: modalButton('fiber-login-cancel', 'fiber-login-cancel-label', 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('fiber-login-submit', null, 'Vincular', 'check', true, false)}"></button>
+  </th:block>
   <th:block th:fragment="clientActions">
     <button th:if="${isAdmin}" id="fiber-client-delete" type="submit" form="fiber-client-delete-form"
             name="onu" class="system-button system-button-danger" disabled>
       <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
     </button>
-    <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Fechar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:if="${erpConfigured}" id="fiber-client-add-login" type="button"
+            class="system-button system-button-primary" aria-haspopup="dialog" aria-controls="fiber-login-dialog" hidden>
+      <svg th:replace="~{shell :: icon('plus')}"></svg><span>Add Login</span>
+    </button>
   </th:block>
 </template>
 </body>

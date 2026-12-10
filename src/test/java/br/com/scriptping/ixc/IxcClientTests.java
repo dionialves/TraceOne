@@ -117,4 +117,30 @@ class IxcClientTests {
         }
     }
 
+    @Test void validatesTheContractBelongingToAnActiveLogin() throws Exception {
+        HttpResponse<String> login = mock(HttpResponse.class);
+        HttpResponse<String> contract = mock(HttpResponse.class);
+        when(login.statusCode()).thenReturn(200);
+        when(contract.statusCode()).thenReturn(200);
+        when(login.body()).thenReturn("""
+            {"total":1,"registros":[{"login":"fibra","ativo":"S","id_contrato":"42"}]}
+            """);
+        when(contract.body()).thenReturn("""
+            {"total":1,"registros":[{"id":"42","status":"A"}]}
+            """, """
+            {"total":1,"registros":[{"id":"42","status":"I"}]}
+            """);
+        when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+            .thenReturn(login, contract, login, contract);
+        var steps = new java.util.ArrayList<String>();
+        client.validateActiveContractLogin("fibra", steps::add);
+        assertEquals(2, steps.size());
+        var error = assertThrows(ResponseStatusException.class,
+            () -> client.validateActiveContractLogin("fibra", ignored -> {}));
+        assertEquals(409, error.getStatusCode().value());
+        assertTrue(error.getReason().contains("contrato"));
+        var requests = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(http, times(4)).send(requests.capture(), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any());
+        assertEquals("/webservice/v1/cliente_contrato", requests.getAllValues().get(1).uri().getPath());
+    }
 }

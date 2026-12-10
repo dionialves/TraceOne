@@ -285,7 +285,7 @@
     for (const event of events.slice(runEvents.childElementCount)) {
       const item = document.createElement('li');
       const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      icon.setAttribute('class', 'ui-icon backup-run-step-icon');
+      icon.setAttribute('class', 'ui-icon modal-progress-step-icon');
       icon.setAttribute('role', 'img');
       icon.setAttribute('viewBox', '0 0 24 24');
       icon.append(document.createElementNS('http://www.w3.org/2000/svg', 'use'));

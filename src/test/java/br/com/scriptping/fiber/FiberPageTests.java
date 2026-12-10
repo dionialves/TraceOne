@@ -39,8 +39,8 @@ class FiberPageTests {
             .thenReturn(List.of(new FiberInventory.HostOption("43", "OLT <nova>", "192.0.2.43")));
         when(inventory.clients()).thenReturn(List.of(
             new FiberInventory.Onu("42", "1.7", null, new BigDecimal("-23.12"),
-                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null, 0L),
-            new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null, null, null)));
+                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null, 0L, 1L),
+            new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null, null, null, 2L)));
 
         mvc.perform(get("/olt")).andExpect(status().isOk())
             .andExpect(content().string(containsString("Add OLT")))
@@ -124,27 +124,29 @@ class FiberPageTests {
 
     private static FiberInventory.Onu onuWithSignal(String index, String signal) {
         return new FiberInventory.Onu("42", index, null, signal == null ? null : new BigDecimal(signal),
-            null, "1/1/1", null, true, "UP", null, null, null);
+            null, "1/1/1", null, true, "UP", null, null, null, 1L);
     }
 
     @Test void linksErpLoginToTheClientDialogAndServesItsHistory() throws Exception {
         var olt = new FiberInventory.Olt("42", "OLT principal", null, null, "", List.of(),
             "Datacom", null, 1, 1, 0, 1, 1);
         var onu = new FiberInventory.Onu("42", "1/1/1:7", "aa:bb:cc:dd:ee:ff", null,
-            "Cliente", "1/1/1", "300", true, "UP", null, "fibra-7", 0L);
+            "Cliente", "1/1/1", "300", true, "UP", null, "fibra-7", 0L, 1L);
         var unlinked = new FiberInventory.Onu("42", "1/1/1:8", "aa:bb:cc:dd:ee:00", null,
-            null, "1/1/1", null, true, "DOWN", null, null, null);
+            null, "1/1/1", null, true, "DOWN", null, null, null, 2L);
         when(inventory.olts()).thenReturn(List.of(olt));
         when(inventory.clients()).thenReturn(List.of(onu, unlinked));
         when(inventory.erpConfigured()).thenReturn(true);
         var collection = new FiberInventory.OnuCollection(onu.lastReadLabel(), onu.pon(), onu.description(),
             onu.vlan(), onu.signal(), onu.operationalState());
-        when(inventory.clientDetails("42", onu.index(), 1)).thenReturn(
+        when(inventory.clientDetails(onu.id(), 1)).thenReturn(
             new FiberInventory.ClientDetails(onu, olt.name(), onu.lastReadLabel(), List.of(collection), 1, 1));
 
         mvc.perform(get("/clientes/fibra")).andExpect(status().isOk())
             .andExpect(content().string(containsString("aria-controls=\"fiber-client-dialog\"")))
             .andExpect(content().string(containsString(">fibra-7</a>")))
+            .andExpect(content().string(containsString(">Add Login</span>")))
+            .andExpect(content().string(containsString("id=\"fiber-login-events\"")))
             .andExpect(content().string(containsString(">PON / Número</th>")))
             .andExpect(content().string(containsString(">1/1/1 - 7</td>")))
             .andExpect(content().string(containsString("Histórico de escaneamentos")))
@@ -160,12 +162,56 @@ class FiberPageTests {
         mvc.perform(get("/clientes/fibra").param("client", unlinked.mac()))
             .andExpect(status().isOk())
             .andExpect(model().attribute("clients", List.of(unlinked)));
-        mvc.perform(get("/api/clients/fiber/details").param("hostId", "42").param("index", onu.index()))
+        mvc.perform(get("/api/clients/fiber/details").param("id", onu.id().toString()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.onu.erpLogin").value("fibra-7"))
             .andExpect(jsonPath("$.ponPositionLabel").value("1/1/1 - 7"))
             .andExpect(jsonPath("$.history[0].operationalState").value("UP"))
             .andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test void filtersUnknownStatesLoginLinksAndIncorrectDescriptionsOnTheClientsPage() throws Exception {
+        var olt = new FiberInventory.Olt("42", "OLT principal", null, null, "", List.of(),
+            "Datacom", null, 2, 1, 0, 1, 1);
+        var incorrect = new FiberInventory.Onu("42", "1:1", "aa:bb:cc:dd:ee:01", new BigDecimal("-28"),
+            "descrição", "1", null, true, "UP", null, "fibra-1", 0L, 1L);
+        var missing = new FiberInventory.Onu("42", "1:2", "aa:bb:cc:dd:ee:02", null,
+            null, "1", null, false, "UP", null, null, 0L, 2L);
+        var correct = new FiberInventory.Onu("42", "1:3", "aa:bb:cc:dd:ee:03", new BigDecimal("-25"),
+            "fibra-3", "1", null, true, null, null, "fibra-3", 0L, 3L);
+        when(inventory.olts()).thenReturn(List.of(olt));
+        when(inventory.clients()).thenReturn(List.of(incorrect, missing, correct));
+
+        mvc.perform(get("/clientes/fibra").param("loginStatus", "unlinked").param("descriptionStatus", "incorrect"))
+            .andExpect(status().isOk())
+            .andExpect(model().attribute("clients", List.of(incorrect, missing, correct)))
+            .andExpect(content().string(not(containsString("Sem vínculo de login"))))
+            .andExpect(content().string(not(containsString("/clientes/fibra/inconsistencias"))));
+        when(inventory.erpConfigured()).thenReturn(true);
+        mvc.perform(get("/clientes/fibra").param("loginStatus", "unlinked"))
+            .andExpect(model().attribute("clients", List.of(missing)))
+            .andExpect(content().string(containsString("aria-label=\"Sem vínculo de login\" aria-pressed=\"true\"")));
+        mvc.perform(get("/clientes/fibra").param("loginStatus", "linked"))
+            .andExpect(model().attribute("clients", List.of(incorrect, correct)));
+        mvc.perform(get("/clientes/fibra").param("onuStatus", "unknown"))
+            .andExpect(model().attribute("clients", List.of(missing, correct)))
+            .andExpect(content().string(containsString(">DESCONHECIDO</td>")));
+        mvc.perform(get("/clientes/fibra").param("descriptionStatus", "incorrect").param("connection", "CRITICAL"))
+            .andExpect(model().attribute("clients", List.of(incorrect)))
+            .andExpect(content().string(containsString("aria-label=\"Descrição diferente do login\" aria-pressed=\"true\"")));
+    }
+
+    @Test @WithMockUser
+    void streamsTheResultOfARequestedLoginLink() throws Exception {
+        var started = mvc.perform(post("/api/clients/fiber/7/login").with(csrf()).param("login", "fibra-7"))
+            .andExpect(request().asyncStarted())
+            .andReturn();
+        mvc.perform(asyncDispatch(started))
+            .andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/x-ndjson"))
+            .andExpect(content().string(containsString("\"state\":\"success\"")));
+        verify(inventory).linkLogin(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq("fibra-7"),
+            org.mockito.ArgumentMatchers.any());
     }
 
     @Test void deletesOneOnuFromTheClientDialog() throws Exception {

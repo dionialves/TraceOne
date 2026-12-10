@@ -2,8 +2,9 @@
 <html xmlns:th="http://www.thymeleaf.org"><head>
 <th:block th:fragment="base"><link rel="stylesheet" href="/style.css?v=20261207-client-column-widths"><script src="/table-pagination.js?v=20261129-large-pages" defer></script><script src="/table-sort.js?v=20261127-opt-out" defer></script><script src="/table-state.js?v=20261127" defer></script><script src="/modal-tabs.js?v=20261120" defer></script></th:block>
 <link th:fragment="actions" rel="stylesheet" href="/buttons.css?v=20261203-button-padding">
-<link th:fragment="filters" rel="stylesheet" href="/query-filters.css?v=20261208-page-spacing">
+<link th:fragment="filters" rel="stylesheet" href="/query-filters.css?v=20261208-tooltips">
 <link th:fragment="layout" rel="stylesheet" href="/page-layout.css?v=20261208-page-spacing">
+<link th:fragment="progressStyles" rel="stylesheet" href="/modal-progress.css?v=1">
 <link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261203-modal-background">
 <link th:fragment="picker" rel="stylesheet" href="/multi-picker.css?v=20261206-modal-picker-label">
 <link th:fragment="analysisDialogStyles" rel="stylesheet" href="/analysis-dialog.css?v=20261127-table-review">
@@ -99,6 +100,19 @@
   <p th:if="${errorId != null}" th:id="${errorId}" class="modal-error" role="alert"></p>
   <footer class="form-dialog-footer settings-actions"><th:block th:replace="${actions}"></th:block></footer>
 </th:block>
+<section th:fragment="modalProgress(prefix, title)" th:id="|${prefix}-progress|" class="modal-progress"
+         th:attr="aria-labelledby=|${prefix}-progress-title|" hidden>
+  <h3 th:id="|${prefix}-progress-title|" class="modal-section-title" th:text="${title}"></h3>
+  <div th:id="|${prefix}-status|" class="modal-progress-status" role="status" hidden>
+    <svg class="ui-icon modal-progress-status-icon" viewBox="0 0 24 24" aria-hidden="true"><use></use></svg>
+    <strong></strong>
+    <span class="modal-progress-status-date">
+      <svg th:replace="~{shell :: icon('clock-3')}"></svg><time></time>
+    </span>
+  </div>
+  <ol th:id="|${prefix}-events|" class="modal-progress-events" aria-live="polite" aria-relevant="additions" hidden></ol>
+  <p th:id="|${prefix}-notice|" role="status" hidden></p>
+</section>
 <button th:fragment="modalTab(tabId, panelId, label, selected)" type="button" role="tab" th:id="${tabId}"
         th:attr="aria-controls=${panelId},aria-selected=${selected},tabindex=${selected ? 0 : -1}" th:text="${label}"></button>
 <div th:fragment="modalFieldAction(fieldId, label, controls)" class="modal-field-action">

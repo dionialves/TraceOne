@@ -85,3 +85,56 @@ test('map visualization controls omit the clear-filters action', () => {
   assert.equal(ui.row.children.length, 0);
   assert.deepEqual(ui.navigated, []);
 });
+
+test('fiber filter tooltips wait one second and cancel when the pointer leaves', () => {
+  const listeners = {};
+  let pending;
+  let shown;
+  const icon = {
+    getAttribute: () => 'ONUs online',
+    removeAttribute() {},
+    addEventListener: (event, callback) => { listeners[event] = callback; },
+    getBoundingClientRect: () => ({ left: 100, top: 100, width: 36 }),
+  };
+  const actions = { hasAttribute: () => true, querySelectorAll: () => [icon], append() {} };
+  const row = {
+    dataset: {},
+    matches: () => true,
+    querySelector: () => actions,
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const node = () => ({
+    style: {},
+    append() {},
+    setAttribute() {},
+    addEventListener() {},
+    toggleAttribute() {},
+    remove() { shown = undefined; },
+    getBoundingClientRect: () => ({ width: 90, height: 24 }),
+  });
+  vm.runInNewContext(source, {
+    document: {
+      addEventListener: (event, callback) => { if (event === 'DOMContentLoaded') callback(); },
+      querySelectorAll: () => [row],
+      createElement: node,
+      createElementNS: node,
+      body: { append: tooltip => { shown = tooltip; } },
+    },
+    location: { pathname: '/clientes/fibra' },
+    MutationObserver: class { observe() {} },
+    window: { innerWidth: 400, innerHeight: 300, addEventListener() {} },
+    setTimeout(callback, delay) { pending = { callback, delay }; },
+    clearTimeout() { pending = undefined; },
+  });
+  listeners.pointerenter({ pointerType: 'mouse' });
+  assert.equal(pending.delay, 1000);
+  assert.equal(shown, undefined);
+  listeners.pointerleave();
+  assert.equal(pending, undefined);
+  listeners.pointerenter({ pointerType: 'mouse' });
+  pending.callback();
+  assert.equal(shown.textContent, 'ONUs online');
+  listeners.pointerleave();
+  assert.equal(shown, undefined);
+});

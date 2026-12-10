@@ -89,12 +89,50 @@ public class IxcClient {
         if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
             "Configure IXC_URL e IXC_TOKEN no .env.");
         try {
-            var page = listPage("radusuarios", Map.of("qtype", "radusuarios.login",
-                "query", login, "oper", "=", "page", "1", "rp", "2",
-                "sortname", "radusuarios.id", "sortorder", "asc"));
+            return uniqueLogin(login) != null;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw unavailable();
+        } catch (java.io.IOException | IllegalArgumentException ex) {
+            throw unavailable();
+        }
+    }
+
+    private JsonNode uniqueLogin(String login) throws java.io.IOException, InterruptedException {
+        var page = listPage("radusuarios", Map.of("qtype", "radusuarios.login",
+            "query", login, "oper", "=", "page", "1", "rp", "2",
+            "sortname", "radusuarios.id", "sortorder", "asc"));
+        var records = page.path("registros");
+        return page.path("total").asInt() == 1 && records.size() == 1
+            && login.equals(records.get(0).path("login").asText("").strip()) ? records.get(0) : null;
+    }
+
+    public void validateActiveContractLogin(String login, java.util.function.Consumer<String> progress) {
+        if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+            "A integração com o IXC precisa estar configurada.");
+        try {
+            progress.accept("Consultando o login no IXC.");
+            var account = uniqueLogin(login);
+            if (account == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                "O IXC não retornou um cadastro único para o login informado.");
+            if (!"S".equalsIgnoreCase(account.path("ativo").asText())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O login está inativo no IXC.");
+            }
+
+            progress.accept("Login ativo. Consultando o contrato associado.");
+            String contractId = account.path("id_contrato").asText();
+            if (!contractId.matches("[1-9][0-9]*")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O login não tem contrato associado no IXC.");
+            }
+            var page = listPage("cliente_contrato", Map.of("qtype", "cliente_contrato.id",
+                "query", contractId, "oper", "=", "page", "1", "rp", "2",
+                "sortname", "cliente_contrato.id", "sortorder", "asc"));
             var records = page.path("registros");
-            return page.path("total").asInt() == 1 && records.size() == 1
-                && login.equals(records.get(0).path("login").asText("").strip());
+            if (page.path("total").asInt() != 1 || records.size() != 1
+                || !contractId.equals(records.get(0).path("id").asText())
+                || !"A".equalsIgnoreCase(records.get(0).path("status").asText())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O contrato associado ao login não está ativo no IXC.");
+            }
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw unavailable();

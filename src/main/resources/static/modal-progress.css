@@ -1,0 +1,86 @@
+.modal-progress-status,
+.modal-progress-events li {
+  --progress-state-color: var(--muted);
+}
+.modal-progress [data-state="running"] {
+  --progress-state-color: var(--primary);
+}
+.modal-progress [data-state="success"] {
+  --progress-state-color: var(--success);
+}
+.modal-progress [data-state="error"] {
+  --progress-state-color: var(--error);
+}
+.modal-progress-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--progress-state-color) 45%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--progress-state-color) 14%, var(--panel-bg));
+  font-size: 13px;
+}
+.modal-progress-status-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.modal-progress .ui-icon {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+}
+.modal-progress-status-icon, .modal-progress-step-icon {
+  color: var(--progress-state-color);
+}
+.modal-progress-events {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  font-size: 13px;
+  color: var(--text);
+}
+.modal-progress-events li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px auto minmax(0, 1fr);
+  align-items: start;
+  gap: 4px 12px;
+  padding: 4px 0;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.modal-progress-events li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 22px auto -4px 7px;
+  width: 1px;
+  background: var(--border);
+}
+.modal-progress-step-icon {
+  margin-top: 2px;
+}
+.modal-progress time {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .modal-progress-events li { grid-template-columns: 16px minmax(0, 1fr); }
+  .modal-progress-events li > span { grid-column: 2; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modal-progress [data-state="running"] > :is(.modal-progress-status-icon, .modal-progress-step-icon) {
+    animation: modal-progress-spin 1s linear infinite;
+  }
+}
+@keyframes modal-progress-spin {
+  to { transform: rotate(360deg); }
+}

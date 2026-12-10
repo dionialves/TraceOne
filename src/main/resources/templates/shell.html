@@ -4,7 +4,7 @@
 <meta name="_csrf_header" th:if="${_csrf != null}" th:content="${_csrf.headerName}">
 <meta name="is-admin" th:content="${isAdmin}">
 <script src="/security.js?v=1" defer></script>
-<script src="/query-filters.js?v=20261208-actions" defer></script>
+<script src="/query-filters.js?v=20261208-tooltips" defer></script>
 </th:block>
 <svg th:fragment="icon(name)" class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use th:href="${'/icons.svg#' + name}"></use></svg>
 <aside th:fragment="sidebar(active)" class="sidebar" id="sidebar" aria-label="Menu principal">
@@ -14,17 +14,27 @@
 <a href="/incidentes" title="Incidentes" th:classappend="${active == 'incidents'} ? 'active'" th:attr="aria-current=${active == 'incidents'} ? 'page' : null"><svg th:replace="~{shell :: icon('alert')}"></svg><span>Incidentes</span></a>
 <a href="/diagnostico/grupos" title="Grupo de Hosts" th:classappend="${active == 'diagnostics'} ? 'active'" th:attr="aria-current=${active == 'diagnostics'} ? 'page' : null"><svg th:replace="~{shell :: icon('activity')}"></svg><span>Grupo de Hosts</span></a>
 <div class="sidebar-group" data-sidebar-group="access-network"
-     th:with="accessActive=${active == 'olt' or active == 'ap' or active == 'fiber-clients' or active == 'radio-clients'}">
+     th:with="accessActive=${active == 'ap' or active == 'radio-clients'}">
   <button type="button" class="sidebar-group-toggle" aria-controls="access-network-submenu"
           th:attr="aria-expanded=${accessActive}" title="Rede de Acesso">
     <svg th:replace="~{shell :: icon('network-device')}"></svg><span>Rede de Acesso</span>
     <svg class="ui-icon nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="/icons.svg#chevron-right"></use></svg>
   </button>
   <div id="access-network-submenu" class="sidebar-submenu" th:hidden="${!accessActive}">
-    <a href="/olt" title="OLTs" th:classappend="${active == 'olt'} ? 'active'" th:attr="aria-current=${active == 'olt'} ? 'page' : null"><span>OLTs</span></a>
     <a href="/ap" title="Access Point" th:classappend="${active == 'ap'} ? 'active'" th:attr="aria-current=${active == 'ap'} ? 'page' : null"><span>Access Point</span></a>
-    <a href="/clientes/fibra" title="Clientes Fibra" th:classappend="${active == 'fiber-clients'} ? 'active'" th:attr="aria-current=${active == 'fiber-clients'} ? 'page' : null"><span>Clientes Fibra</span></a>
     <a href="/clientes/radio" title="Clientes Rádio" th:classappend="${active == 'radio-clients'} ? 'active'" th:attr="aria-current=${active == 'radio-clients'} ? 'page' : null"><span>Clientes Rádio</span></a>
+  </div>
+</div>
+<div class="sidebar-group" data-sidebar-group="fiber-network"
+     th:with="fiberActive=${active == 'olt' or active == 'fiber-clients'}">
+  <button type="button" class="sidebar-group-toggle" aria-controls="fiber-network-submenu"
+          th:attr="aria-expanded=${fiberActive}" title="Rede de Fibra">
+    <svg th:replace="~{shell :: icon('network')}"></svg><span>Rede de Fibra</span>
+    <svg class="ui-icon nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="/icons.svg#chevron-right"></use></svg>
+  </button>
+  <div id="fiber-network-submenu" class="sidebar-submenu" th:hidden="${!fiberActive}">
+    <a href="/olt" title="OLTs" th:classappend="${active == 'olt'} ? 'active'" th:attr="aria-current=${active == 'olt'} ? 'page' : null"><span>OLTs</span></a>
+    <a href="/clientes/fibra" title="Clientes Fibra" th:classappend="${active == 'fiber-clients'} ? 'active'" th:attr="aria-current=${active == 'fiber-clients'} ? 'page' : null"><span>Clientes Fibra</span></a>
   </div>
 </div>
 <a href="/mapas" title="Mapas" th:classappend="${active == 'maps'} ? 'active'" th:attr="aria-current=${active == 'maps'} ? 'page' : null"><svg th:replace="~{shell :: icon('map')}"></svg><span>Mapas</span></a>

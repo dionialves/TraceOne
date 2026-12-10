@@ -27,7 +27,7 @@
         <div class="equipment-actions" th:data-host-id="${olt.id}" th:data-management-ip="${olt.ip}">
           <button th:replace="~{design-system :: equipmentActionsTrigger('olt-actions')}"></button>
           <form th:if="${isAdmin}" id="olt-delete-form" th:action="@{/olt/{id}/excluir(id=${olt.id})}" method="post" hidden
-                th:data-confirm-message="|Deseja excluir a OLT ${olt.name} da Rede de Acesso?|"
+                th:data-confirm-message="|Deseja excluir a OLT ${olt.name} da Rede de Fibra?|"
                 th:data-delete-blocked-message="${deleteBlockedMessage}"></form>
           <form th:if="${isAdmin}" id="olt-scan-form" th:action="@{/olt/{id}/escanear(id=${olt.id})}" method="post" hidden></form>
         </div>
