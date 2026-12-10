@@ -1,4 +1,5 @@
 .radio-clients-page { --data-table-min-width:1150px; }
+.radio-clients-page:has(#radio-mac-column) { --data-table-min-width:1300px; }
 #radio-history { --data-table-min-width:760px; }
 #radio-history .system-data-table { table-layout:auto; }
 #radio-history .system-data-table :is(th, td) { padding-inline:12px; }
@@ -14,10 +15,8 @@
 }
 #radio-rows tr:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
 #radio-history .hosts-table tbody th small { display:block; max-width:360px; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:11px; font-weight:400; margin-top:5px; }
-#radio-binding { max-width:none; margin:0; }
-#radio-binding p { margin:0; color:var(--muted); font-size:13px; line-height:1.6; }
 #radio-dialog-state { color:var(--error); font-size:13px; }
-#radio-dialog :is(#radio-dialog-state, #radio-binding-preview, #radio-history-state):empty { display:none; }
+#radio-dialog :is(#radio-dialog-state, #radio-history-state):empty { display:none; }
 
 :is(#radio-rows, #radio-history-items) [data-connection=normal] { color:var(--success); }
 :is(#radio-rows, #radio-history-items) [data-connection=attention] { color:var(--warning); }

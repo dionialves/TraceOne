@@ -1,6 +1,10 @@
 package br.com.scriptping.client.radio;
 
+import br.com.scriptping.ixc.LoginLinkProgress;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -8,9 +12,15 @@ import org.springframework.web.bind.annotation.*;
 @Controller
 public class RadioClientController {
     private final RadioClientService clients;
-    public RadioClientController(RadioClientService clients) { this.clients = clients; }
+    private final ObjectMapper json;
+
+    public RadioClientController(RadioClientService clients, ObjectMapper json) {
+        this.clients = clients;
+        this.json = json;
+    }
     @GetMapping("/clientes/radio") public String page(Model model) {
         model.addAttribute("historyPageSize", RadioClientService.HISTORY_PAGE_SIZE);
+        model.addAttribute("erpConfigured", clients.erpConfigured());
         return "radio-clients";
     }
     @GetMapping("/api/clients/radio") @ResponseBody
@@ -27,11 +37,12 @@ public class RadioClientController {
     public Map<String, Integer> delete(@RequestBody Deletion request) {
         return Map.of("deleted", clients.delete(request.ids()));
     }
-    public record Binding(String login, boolean confirm) {}
-    @PostMapping("/api/clients/radio/{id}/binding") @ResponseBody
-    public Object bind(@PathVariable String id, @RequestBody Binding request) {
-        return clients.manual(id, request.login(), request.confirm());
+    @PostMapping(value = "/api/clients/radio/{id}/login", produces = "application/x-ndjson")
+    @ResponseBody
+    public ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable String id, @RequestParam String login) {
+        return LoginLinkProgress.stream(json, id, progress -> clients.linkLogin(id, login, progress));
     }
+
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class) @ResponseBody
     public org.springframework.http.ResponseEntity<?> error(org.springframework.web.server.ResponseStatusException error) {
         return org.springframework.http.ResponseEntity.status(error.getStatusCode())

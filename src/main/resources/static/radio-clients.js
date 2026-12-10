@@ -60,7 +60,8 @@
     const c = client.latest;
     const severity = c?.data.connectionSeverity;
     const status = severity == null ? 'unknown' : severity === 0 ? 'normal' : severity === 3 ? 'critical' : 'attention';
-    return { client: client.login || client.provisional_mac || client.lastSeen?.mac || '-',
+    const mac = client.provisional_mac || c?.mac || client.lastSeen?.mac || '-';
+    return { client: client.login || mac, mac,
       ap: c?.data.apName || client.lastSeen?.host_name || client.lastSeen?.host_id || null,
       apId: c?.host_id || client.lastSeen?.host_id || null, observed: c?.observed_to ?? null,
       status, statusLabel: severity == null ? '-' : (c?.data.connectionDiagnosis?.label || ['Normal', 'Atenção', 'Ruim', 'Crítico'][severity] || '-'), signal: c?.data.metrics?.signal?.mean ?? null, snr: c?.data.metrics?.['signal-to-noise']?.mean ?? null,
@@ -72,18 +73,23 @@
     if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1;
     return direction * (typeof left === 'number' ? left - right : String(left).localeCompare(String(right), 'pt-BR', { numeric:true, sensitivity:'base' }));
   }
-  function filterClients(clients, selectedClients, aps, statuses, groups = new Set()) {
+  function filterClients(clients, selectedClients, aps, statuses, groups = new Set(), loginStatus = null, macs = new Set()) {
     return clients.filter(client => {
       const values = tableValues(client);
       return (!selectedClients.size || selectedClients.has(client.id)) && (!aps.size || aps.has(values.apId))
         && (!statuses.size || statuses.has(values.status))
+        && (!macs.size || macs.has(values.mac))
+        && (!loginStatus || Boolean(client.login) === (loginStatus === 'linked'))
         && (!groups.size || (client.groups || []).some(group => groups.has(group.id)));
     });
   }
   if (typeof module !== 'undefined') module.exports = { format, tableValues, compareClients, filterClients, overviewFields, historyValues, collectionFields, paginateClients, observationPeriod, icmpDetails };
   if (typeof document === 'undefined') return;
   const $ = id => document.getElementById(id);
-  let clients = [], selected, page = 0, generation = 0, trigger, pending;
+  let clients = [], selected, page = 0, generation = 0, trigger;
+  let loginStatus = null;
+  const addLogin = $('radio-client-add-login');
+  const macColumn = $('radio-mac-column');
   async function request(path = '', body) {
     const headers = {};
     const token = document.querySelector('meta[name="_csrf"]')?.content;
@@ -179,6 +185,10 @@
     setupPicker('client', clients.map(c => [c.id, c.login || c.provisional_mac || c.lastSeen?.mac || '-']), 'Todos os clientes', 'clientes selecionados');
     const aps = new Map(clients.map(c => { const v = tableValues(c); return [v.apId, v.ap]; }).filter(([id]) => id));
     setupPicker('ap', [...aps].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), 'Todos os APs', 'APs selecionados');
+    if (macColumn) {
+      const macs = [...new Set(clients.map(client => tableValues(client).mac))].filter(mac => mac !== '-').sort();
+      setupPicker('mac', macs.map(mac => [mac, mac]), 'Todos os MACs', 'MACs selecionados');
+    }
     setupPicker('status', [['normal','Normal'], ['attention','Atenção'], ['critical','Crítico'], ['unknown','Sem informação']], 'Todas as conexões', 'condições selecionadas');
   }
   const tableFormat = (value, unit = '') => value == null ? '-' : format(value, unit);
@@ -235,7 +245,8 @@
     deleteClients([selected.id], `Deseja excluir ${name} e seu histórico?`);
   });
   function render() {
-    const visible = filterClients(clients, marked('client'), marked('ap'), marked('status'), marked('group'))
+    const macs = macColumn ? marked('mac') : new Set();
+    const visible = filterClients(clients, marked('client'), marked('ap'), marked('status'), marked('group'), loginStatus, macs)
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
     clientRows.replaceChildren(...pagination.rows.map(client => {
@@ -251,8 +262,14 @@
       }
       const heading = document.createElement('th'), link = document.createElement('a');
       heading.scope = 'row'; link.href = '#radio-dialog'; link.className = 'availability-host-name'; link.textContent = v.client;
+      link.dataset.clientId = client.id;
       link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-dialog');
       link.onclick = event => { event.preventDefault(); open(client, link); }; heading.append(link); row.append(heading);
+      if (macColumn) {
+        const cell = document.createElement('td');
+        cell.textContent = v.mac;
+        row.append(cell);
+      }
       const values = [v.ap || '-', v.observed == null ? '-' : date(v.observed), v.statusLabel,
         tableFormat(v.signal, 'dBm'), tableFormat(v.snr, 'dB'), tableFormat(v.ccq, '%'), tableFormat(v.latency, 'ms'), tableFormat(v.loss, '%')];
       const cells = values.map(value => {
@@ -293,7 +310,7 @@
     try { clients = await request(); setupFilters(); render(); } catch (error) { globalThis.TableState?.error('radio-rows', error.message); }
   }
   function open(client, source) {
-    selected = client; trigger = source; page = 0; generation++; pending = null;
+    selected = client; trigger = source; page = 0; generation++;
     $('radio-history-items').replaceChildren();
     TablePagination.render('radio-history-pagination', 1, historyPageSize, 0);
     $('radio-last-collection').textContent = date(client.latest?.observed_to);
@@ -306,10 +323,8 @@
     }
     for (const [key, unit] of [['signal', 'dBm'], ['latency', 'ms'], ['loss', '%']])
       $('radio-summary-' + key).textContent = tableFormat(connection[key], unit);
-    $('radio-binding').hidden = !!client.login; $('radio-binding').reset();
-    $('radio-login').value = client.future_login || '';
-    $('radio-binding-preview').textContent = ''; $('radio-dialog-state').textContent = '';
-    $('radio-binding-confirm').hidden = true;
+    updateLoginAction();
+    $('radio-dialog-state').textContent = '';
     $('radio-dialog').showModal();
     $('radio-client-scroll').scrollTop = 0;
     loadHistory();
@@ -336,7 +351,8 @@
         const row = document.createElement('tr'), heading = document.createElement('th'), link = document.createElement('a');
         const [collectedAt, apName, ...metrics] = historyValues(item);
         heading.scope = 'row'; link.href = '#radio-collection-dialog'; link.className = 'system-table-link'; link.textContent = collectedAt;
-        link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-collection-dialog');
+        link.dataset.clientId = client.id;
+      link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-collection-dialog');
         link.onclick = event => {
           event.preventDefault(); collectionTrigger = link;
           const values = new Map(collectionFields(item));
@@ -394,37 +410,48 @@
         target => { page = target - 1; loadHistory(); });
     } catch (error) { if (own === generation) globalThis.TableState?.error('radio-history-items', error.message); }
   }
-  $('radio-binding').onsubmit = async event => {
-    event.preventDefault(); $('radio-binding-confirm').hidden = true;
-    pending = { login: $('radio-login').value.trim(), confirm: false };
-    const reviewed = pending;
-    try {
-      const preview = await request('/' + selected.id + '/binding', reviewed);
-      if (pending !== reviewed) return;
-      $('radio-binding-preview').textContent = `Transferir todo o histórico deste MAC para o login ${preview.login}, validado no IXC.`;
-      $('radio-binding-confirm').hidden = false;
-    } catch (error) { if (pending === reviewed) $('radio-binding-preview').textContent = error.message; }
-  };
-  $('radio-login').oninput = () => {
-    pending = null;
-    $('radio-binding-preview').textContent = '';
-    $('radio-binding-confirm').hidden = true;
-  };
-  $('radio-binding-confirm').onclick = async () => {
-    if (!pending) return;
-    $('radio-binding-confirm').disabled = true;
-    try { await request('/' + selected.id + '/binding', { ...pending, confirm: true }); $('radio-dialog').close(); await load(); }
-    catch (error) {
-      $('radio-dialog-state').classList.remove('radio-copy-success');
-      $('radio-dialog-state').textContent = error.message;
-    }
-    finally { $('radio-binding-confirm').disabled = false; }
-  };
+  function updateLoginAction() {
+    if (!addLogin) return;
+    addLogin.dataset.currentLogin = selected.login || '';
+    addLogin.dataset.loginUrl = `/api/clients/radio/${encodeURIComponent(selected.id)}/login`;
+    addLogin.querySelector('span').textContent = selected.login ? 'Alterar Login' : 'Add Login';
+    addLogin.hidden = false;
+  }
+  let refreshAfterLink = false;
+  addLogin?.addEventListener('client-login-linked', event => {
+    selected.login = event.detail.login;
+    $('radio-details').replaceChildren(description(selected));
+    updateLoginAction();
+    refreshAfterLink = true;
+  });
+  const loginFilters = $('radio-login-filter')?.querySelectorAll('button') || [];
+  for (const button of loginFilters) {
+    button.addEventListener('click', () => {
+      loginStatus = loginStatus === button.value ? null : button.value;
+      for (const filter of loginFilters) filter.setAttribute('aria-pressed', String(filter.value === loginStatus));
+      clientPage = 1;
+      render();
+    });
+  }
   let collectionTrigger;
   $('radio-collection-close-top').onclick = $('radio-collection-cancel').onclick = () => $('radio-collection-dialog').close();
   $('radio-collection-dialog').addEventListener('close', () => collectionTrigger?.focus());
   $('radio-close').onclick = $('radio-cancel').onclick = () => $('radio-dialog').close();
-  $('radio-dialog').addEventListener('close', () => { generation++; if ($('radio-collection-dialog').open) $('radio-collection-dialog').close(); trigger?.focus(); });
+  $('radio-dialog').addEventListener('close', () => {
+    generation++;
+    if ($('radio-collection-dialog').open) $('radio-collection-dialog').close();
+    const linkedClient = selected;
+    if (refreshAfterLink) {
+      refreshAfterLink = false;
+      setupFilters();
+      render();
+      const currentLink = [...clientRows.querySelectorAll('[data-client-id]')]
+        .find(link => link.dataset.clientId === linkedClient.id);
+      (currentLink || loginFilters[0] || $('radio-list-title')).focus();
+    } else {
+      trigger?.focus();
+    }
+  });
   document.querySelectorAll('[data-radio-sort]').forEach(button => { button.onclick = () => { const key = button.dataset.radioSort; direction = key === sortKey ? -direction : 1; sortKey = key; clientPage = 1; render(); }; });
   load();
 })();

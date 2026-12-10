@@ -190,7 +190,7 @@
           addLogin.dataset.currentLogin = login;
           addLogin.querySelector('span').textContent = login ? 'Alterar Login' : 'Add Login';
           addLogin.hidden = false;
-          addLogin.dataset.onuId = url.searchParams.get('id');
+          addLogin.dataset.loginUrl = `/api/clients/fiber/${encodeURIComponent(url.searchParams.get('id'))}/login`;
         }
         if (deleteButton) {
           deleteButton.value = new URL(trigger.href).searchParams.get('id');
@@ -237,7 +237,7 @@
         event.preventDefault();
       }
     });
-    addLogin?.addEventListener('fiber-login-linked', () => {
+    addLogin?.addEventListener('client-login-linked', () => {
       linked = true;
       addLogin.hidden = true;
       load(1);

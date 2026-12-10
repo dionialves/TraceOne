@@ -28,8 +28,7 @@
   <link th:if="${clients != null}" rel="stylesheet" href="/table-selection.css?v=1">
   <link th:if="${clients != null}" rel="stylesheet" href="/client-dialog.css?v=2">
   <th:block th:if="${clients != null and erpConfigured}">
-    <link th:replace="~{design-system :: progressStyles}">
-    <script src="/fiber-login.js?v=2" defer></script>
+    <th:block th:replace="~{client-login :: resources}"></th:block>
   </th:block>
-  <script src="/fiber.js?v=27" defer></script>
+  <script src="/fiber.js?v=28" defer></script>
 </head>

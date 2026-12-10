@@ -22,7 +22,8 @@ class RadioClientPageTests {
         assertThat(html.indexOf("incident-radio-group-picker")).isLessThan(html.indexOf("incident-radio-ap-picker"));
         assertThat(html.indexOf("incident-radio-ap-picker")).isLessThan(html.indexOf("incident-radio-client-picker"));
         assertThat(html.indexOf("incident-radio-client-picker")).isLessThan(html.indexOf("incident-radio-status-picker"));
-        assertThat(html).contains("Clientes Rádio", "hosts-table", "form-dialog", "Vincular login");
+        assertThat(html).contains("Clientes Rádio", "hosts-table", "form-dialog")
+            .doesNotContain("id=\"radio-login-dialog\"");
         assertThat(html).contains("Informações do cliente", "Histórico de coletas", "Sinal (RSSI)",
             "id=\"radio-summary-signal\"", "id=\"radio-summary-status\"", "id=\"radio-summary-latency\"", "id=\"radio-summary-loss\"");
         assertThat(html).contains("form-dialog-footer", "id=\"radio-cancel\"")
@@ -51,13 +52,22 @@ class RadioClientPageTests {
             .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(1));
     }
 
-    @Test void bindingConfirmationSavesTheLoginForFutureCollections() throws Exception {
-        mvc.perform(post("/api/clients/radio/client-1/binding")
+    @Test void configuredIxcRendersTheSharedLoginModalAndStreamsTheResult() throws Exception {
+        org.mockito.Mockito.when(clients.erpConfigured()).thenReturn(true);
+        String html = mvc.perform(get("/clientes/radio")).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(html).containsSubsequence("id=\"radio-client-add-login\"", "id=\"radio-login-dialog\"",
+            "id=\"radio-login-value\"", "id=\"radio-login-progress\"", "id=\"radio-login-submit\"")
+            .contains("id=\"radio-mac-column\"", "id=\"radio-login-filter\"", "href=\"/modal-progress.css?v=1\"");
+
+        var result = mvc.perform(post("/api/clients/radio/client-1/login")
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
-                .contentType("application/json")
-                .content("{\"login\":\"alice\",\"confirm\":true}"))
-            .andExpect(status().isOk());
-        org.mockito.Mockito.verify(clients).manual("client-1", "alice", true);
+                .param("login", "alice"))
+            .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(result)).andExpect(status().isOk())
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("\"state\":\"success\"")));
+        org.mockito.Mockito.verify(clients).linkLogin(org.mockito.ArgumentMatchers.eq("client-1"),
+            org.mockito.ArgumentMatchers.eq("alice"), org.mockito.ArgumentMatchers.any());
     }
 
     @Test void browserVisitPersistenceEndpointHasBeenRemoved() throws Exception {

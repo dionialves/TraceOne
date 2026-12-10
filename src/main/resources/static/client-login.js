@@ -1,18 +1,19 @@
 (() => {
   const byId = id => document.getElementById(id);
-  const trigger = byId('fiber-client-add-login');
-  const dialog = byId('fiber-login-dialog');
-  if (!trigger || !dialog) return;
+  const trigger = document.querySelector('[data-client-login]');
+  if (!trigger) return;
+  const dialog = byId(trigger.getAttribute('aria-controls'));
+  const element = suffix => byId(dialog.id.replace(/-dialog$/, '-' + suffix));
 
-  const form = byId('fiber-login-form');
-  const input = byId('fiber-login-value');
-  const submit = byId('fiber-login-submit');
-  const close = byId('fiber-login-close');
-  const cancel = byId('fiber-login-cancel');
-  const cancelLabel = byId('fiber-login-cancel-label');
-  const progress = byId('fiber-login-progress');
-  const status = byId('fiber-login-status');
-  const events = byId('fiber-login-events');
+  const form = element('form');
+  const input = element('value');
+  const submit = element('submit');
+  const close = element('close');
+  const cancel = element('cancel');
+  const cancelLabel = element('cancel-label');
+  const progress = element('progress');
+  const status = element('status');
+  const events = element('events');
   const icons = { running: 'refresh', success: 'check-circle', error: 'error' };
   const labels = {
     running: 'Vínculo em andamento',
@@ -74,7 +75,7 @@
     linked = false;
     form.reset();
     input.value = trigger.dataset.currentLogin || '';
-    byId('fiber-login-dialog-title').textContent = input.value ? 'Alterar login' : 'Vincular login';
+    element('dialog-title').textContent = input.value ? 'Alterar login' : 'Vincular login';
     progress.hidden = status.hidden = events.hidden = true;
     events.replaceChildren();
     cancelLabel.textContent = 'Cancelar';
@@ -88,7 +89,7 @@
     if (busy) event.preventDefault();
   });
   dialog.addEventListener('close', () => {
-    (trigger.hidden ? byId('fiber-client-done') : trigger).focus();
+    (trigger.hidden ? byId(trigger.dataset.returnFocus) : trigger).focus();
   });
 
   form.addEventListener('submit', async event => {
@@ -100,13 +101,17 @@
       input.reportValidity();
       return;
     }
-    const id = trigger.dataset.onuId;
     events.replaceChildren();
     progress.hidden = false;
     setBusy(true);
     render({ state: 'running', message: 'Iniciando a validação do login.', timestamp: new Date().toISOString() });
     try {
-      const response = await fetch(`/api/clients/fiber/${encodeURIComponent(id)}/login`, {
+      const headers = {};
+      const token = document.querySelector('meta[name="_csrf"]')?.content;
+      const header = document.querySelector('meta[name="_csrf_header"]')?.content;
+      if (token && header) headers[header] = token;
+      const response = await fetch(trigger.dataset.loginUrl, {
+        headers,
         method: 'POST',
         body: new URLSearchParams({ login }),
       });
@@ -129,7 +134,7 @@
             if (step.state === 'success') {
               linked = true;
               cancelLabel.textContent = 'Fechar';
-              trigger.dispatchEvent(new Event('fiber-login-linked'));
+              trigger.dispatchEvent(new CustomEvent('client-login-linked', { detail: { login } }));
               return;
             }
           }

@@ -50,14 +50,14 @@ class RadioClientServiceTests {
         var last = sample(at + 1000, "-80", names);
         return new RadioCollection.Batch(execution, host.id(), host.name(), at + 2000, List.of(first),
             List.of(first, last), List.of(),
-            new EquipmentProvider.Snapshot(last.at(), List.of(last.raw()), null));
+            new EquipmentProvider.Snapshot(last.at(), List.of(last.raw()), null), true);
     }
 
     @Test void oneRowContainsWirelessAndIcmpAndRetryDoesNotDuplicateIt() {
         var batch = batch("execution", 100, "alice");
         var ping = new RadioCollection.Latency(MAC, 1600L, Map.of("latency", 2d, "loss", 10d, "total", 30));
         var measured = new RadioCollection.Batch(batch.id(), batch.host(), batch.hostName(), batch.touchedAt(),
-            batch.discovered(), batch.samples(), List.of(ping), batch.snapshot());
+            batch.discovered(), batch.samples(), List.of(ping), batch.snapshot(), batch.ixcAvailable());
         service.persistCollection(measured);
         service.persistCollection(measured);
 
@@ -84,7 +84,7 @@ class RadioClientServiceTests {
         service.persistCollection(batch("fourth", 15100, "alice", "bob"));
 
         assertThat(service.list()).singleElement().satisfies(client -> {
-            assertThat(client).containsEntry("id", clientId).containsEntry("login", "bob");
+            assertThat(client).containsEntry("id", clientId).containsEntry("login", null);
             assertThat(service.historyCount(clientId)).isEqualTo(4);
         });
     }
@@ -93,22 +93,32 @@ class RadioClientServiceTests {
         service.persistCollection(batch("first", 100));
         String clientId = service.list().getFirst().get("id").toString();
 
-        assertThatThrownBy(() -> service.manual(clientId, "alice", true))
-            .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
-            .hasMessageContaining("422");
-
-        when(ixc.hasUniqueLogin("alice")).thenReturn(true);
-        assertThat(service.manual(clientId, "alice", false)).containsEntry("login", "alice");
+        doThrow(new org.springframework.web.server.ResponseStatusException(
+            org.springframework.http.HttpStatus.CONFLICT, "O contrato está inativo."))
+            .when(ixc).validateActiveContractLogin(eq("invalid"), any());
+        assertThatThrownBy(() -> service.linkLogin(clientId, "invalid", message -> {}))
+            .hasMessageContaining("O contrato está inativo.");
         assertThat(service.list().getFirst().get("login")).isNull();
 
-        service.manual(clientId, "alice", true);
+        service.linkLogin(clientId, "alice", message -> {});
+        service.linkLogin(clientId, "alice-altered", message -> {});
         service.persistCollection(batch("second", 5100));
-        assertThat(service.list().getFirst()).containsEntry("login", "alice");
+        assertThat(service.list().getFirst()).containsEntry("login", "alice-altered");
 
         service.persistCollection(batch("third", 10100, "bob"));
+        assertThat(service.list().getFirst()).containsEntry("login", "bob");
+        var unavailable = batch("fourth", 15100);
+        service.persistCollection(new RadioCollection.Batch(unavailable.id(), unavailable.host(),
+            unavailable.hostName(), unavailable.touchedAt(), unavailable.discovered(), unavailable.samples(),
+            unavailable.tests(), unavailable.snapshot(), false));
+        assertThat(service.list().getFirst()).containsEntry("login", "bob");
+
+        db.update("UPDATE radio_client SET future_login = ? WHERE id = ?", "legacy-login", clientId);
+        service.persistCollection(batch("fifth", 20100));
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(db.getDataSource());
         assertThat(service.list()).singleElement().satisfies(client -> {
-            assertThat(client).containsEntry("id", clientId).containsEntry("login", "bob");
-            assertThat(service.historyCount(clientId)).isEqualTo(3);
+            assertThat(client).containsEntry("id", clientId).containsEntry("login", null);
+            assertThat(service.historyCount(clientId)).isEqualTo(5);
         });
     }
 
@@ -132,7 +142,7 @@ class RadioClientServiceTests {
     @Test void disconnectedClientHasOnePartialCollectionWithoutInventedMetrics() {
         var batch = batch("execution", 100);
         service.persistCollection(new RadioCollection.Batch(batch.id(), batch.host(), batch.hostName(), batch.touchedAt(),
-            batch.discovered(), List.of(), List.of(), new EquipmentProvider.Snapshot(200, List.of(), null)));
+            batch.discovered(), List.of(), List.of(), new EquipmentProvider.Snapshot(200, List.of(), null), batch.ixcAvailable()));
         var client = service.list().getFirst();
         assertThat(service.history(client.get("id").toString(), 0)).singleElement().satisfies(collection -> {
             assertThat(collection).doesNotContainKey("latency");

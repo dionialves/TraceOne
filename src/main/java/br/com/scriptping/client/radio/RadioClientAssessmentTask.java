@@ -85,7 +85,7 @@ public class RadioClientAssessmentTask implements ScheduledTask {
             }
             if (prepared.targets().size() == 1) {
                 clients.persistCollection(new RadioCollection.Batch(executionId, ap.hostId(), ap.name(),
-                    clock.millis(), List.of(), List.of(), List.of(), initial));
+                    clock.millis(), List.of(), List.of(), List.of(), initial, prepared.ixcAvailable()));
                 return Outcome.completed("Nenhum cliente wireless conectado.");
             }
 
@@ -123,7 +123,7 @@ public class RadioClientAssessmentTask implements ScheduledTask {
             var captured = List.copyOf(samples.values());
             var measured = latency.measurements(view);
             var batch = new RadioCollection.Batch(executionId, ap.hostId(), ap.name(), clock.millis(),
-                List.copyOf(discovered.values()), captured, measured, withLogins(latest, targets));
+                List.copyOf(discovered.values()), captured, measured, withLogins(latest, targets), prepared.ixcAvailable());
             clients.persistCollection(batch);
             var counts = new HashMap<String, Integer>();
             captured.forEach(sample -> counts.merge(sample.mac(), 1, Integer::sum));

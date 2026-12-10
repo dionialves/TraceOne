@@ -234,6 +234,8 @@ CREATE TABLE IF NOT EXISTS radio_client (
     created_at BIGINT NOT NULL
 );
 ALTER TABLE radio_client ADD COLUMN IF NOT EXISTS future_login VARCHAR(255);
+-- NULL preserves the login of legacy rows whose binding origin was not recorded.
+ALTER TABLE radio_client ADD COLUMN IF NOT EXISTS login_manual BOOLEAN;
 
 CREATE TABLE IF NOT EXISTS radio_collection (
     id VARCHAR(36) PRIMARY KEY,
@@ -273,7 +275,7 @@ SET login = COALESCE((
     ORDER BY sample.observed_from DESC, sample.id DESC
     LIMIT 1
 ), target.login, target.future_login)
-WHERE target.provisional_mac IS NOT NULL AND (
+WHERE target.provisional_mac IS NOT NULL AND target.login_manual IS NULL AND (
     (target.login IS NULL AND target.future_login IS NOT NULL) OR EXISTS (
         SELECT 1 FROM radio_collection sample
         WHERE sample.mac = target.provisional_mac AND sample.client_id <> target.id

@@ -4,13 +4,9 @@ import br.com.scriptping.fiber.FiberInventory.ConnectionQuality;
 import br.com.scriptping.fiber.FiberInventory.Olt;
 import br.com.scriptping.fiber.FiberInventory.Onu;
 import br.com.scriptping.hosts.ManagedHost;
+import br.com.scriptping.ixc.LoginLinkProgress;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.time.Instant;
-import java.util.function.Consumer;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import java.text.Normalizer;
 import java.util.*;
@@ -224,42 +220,11 @@ public class FiberController {
         return inventory.clientDetails(hostId, index, page);
     }
 
-    record LoginProgress(String state, String message, String timestamp) {}
-
     @PostMapping(value = "/api/clients/fiber/{id}/login", produces = "application/x-ndjson")
     @ResponseBody
     ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable long id, @RequestParam String login) {
-        StreamingResponseBody body = output -> {
-            Consumer<LoginProgress> send = event -> {
-                try {
-                    output.write(json.writeValueAsBytes(event));
-                    output.write('\n');
-                    output.flush();
-                } catch (IOException ex) {
-                    throw new UncheckedIOException(ex);
-                }
-            };
-            try {
-                inventory.linkLogin(id, login, message -> send.accept(loginProgress("running", message)));
-                send.accept(loginProgress("success", "Login vinculado com sucesso."));
-            } catch (ResponseStatusException ex) {
-                send.accept(loginProgress("error", ex.getReason()));
-            } catch (UncheckedIOException ex) {
-                throw ex.getCause();
-            } catch (RuntimeException ex) {
-                LOG.error("Falha ao vincular o login à ONU {}", id, ex);
-                send.accept(loginProgress("error", "Não foi possível salvar o vínculo."));
-            }
-        };
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/x-ndjson"))
-            .header("Cache-Control", "no-store")
-            .header("X-Accel-Buffering", "no").body(body);
+        return LoginLinkProgress.stream(json, Long.toString(id), progress -> inventory.linkLogin(id, login, progress));
     }
-
-    private static LoginProgress loginProgress(String state, String message) {
-        return new LoginProgress(state, message, Instant.now().toString());
-    }
-
     private static void filterOptions(Model model, List<Olt> olts, Set<String> selectedGroups,
                                       Set<String> selectedHosts) {
         var groups = new LinkedHashMap<String, ManagedHost.Choice>();

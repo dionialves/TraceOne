@@ -12,11 +12,14 @@
   <th:block th:replace="~{design-system :: picker}"></th:block>
   <link rel="stylesheet" href="/table-selection.css?v=1">
   <link rel="stylesheet" href="/client-dialog.css?v=2">
-  <link rel="stylesheet" href="/radio-clients.css?v=20261208-filter-width">
+  <link rel="stylesheet" href="/radio-clients.css?v=20261210-login">
   <link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions">
   <script src="/host-menu.js?v=20261207-olt-panel-option" defer></script>
   <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: resources}"></th:block>
-  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261208-client-count" defer></script>
+  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261210-login" defer></script>
+  <th:block th:if="${erpConfigured}">
+    <th:block th:replace="~{client-login :: resources}"></th:block>
+  </th:block>
 </head><body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('radio-clients')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
@@ -26,8 +29,23 @@
 <section class="card query-filter-bar" aria-label="Pesquisar clientes"><div class="query-filter-row">
 <div th:replace="~{multi-picker :: checklist('radio-group', 'Grupo de hosts', 'layers', 'Todos os grupos de hosts', 'Pesquisar grupo')}"></div>
 <div th:replace="~{multi-picker :: checklist('radio-ap', 'Access Point', 'radio-tower', 'Todos os APs', 'Pesquisar AP')}"></div>
-<div th:replace="~{multi-picker :: checklist('radio-client', 'Clientes', 'user', 'Todos os clientes', 'Pesquisar login')}"></div>
+<div th:replace="~{multi-picker :: checklist('radio-client', 'Clientes', 'user', 'Todos os clientes', 'Pesquisar cliente')}"></div>
+<th:block th:if="${erpConfigured}">
+  <div th:replace="~{multi-picker :: checklist('radio-mac', 'MAC', 'search', 'Todos os MACs', 'Pesquisar MAC')}"></div>
+</th:block>
 <div th:replace="~{multi-picker :: checklist('radio-status', 'Conexão', 'activity', 'Todas as conexões', 'Pesquisar condição')}"></div>
+<div th:if="${erpConfigured}" class="query-filter-actions">
+  <div id="radio-login-filter" class="system-button-group" role="group" aria-label="Vínculo com login do ERP">
+    <button type="button" class="system-button system-button-icon-only" value="linked" aria-pressed="false"
+            title="Com vínculo de login" aria-label="Com vínculo de login">
+      <svg th:replace="~{shell :: icon('check-circle')}"></svg>
+    </button>
+    <button type="button" class="system-button system-button-icon-only" value="unlinked" aria-pressed="false"
+            title="Sem vínculo de login" aria-label="Sem vínculo de login">
+      <svg th:replace="~{shell :: icon('error')}"></svg>
+    </button>
+  </div>
+</div>
 </div></section>
 <section class="card availability-host-section" aria-labelledby="radio-list-title">
 <div th:replace="~{design-system :: tableHeading('radio-list-title', 'Clientes cadastrados', 'wifi', 'radio-rows')}"></div>
@@ -37,6 +55,7 @@
     <colgroup>
       <col th:if="${isAdmin}" style="width:42px">
       <col style="width:226px">
+      <col th:if="${erpConfigured}" style="width:150px">
       <col style="width:218px">
       <col style="width:152px">
       <col style="width:111px">
@@ -49,7 +68,10 @@
     <thead><tr>
 <th th:if="${isAdmin}" scope="col" class="table-selection-cell" data-sort-disabled>
   <input id="radio-select-all" type="checkbox" aria-label="Selecionar todos os clientes desta página" disabled>
-</th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="client" class="system-table-sort">Login/MAC</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ap" class="system-table-sort">AP</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="observed" class="system-table-sort">Última observação</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="status" class="system-table-sort">Conexão</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="signal" class="system-table-sort">Sinal</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="snr" class="system-table-sort">SNR</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ccq" class="system-table-sort">TX CCQ</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="latency" class="system-table-sort">Latência</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="loss" class="system-table-sort">Perda de pacotes</button></th></tr></thead><tbody id="radio-rows"></tbody></th:block></div>
+</th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="client" class="system-table-sort">Login/MAC</button></th>
+<th th:if="${erpConfigured}" id="radio-mac-column" scope="col" aria-sort="none">
+  <button type="button" data-radio-sort="mac" class="system-table-sort">MAC</button>
+</th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ap" class="system-table-sort">AP</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="observed" class="system-table-sort">Última observação</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="status" class="system-table-sort">Conexão</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="signal" class="system-table-sort">Sinal</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="snr" class="system-table-sort">SNR</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="ccq" class="system-table-sort">TX CCQ</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="latency" class="system-table-sort">Latência</button></th><th scope="col" aria-sort="none"><button type="button" data-radio-sort="loss" class="system-table-sort">Perda de pacotes</button></th></tr></thead><tbody id="radio-rows"></tbody></th:block></div>
 <div class="table-selection-footer">
   <button th:if="${isAdmin}" id="radio-delete" type="button" class="system-button system-button-danger" disabled>
     <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
@@ -77,17 +99,6 @@
     <dd id="radio-last-collection">—</dd>
   </dl>
 </section>
-<form id="radio-binding" class="connection-form" hidden>
-<h3 class="modal-section-title">Vincular login</h3><p>Confirme o login no IXC para transferir o histórico deste MAC.</p>
-<div th:replace="~{design-system :: modalFieldAction('radio-login', 'Login IXC', ~{radio-clients :: bindingControls})}">
-  <th:block th:fragment="bindingControls">
-    <input type="text" id="radio-login" maxlength="255" autocomplete="off" required>
-    <button type="submit" class="system-button"><svg th:replace="~{shell :: icon('search')}"></svg>Vincular</button>
-  </th:block>
-</div>
-<p id="radio-binding-preview" role="status"></p>
-<button id="radio-binding-confirm" class="system-button system-button-primary" type="button" hidden><svg th:replace="~{shell :: icon('check')}"></svg>Confirmar vínculo</button>
-</form>
 <p id="radio-dialog-state" role="status" aria-live="polite"></p>
 <section id="radio-history" class="client-dialog-history app-surface-adaptive"
          th:attr="data-page-size=${historyPageSize}" aria-labelledby="radio-history-title">
@@ -98,9 +109,17 @@
   <button th:if="${isAdmin}" id="radio-client-delete" type="button" class="system-button system-button-danger">
     <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
   </button>
-  <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Fechar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:if="${erpConfigured}" id="radio-client-add-login" type="button"
+          class="system-button system-button-primary" aria-haspopup="dialog" aria-controls="radio-login-dialog"
+          data-client-login data-return-focus="radio-cancel" hidden>
+    <svg th:replace="~{shell :: icon('plus')}"></svg><span>Add Login</span>
+  </button>
 </th:block>
 </dialog>
+<th:block th:if="${erpConfigured}">
+  <dialog th:replace="~{client-login :: modal('radio-login')}"></dialog>
+</th:block>
 <dialog th:replace="~{design-system :: standardModal('radio-collection-dialog', null, 'Detalhes da coleta',
     'Informações técnicas da coleta realizada no cliente.', 'radio-collection-close-top', null, ~{},
     'radio-collection-details', ~{radio-clients :: collectionBody}, null, ~{radio-clients :: collectionActions})}">

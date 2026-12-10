@@ -36,9 +36,7 @@
     null, 'fiber-client-close', null, ~{}, 'fiber-client-scroll', ~{fiber-clients :: clientBody},
     null, ~{fiber-clients :: clientActions})}"></dialog>
 <th:block th:if="${erpConfigured}">
-  <dialog th:replace="~{design-system :: standardModal('fiber-login-dialog', 'fiber-login-form', 'Vincular login',
-      null, 'fiber-login-close', null, ~{}, null, ~{fiber-clients :: loginBody},
-      null, ~{fiber-clients :: loginActions})}"></dialog>
+  <dialog th:replace="~{client-login :: modal('fiber-login')}"></dialog>
 </th:block>
 <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>
 <template th:remove="all">
@@ -202,17 +200,6 @@
     </tr></thead>
     <tbody id="fiber-history-rows" th:attr="data-page-size=${historyPageSize}"></tbody>
   </th:block>
-  <div th:fragment="loginBody" class="modal-form-sections modal-outlined-controls">
-    <div class="modal-form-field">
-      <label for="fiber-login-value">Login</label>
-      <input id="fiber-login-value" name="login" type="text" maxlength="255" autocomplete="off" required>
-    </div>
-    <section th:replace="~{design-system :: modalProgress('fiber-login', 'Progresso do vínculo')}"></section>
-  </div>
-  <th:block th:fragment="loginActions">
-    <button th:replace="~{design-system :: modalButton('fiber-login-cancel', 'fiber-login-cancel-label', 'Cancelar', 'close', false, false)}"></button>
-    <button th:replace="~{design-system :: modalButton('fiber-login-submit', null, 'Vincular', 'check', true, false)}"></button>
-  </th:block>
   <th:block th:fragment="clientActions">
     <button th:if="${isAdmin}" id="fiber-client-delete" type="submit" form="fiber-client-delete-form"
             name="onu" class="system-button system-button-danger" disabled>
@@ -220,7 +207,8 @@
     </button>
     <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Cancelar', 'close', false, false)}"></button>
     <button th:if="${erpConfigured}" id="fiber-client-add-login" type="button"
-            class="system-button system-button-primary" aria-haspopup="dialog" aria-controls="fiber-login-dialog" hidden>
+            class="system-button system-button-primary" aria-haspopup="dialog" aria-controls="fiber-login-dialog"
+            data-client-login data-return-focus="fiber-client-done" hidden>
       <svg th:replace="~{shell :: icon('plus')}"></svg><span>Add Login</span>
     </button>
   </th:block>

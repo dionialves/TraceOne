@@ -8,6 +8,7 @@ import br.com.scriptping.zabbix.ZabbixService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
+import java.util.function.Consumer;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -54,7 +55,7 @@ public class RadioClientService {
                 var last = samples.isEmpty() ? discovered : samples.getLast();
                 var names = discovered.observedLogins();
                 String observedLogin = names.size() == 1 ? names.getFirst() : null;
-                String clientId = identify(mac, observedLogin, first.at());
+                String clientId = identify(mac, observedLogin, batch.ixcAvailable(), first.at());
                 var data = aggregate(samples);
                 data.put("apName", batch.hostName());
                 data.put("incomplete", samples.size() < 30);
@@ -72,18 +73,19 @@ public class RadioClientService {
         });
     }
 
-    private String identify(String mac, String login, long at) {
+    private String identify(String mac, String login, boolean ixcAvailable, long at) {
         db.update("""
             INSERT INTO radio_client(id, provisional_mac, created_at)
             VALUES (?, ?, ?) ON CONFLICT DO NOTHING
             """, id(), mac, at);
         String clientId = db.queryForObject(
             "SELECT id FROM radio_client WHERE provisional_mac = ? FOR UPDATE", String.class, mac);
-        if (login != null) {
+        if (ixcAvailable) {
             db.update("""
-                UPDATE radio_client SET login = ?
-                WHERE id = ? AND (login IS NULL OR login <> ?)
-                """, login, clientId, login);
+                UPDATE radio_client SET login = ?, login_manual = FALSE
+                WHERE id = ? AND (CAST(? AS VARCHAR) IS NOT NULL OR login_manual = FALSE)
+                    AND (login IS DISTINCT FROM CAST(? AS VARCHAR) OR login_manual IS DISTINCT FROM FALSE)
+                """, login, clientId, login, login);
         }
         return clientId;
     }
@@ -295,29 +297,43 @@ public class RadioClientService {
             }).toList();
     }
 
-    public Map<String, Object> manual(String source, String login, boolean confirm) {
-        if (login == null || login.isBlank() || login.strip().length() > 255)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um login válido.");
+    public boolean erpConfigured() {
+        return ixc.configured();
+    }
+
+    public void linkLogin(String id, String login, Consumer<String> progress) {
         String requestedLogin = login.strip();
-        return tx.execute(status -> {
-            var client = one("""
-                SELECT provisional_mac FROM radio_client
-                WHERE id = ? AND provisional_mac IS NOT NULL AND login IS NULL FOR UPDATE
-                """, source);
-            if (client == null || one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", source) == null)
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Cadastro de cliente rádio sem login não encontrado.");
-            String mac = client.get("provisional_mac").toString();
-            var visible = visibleHosts();
-            var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE mac = ?", mac);
-            if (hosts.isEmpty() || hosts.stream().anyMatch(row -> !visible.contains(row.get("host_id"))))
-                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sem acesso a todos os APs deste vínculo.");
-            if (!ixc.hasUniqueLogin(requestedLogin))
-                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
-                    "O login informado deve corresponder a um único cadastro no IXC.");
-            if (confirm) {
-                db.update("UPDATE radio_client SET login = ? WHERE id = ?", requestedLogin, source);
+        if (requestedLogin.isEmpty() || requestedLogin.length() > 255
+                || requestedLogin.codePoints().anyMatch(Character::isISOControl)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um login válido com até 255 caracteres.");
+        }
+        var client = one("SELECT provisional_mac, login, login_manual FROM radio_client WHERE id = ?", id);
+        if (client == null || client.get("provisional_mac") == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cadastro de cliente rádio não encontrado.");
+        }
+        String mac = client.get("provisional_mac").toString();
+        checkBindingAccess(mac);
+        ixc.validateActiveContractLogin(requestedLogin, progress);
+        progress.accept("Salvando o vínculo no cadastro do cliente rádio.");
+        tx.executeWithoutResult(status -> {
+            db.query("SELECT id FROM radio_client WHERE id = ? FOR UPDATE", (rs, row) -> rs.getString(1), id);
+            checkBindingAccess(mac);
+            int updated = db.update("""
+                UPDATE radio_client SET login = ?, login_manual = TRUE
+                WHERE id = ? AND login IS NOT DISTINCT FROM CAST(? AS VARCHAR)
+                    AND login_manual IS NOT DISTINCT FROM CAST(? AS BOOLEAN)
+                """, requestedLogin, id, client.get("login"), client.get("login_manual"));
+            if (updated == 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O vínculo mudou. Reabra o cliente e tente novamente.");
             }
-            return Map.of("login", requestedLogin);
         });
+    }
+
+    private void checkBindingAccess(String mac) {
+        var visible = visibleHosts();
+        var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE mac = ?", mac);
+        if (hosts.isEmpty() || hosts.stream().anyMatch(row -> !visible.contains(row.get("host_id")))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sem acesso a todos os APs deste vínculo.");
+        }
     }
 }
