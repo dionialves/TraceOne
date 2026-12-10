@@ -121,7 +121,7 @@
       <col style="width:116px">
       <col>
       <col style="width:122px">
-      <col style="width:69px">
+      <col style="width:84px">
       <col style="width:147px">
       <col style="width:145px">
     </colgroup>
@@ -164,7 +164,7 @@
         <td th:text="${onu.description ?: '—'}"></td>
         <td th:attr="data-sort-value=${onu.signal}" th:style="${onu.connectionQuality().textStyle()}"
             th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
-        <td th:text="${onu.vlan ?: '—'}"></td>
+        <td th:text="${onu.vlan ?: '—'}" th:title="${onu.vlan}"></td>
         <td th:text="${onu.operationalLabel()}"
             th:title="${onu.present ? null : 'ONU ausente no último escaneamento da OLT'}"
             th:style="${onu.operationalStyle()}"></td>

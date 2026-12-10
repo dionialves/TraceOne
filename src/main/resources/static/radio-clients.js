@@ -105,35 +105,6 @@
     }
     return data;
   }
-  async function copyDetails(value, message) {
-    const state = $('radio-dialog-state');
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(value);
-      } else {
-        // The local dashboard can also be served over HTTP.
-        const field = document.createElement('textarea');
-        const previousFocus = document.activeElement;
-        field.className = 'radio-copy-buffer';
-        field.readOnly = true;
-        field.value = value;
-        $('radio-dialog').append(field);
-        try {
-          field.select();
-          if (!document.execCommand('copy')) throw new Error('Clipboard unavailable');
-        } finally {
-          field.remove();
-          previousFocus?.focus({ preventScroll: true });
-        }
-      }
-      state.textContent = message;
-      state.classList.add('radio-copy-success');
-    } catch {
-      state.textContent = 'Não foi possível copiar. Selecione e copie o valor.';
-      state.classList.remove('radio-copy-success');
-    }
-  }
-  const hasFieldValue = value => value != null && !['', '-', '—'].includes(String(value).trim());
   function description(client) {
     const dl = document.createElement('dl');
     dl.className = 'client-dialog-summary';
@@ -141,18 +112,7 @@
       const dt = document.createElement('dt'), dd = document.createElement('dd');
       const property = document.createElement('div');
       dt.textContent = label;
-      const text = document.createElement('span'); text.textContent = value; dd.append(text);
-      if (['MAC', 'Login'].includes(label)) {
-        const copy = document.createElement('button'); copy.type = 'button';
-        copy.className = 'system-button system-button-icon-only'; copy.title = label === 'Login' ? 'Copiar login' : 'Copiar MAC';
-        copy.setAttribute('aria-label', copy.title); copy.disabled = !hasFieldValue(value);
-        const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        icon.setAttribute('class', 'ui-icon'); icon.setAttribute('aria-hidden', 'true');
-        const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
-        use.setAttribute('href', '/icons.svg#copy'); icon.append(use); copy.append(icon);
-        copy.onclick = () => copyDetails(value, `${label} copiado.`);
-        dd.append(copy);
-      }
+      dd.textContent = value;
       property.append(dt, dd); dl.append(property);
     }
     return dl;
@@ -351,8 +311,7 @@
         const row = document.createElement('tr'), heading = document.createElement('th'), link = document.createElement('a');
         const [collectedAt, apName, ...metrics] = historyValues(item);
         heading.scope = 'row'; link.href = '#radio-collection-dialog'; link.className = 'system-table-link'; link.textContent = collectedAt;
-        link.dataset.clientId = client.id;
-      link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-collection-dialog');
+        link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-collection-dialog');
         link.onclick = event => {
           event.preventDefault(); collectionTrigger = link;
           const values = new Map(collectionFields(item));

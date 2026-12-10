@@ -23,16 +23,12 @@
 :is(#radio-rows, #radio-history-items) [data-connection=critical] { color:var(--error); }
 
 
-#radio-dialog #radio-dialog-state.radio-copy-success { color:var(--success); }
-.radio-copy-buffer { position:absolute; inset:0 auto auto 0; width:1px; height:1px; opacity:0; pointer-events:none; }
 
 /* Collection details use unboxed label/value rows. */
 .radio-properties { display:grid; gap:10px; margin:0; }
 .radio-properties > div { display:grid; grid-template-columns:minmax(0, 30%) minmax(0, 1fr); align-items:baseline; gap:12px; font-size:13px; }
 .radio-properties dt { color:var(--muted); overflow-wrap:anywhere; }
 .radio-properties dd { margin:0; overflow-wrap:anywhere; font-weight:600; font-variant-numeric:tabular-nums; }
-#radio-details dd { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; }
-#radio-details dd .system-button { flex-shrink:0; --button-height:32px; }
 #radio-history-items [data-severity="2"] { color:#fb923c; }
 #radio-collection-dialog { --collection-status-color:var(--muted); }
 #radio-collection-dialog[data-severity="0"] { --collection-status-color:var(--success); }

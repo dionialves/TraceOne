@@ -12,11 +12,11 @@
   <th:block th:replace="~{design-system :: picker}"></th:block>
   <link rel="stylesheet" href="/table-selection.css?v=1">
   <link rel="stylesheet" href="/client-dialog.css?v=2">
-  <link rel="stylesheet" href="/radio-clients.css?v=20261210-login">
+  <link rel="stylesheet" href="/radio-clients.css?v=20261210-client-details">
   <link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions">
   <script src="/host-menu.js?v=20261207-olt-panel-option" defer></script>
   <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: resources}"></th:block>
-  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261210-login" defer></script>
+  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261210-client-details" defer></script>
   <th:block th:if="${erpConfigured}">
     <th:block th:replace="~{client-login :: resources}"></th:block>
   </th:block>
