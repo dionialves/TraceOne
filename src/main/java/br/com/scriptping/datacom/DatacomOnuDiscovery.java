@@ -8,7 +8,6 @@ import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.ubiquiti.UbiquitiSsh;
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
@@ -106,13 +105,12 @@ public class DatacomOnuDiscovery {
         }
 
         var result = new ArrayList<ScannedOnu>();
-        long deadline = System.nanoTime() + Duration.ofSeconds(75).toNanos();
         for (var onu : configured) {
             String mac = null;
             BigDecimal rx = null;
             String state = null;
             String serial = onu.serialNumber();
-            if (detailAvailable && System.nanoTime() < deadline) {
+            if (detailAvailable) {
                 String command = "show interface gpon " + onu.pon() + " onu " + onu.number();
                 try {
                     String detail = optional(cli, command);
@@ -122,7 +120,7 @@ public class DatacomOnuDiscovery {
                     var operational = OPER_STATE.matcher(detail);
                     if (operational.find()) state = operational.group(1).toUpperCase(Locale.ROOT);
                     rx = rx(detail);
-                    if (rx == null && !"DOWN".equals(state) && System.nanoTime() < deadline) {
+                    if (rx == null && !"DOWN".equals(state)) {
                         rx = rx(optional(cli, command + " optical-info"));
                     }
                 } catch (IOException ex) {

@@ -12,7 +12,7 @@ import java.util.regex.Pattern;
 public class DatacomCli implements AutoCloseable {
     private static final int COMMAND_TIMEOUT_SECONDS = 10;
     private static final int CONFIG_IDLE_TIMEOUT_SECONDS = 30;
-    private static final int CONFIG_TOTAL_TIMEOUT_SECONDS = 120;
+    private static final int CONFIG_SOCKET_TIMEOUT_SECONDS = 120;
     private static final Set<String> COMMANDS = Set.of("show platform", "show firmware", "show system cpu",
         "show system memory", "show system uptime", "show interface link",
         "show interface gpon brief", "show interface transceivers gpon status", "show running-config service-port", "show ip interface vrf all brief", "show ip interface brief", "show ipv6 interface brief");
@@ -45,12 +45,12 @@ public class DatacomCli implements AutoCloseable {
     public String command(String command) throws Exception {
         if (!allowed(command)) throw new IllegalArgumentException("Unsupported DmOS command");
         if (!command.startsWith("show running-config ")) {
-            return readCommand(command, COMMAND_TIMEOUT_SECONDS, COMMAND_TIMEOUT_SECONDS);
+            return readCommand(command, COMMAND_TIMEOUT_SECONDS, 0);
         }
         int previousTimeout = session.getTimeout();
-        session.setTimeout((int) TimeUnit.SECONDS.toMillis(CONFIG_TOTAL_TIMEOUT_SECONDS));
+        session.setTimeout((int) TimeUnit.SECONDS.toMillis(CONFIG_SOCKET_TIMEOUT_SECONDS));
         try {
-            return readCommand(command, CONFIG_IDLE_TIMEOUT_SECONDS, CONFIG_TOTAL_TIMEOUT_SECONDS);
+            return readCommand(command, CONFIG_IDLE_TIMEOUT_SECONDS, 0);
         } finally {
             session.setTimeout(previousTimeout);
         }
@@ -86,7 +86,7 @@ public class DatacomCli implements AutoCloseable {
         long idleNanos = TimeUnit.SECONDS.toNanos(idleSeconds);
         while (true) {
             long now = clock.getAsLong();
-            if (now - started >= totalNanos) {
+            if (totalNanos > 0 && now - started >= totalNanos) {
                 throw new CommandTimeoutException(command, totalSeconds, "duração total");
             }
             if (now - lastActivity >= idleNanos) {
@@ -100,7 +100,7 @@ public class DatacomCli implements AutoCloseable {
                     if (bytes.size() + n > 4 * 1024 * 1024) throw new IOException("SSH output too large");
                     bytes.write(buffer, 0, n);
                     lastActivity = clock.getAsLong();
-                    if (lastActivity - started >= totalNanos) {
+                    if (totalNanos > 0 && lastActivity - started >= totalNanos) {
                         throw new CommandTimeoutException(command, totalSeconds, "duração total");
                     }
                     available = input.available();

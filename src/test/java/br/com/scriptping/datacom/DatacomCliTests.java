@@ -84,11 +84,11 @@ class DatacomCliTests {
             if (clock.get() < 0) return 0;
             long seconds = clock.getAndAdd(5);
             if (seconds == 15) input.feed("service-port 1\r\n");
-            if (seconds == 35) input.feed("service-port 2\r\n");
-            if (seconds == 55) input.feed("OLT-42# ");
+            if (seconds >= 35 && seconds <= 115 && (seconds - 35) % 20 == 0) input.feed("progress\r\n");
+            if (seconds == 135) input.feed("service-port 2\r\nOLT-42# ");
             return seconds * 1_000_000_000L;
         })) {
-            assertThat(cli.command("show running-config service-port")).isEqualTo("service-port 1\nservice-port 2");
+            assertThat(cli.command("show running-config service-port")).isEqualTo("service-port 1\n" + "progress\n".repeat(5) + "service-port 2");
         }
         var socketTimeouts = inOrder(session);
         socketTimeouts.verify(session).setTimeout(120_000);
