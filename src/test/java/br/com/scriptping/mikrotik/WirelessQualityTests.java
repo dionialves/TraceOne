@@ -33,6 +33,19 @@ class WirelessQualityTests {
         var weak = engine.update("weak", List.of(radio), 0).getFirst();
         assertEquals("Sinal abaixo do recomendado.", weak.get("quality-primary-reason"));
     }
+    @Test void prefersTxSignalAndFallsBackToRxWhenTxIsInvalid() {
+        var quality = engine();
+        var station = row("-75dBm@6Mbps");
+        station.put("tx-signal-strength", "-67");
+        var withTx = quality.update("ap", List.of(station), 0).getFirst();
+        assertEquals("-67.00", withTx.get("signal"));
+        assertEquals("-67.00", withTx.get("avg-signal"));
+
+        station.put("tx-signal-strength", "0");
+        var withoutTx = quality.update("other", List.of(station), 0).getFirst();
+        assertEquals("-75.00", withoutTx.get("avg-signal"));
+    }
+
     @Test void immediateAndRollingWindow() {
         var engine = engine();
         assertEquals("Normal", engine.update("ap", List.of(row("-60")), 0).getFirst().get("quality"));

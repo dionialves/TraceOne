@@ -103,6 +103,14 @@ public class WirelessQuality {
         return Double.isFinite(value) ? value : null;
     }
 
+    public static Double signalDbm(Map<String, String> row) {
+        for (String field : List.of("tx-signal-strength", "signal", "signal-strength")) {
+            Double value = numeric(row.get(field));
+            if (value != null && value >= -150 && value < 0) return value;
+        }
+        return null;
+    }
+
     private static Double traffic(Map<String, String> raw, Station station, String direction, long now) {
         String direct = raw.get(direction + "-bits-per-second");
         if (direct != null && direct.matches("[0-9]+")) {
@@ -235,9 +243,9 @@ public class WirelessQuality {
             List<String> reasons = new ArrayList<>(), alerts = new ArrayList<>();
             for (int i = 0; i < METRICS.length; i++) {
                 String name = METRICS[i];
-                Double value = numeric(raw.get(i == 0 && !raw.containsKey("signal") ? "signal-strength" : name));
-                if (value != null && ((i == 0 && (value >= 0 || value < -150))
-                        || (i >= 2 && value < 0) || ((i == 2 || i == 3) && value > 100))) value = null;
+                Double value = i == 0 ? signalDbm(raw) : numeric(raw.get(name));
+                if (i == 0 && value != null) row.put(name, format(value));
+                if (value != null && ((i >= 2 && value < 0) || ((i == 2 || i == 3) && value > 100))) value = null;
                 if (i >= 4 && value != null) {
                     String rate = raw.get(name).toLowerCase(Locale.ROOT);
                     if (rate.contains("gbps")) value *= 1000;

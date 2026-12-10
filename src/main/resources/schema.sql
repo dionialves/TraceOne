@@ -229,7 +229,7 @@ CREATE INDEX IF NOT EXISTS idx_network_map_favorite_map ON network_map_favorite(
 -- Radio identity and immutable source observations. Millisecond UTC timestamps.
 CREATE TABLE IF NOT EXISTS radio_client (
     id VARCHAR(36) PRIMARY KEY,
-    login VARCHAR(255) UNIQUE,
+    login VARCHAR(255),
     provisional_mac VARCHAR(17) UNIQUE,
     created_at BIGINT NOT NULL
 );
@@ -253,6 +253,38 @@ CREATE INDEX IF NOT EXISTS idx_radio_collection_client_observed
 CREATE INDEX IF NOT EXISTS idx_radio_collection_mac ON radio_collection(mac);
 CREATE INDEX IF NOT EXISTS idx_radio_collection_host_observed
     ON radio_collection(host_id, observed_to DESC);
+
+-- A radio client is identified by its MAC. Legacy login-only rows can still be
+-- referenced by the old tables until the operator removes those tables.
+ALTER TABLE radio_client DROP CONSTRAINT IF EXISTS radio_client_login_key;
+
+INSERT INTO radio_client (id, provisional_mac, created_at)
+SELECT MIN(sample.id), sample.mac, MIN(sample.observed_from)
+FROM radio_collection sample
+WHERE NOT EXISTS (SELECT 1 FROM radio_client client WHERE client.provisional_mac = sample.mac)
+GROUP BY sample.mac;
+
+UPDATE radio_client target
+SET login = COALESCE((
+    SELECT source.login
+    FROM radio_collection sample JOIN radio_client source ON source.id = sample.client_id
+    WHERE sample.mac = target.provisional_mac AND source.provisional_mac IS NULL
+        AND source.login IS NOT NULL
+    ORDER BY sample.observed_from DESC, sample.id DESC
+    LIMIT 1
+), target.login, target.future_login)
+WHERE target.provisional_mac IS NOT NULL AND (
+    (target.login IS NULL AND target.future_login IS NOT NULL) OR EXISTS (
+        SELECT 1 FROM radio_collection sample
+        WHERE sample.mac = target.provisional_mac AND sample.client_id <> target.id
+    )
+);
+
+UPDATE radio_collection sample
+SET client_id = (SELECT client.id FROM radio_client client WHERE client.provisional_mac = sample.mac)
+WHERE NOT EXISTS (
+    SELECT 1 FROM radio_client client WHERE client.id = sample.client_id AND client.provisional_mac = sample.mac
+);
 
 -- Guided task scheduling. History deliberately has no cascading foreign key.
 CREATE TABLE IF NOT EXISTS task_schedule (

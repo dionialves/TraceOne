@@ -2,6 +2,7 @@ package br.com.scriptping.client.radio;
 
 import br.com.scriptping.accesspoint.AccessPointRepository;
 import br.com.scriptping.ixc.IxcClient;
+import br.com.scriptping.mikrotik.WirelessQuality;
 import br.com.scriptping.zabbix.Host;
 import br.com.scriptping.zabbix.ZabbixService;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -53,7 +54,7 @@ public class RadioClientService {
                 var last = samples.isEmpty() ? discovered : samples.getLast();
                 var names = discovered.observedLogins();
                 String observedLogin = names.size() == 1 ? names.getFirst() : null;
-                String clientId = identify(mac, observedLogin, names.size() > 1, first.at());
+                String clientId = identify(mac, observedLogin, first.at());
                 var data = aggregate(samples);
                 data.put("apName", batch.hostName());
                 data.put("incomplete", samples.size() < 30);
@@ -71,21 +72,20 @@ public class RadioClientService {
         });
     }
 
-    private String identify(String mac, String login, boolean ambiguous, long at) {
-        if (login == null) db.update("""
+    private String identify(String mac, String login, long at) {
+        db.update("""
             INSERT INTO radio_client(id, provisional_mac, created_at)
             VALUES (?, ?, ?) ON CONFLICT DO NOTHING
             """, id(), mac, at);
-        var provisional = one("SELECT id, future_login FROM radio_client WHERE provisional_mac = ? FOR UPDATE", mac);
-        if (login != null) return loginClient(login, at);
-        return !ambiguous && provisional.get("future_login") instanceof String futureLogin
-            ? loginClient(futureLogin, at) : provisional.get("id").toString();
-    }
-
-    private String loginClient(String login, long at) {
-        db.update("INSERT INTO radio_client(id, login, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-            id(), login, at);
-        return db.queryForObject("SELECT id FROM radio_client WHERE login = ?", String.class, login);
+        String clientId = db.queryForObject(
+            "SELECT id FROM radio_client WHERE provisional_mac = ? FOR UPDATE", String.class, mac);
+        if (login != null) {
+            db.update("""
+                UPDATE radio_client SET login = ?
+                WHERE id = ? AND (login IS NULL OR login <> ?)
+                """, login, clientId, login);
+        }
+        return clientId;
     }
 
     private static String id() { return UUID.randomUUID().toString(); }
@@ -128,11 +128,10 @@ public class RadioClientService {
             double sum = 0; int count = 0;
             for (var sample : samples) {
                 var raw = sample.raw();
-                Object value = raw.get(key);
-                if (key.equals("signal") && value == null) value = raw.get("signal-strength");
                 // RouterOS p-throughput is kbps; PHY rates have explicit units or bps.
-                Double n = metric(value, key.endsWith("-rate"));
-                if (n == null || (key.equals("signal") ? n >= 0 || n < -150 : n < 0)
+                Double n = key.equals("signal") ? WirelessQuality.signalDbm(raw)
+                    : metric(raw.get(key), key.endsWith("-rate"));
+                if (n == null || (!key.equals("signal") && n < 0)
                         || (key.equals("tx-ccq") && n > 100)) continue;
                 if (key.equals("p-throughput")) n /= 1000;
                 sum += n; count++;
@@ -302,11 +301,11 @@ public class RadioClientService {
         String requestedLogin = login.strip();
         return tx.execute(status -> {
             var client = one("""
-                SELECT provisional_mac, created_at FROM radio_client
-                WHERE id = ? AND provisional_mac IS NOT NULL FOR UPDATE
+                SELECT provisional_mac FROM radio_client
+                WHERE id = ? AND provisional_mac IS NOT NULL AND login IS NULL FOR UPDATE
                 """, source);
             if (client == null || one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", source) == null)
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "Cadastro provisório não encontrado.");
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Cadastro de cliente rádio sem login não encontrado.");
             String mac = client.get("provisional_mac").toString();
             var visible = visibleHosts();
             var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE mac = ?", mac);
@@ -316,9 +315,7 @@ public class RadioClientService {
                 throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "O login informado deve corresponder a um único cadastro no IXC.");
             if (confirm) {
-                String target = loginClient(requestedLogin, ((Number) client.get("created_at")).longValue());
-                db.update("UPDATE radio_collection SET client_id = ? WHERE mac = ? AND client_id <> ?", target, mac, target);
-                db.update("UPDATE radio_client SET future_login = ? WHERE id = ?", requestedLogin, source);
+                db.update("UPDATE radio_client SET login = ? WHERE id = ?", requestedLogin, source);
             }
             return Map.of("login", requestedLogin);
         });

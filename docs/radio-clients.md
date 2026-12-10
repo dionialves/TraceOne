@@ -26,10 +26,11 @@ equipamento. Uma descoberta bem-sucedida sem clientes também atualiza o horári
 Falha no AP ou na gravação preserva o horário anterior. O Agendador registra
 o resultado por AP e continua com os próximos equipamentos.
 
-O login confirmado pelo IXC identifica o cliente. Quando não há identificação
-inequívoca, o MAC pode aparecer como cadastro provisório. O vínculo manual nesse
-cadastro orienta futuras coletas sem login do IXC e não habilita ping por si só.
-Mudanças de login preservam a identidade já gravada no histórico.
+O MAC identifica o cadastro e reúne todo o seu histórico. Um login confirmado
+pelo IXC atualiza esse cadastro. Coletas sem um login inequívoco preservam o
+vínculo atual, inclusive quando ele foi definido manualmente. O vínculo manual
+por si só não habilita ping. Na inicialização, o esquema reúne no mesmo cadastro
+as coletas antigas do mesmo MAC que estavam separadas por login.
 
 ## Atualização do banco existente
 

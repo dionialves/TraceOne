@@ -41,7 +41,8 @@ class RadioClientServiceTests {
     }
 
     private RadioCollection.Sample sample(long at, String signal, String... names) {
-        return new RadioCollection.Sample(at, MAC, Map.of("mac-address", MAC, "signal", signal), List.of(names));
+        return new RadioCollection.Sample(at, MAC,
+            Map.of("mac-address", MAC, "signal-strength", "-90", "tx-signal-strength", signal), List.of(names));
     }
 
     private RadioCollection.Batch batch(String execution, long at, String... names) {
@@ -74,37 +75,57 @@ class RadioClientServiceTests {
         assertThat(aps.latestReadings(host.id()).wireless().measuredAt()).isEqualTo(4100);
     }
 
-    @Test void newIxcLoginChangesOnlyFutureCollections() {
-        service.persistCollection(batch("first", 100, "alice"));
-        service.persistCollection(batch("second", 5100, "bob"));
-        assertThat(service.list().stream().map(client -> client.get("login"))).containsExactly("alice", "bob");
-        assertThat(service.list()).allSatisfy(client ->
-            assertThat(service.historyCount(client.get("id").toString())).isEqualTo(1));
+    @Test void scanUpdatesTheExistingMacAndKeepsItsHistory() {
+        service.persistCollection(batch("first", 100));
+        String clientId = service.list().getFirst().get("id").toString();
+
+        service.persistCollection(batch("second", 5100, "alice"));
+        service.persistCollection(batch("third", 10100, "bob"));
+        service.persistCollection(batch("fourth", 15100, "alice", "bob"));
+
+        assertThat(service.list()).singleElement().satisfies(client -> {
+            assertThat(client).containsEntry("id", clientId).containsEntry("login", "bob");
+            assertThat(service.historyCount(clientId)).isEqualTo(4);
+        });
     }
 
-    @Test void manualLinkRequiresIxcValidationAndMovesAllCollectionsOfTheMac() {
+    @Test void manualLinkUpdatesTheSameMacAndAConfirmedScanTakesPriority() {
         service.persistCollection(batch("first", 100));
-        service.persistCollection(batch("second", 5100, "bob"));
-        service.persistCollection(batch("third", 10100, "alice"));
-        String provisional = service.list().stream().filter(client -> client.get("login") == null)
-            .findFirst().orElseThrow().get("id").toString();
+        String clientId = service.list().getFirst().get("id").toString();
 
-        assertThatThrownBy(() -> service.manual(provisional, "alice", true))
+        assertThatThrownBy(() -> service.manual(clientId, "alice", true))
             .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
             .hasMessageContaining("422");
-        assertThat(service.list()).hasSize(3);
 
         when(ixc.hasUniqueLogin("alice")).thenReturn(true);
-        assertThat(service.manual(provisional, "alice", false)).containsEntry("login", "alice");
-        assertThat(service.list()).hasSize(3);
+        assertThat(service.manual(clientId, "alice", false)).containsEntry("login", "alice");
+        assertThat(service.list().getFirst().get("login")).isNull();
 
-        service.manual(provisional, "alice", true);
-        service.persistCollection(batch("fourth", 15100));
+        service.manual(clientId, "alice", true);
+        service.persistCollection(batch("second", 5100));
+        assertThat(service.list().getFirst()).containsEntry("login", "alice");
+
+        service.persistCollection(batch("third", 10100, "bob"));
         assertThat(service.list()).singleElement().satisfies(client -> {
-            assertThat(client.get("login")).isEqualTo("alice");
-            assertThat(service.history(client.get("id").toString(), 0))
-                .extracting(collection -> collection.get("execution_id"))
-                .containsExactly("fourth", "third", "second", "first");
+            assertThat(client).containsEntry("id", clientId).containsEntry("login", "bob");
+            assertThat(service.historyCount(clientId)).isEqualTo(3);
+        });
+    }
+
+    @Test void schemaConsolidatesSplitHistoryUnderTheExistingMac() {
+        service.persistCollection(batch("first", 100));
+        service.persistCollection(batch("second", 5100));
+        String clientId = service.list().getFirst().get("id").toString();
+        db.update("INSERT INTO radio_client (id, login, created_at) VALUES (?, ?, ?)", "legacy", "alice", 5100);
+        db.update("UPDATE radio_collection SET client_id = ? WHERE execution_id = ?", "legacy", "second");
+
+        var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(db.getDataSource());
+        schema.execute(db.getDataSource());
+
+        assertThat(service.list()).singleElement().satisfies(client -> {
+            assertThat(client).containsEntry("id", clientId).containsEntry("login", "alice");
+            assertThat(service.historyCount(clientId)).isEqualTo(2);
         });
     }
 
