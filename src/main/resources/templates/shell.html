@@ -16,8 +16,8 @@
 <div class="sidebar-group" data-sidebar-group="access-network"
      th:with="accessActive=${active == 'ap' or active == 'radio-clients'}">
   <button type="button" class="sidebar-group-toggle" aria-controls="access-network-submenu"
-          th:attr="aria-expanded=${accessActive}" title="Rede de Acesso">
-    <svg th:replace="~{shell :: icon('network-device')}"></svg><span>Rede de Acesso</span>
+          th:attr="aria-expanded=${accessActive}" title="Rede de Rádio">
+    <svg th:replace="~{shell :: icon('network-device')}"></svg><span>Rede de Rádio</span>
     <svg class="ui-icon nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><use href="/icons.svg#chevron-right"></use></svg>
   </button>
   <div id="access-network-submenu" class="sidebar-submenu" th:hidden="${!accessActive}">

@@ -8,7 +8,7 @@
   let deleting = false;
 
   async function deleteAp() {
-    if (deleting || !window.confirm('Excluir este Access Point da Rede de Acesso? O host continuará cadastrado.')) return;
+    if (deleting || !window.confirm('Excluir este Access Point da Rede de Rádio? O host continuará cadastrado.')) return;
     deleting = true;
     try {
       const response = await fetch('/api/ap/' + id, { method: 'DELETE' });
