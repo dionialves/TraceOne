@@ -10,9 +10,9 @@ test('table separates wireless metrics and missing latency from zero packet loss
   const v = tableValues(c); assert.equal(v.snr,30); assert.equal(v.ccq,95); assert.equal(v.latency,null); assert.equal(v.loss,0);
   assert.equal(tableValues({ id:'p', provisional_mac:'AA' }).signal,null);
 });
-test('client AP and status multi-selection filters combine', () => {
+test('client and status multi-selection filters combine', () => {
   const rows = [client('a',0,-60), client('b',1,-70), client('c',3,-90,'ap2'), client('d',2,-80)];
-  assert.deepEqual(filterClients(rows, new Set(['a','b','c']), new Set(['ap1']), new Set(['normal','attention'])).map(c => c.id), ['a','b']);
+  assert.deepEqual(filterClients(rows, new Set(['a','b','c']), new Set(['normal','attention'])).map(c => c.id), ['a','b']);
   assert.equal(tableValues(rows[3]).status, 'attention');
   assert.equal(tableValues(client('unknown', null, null)).status,'unknown');
 });
@@ -84,12 +84,12 @@ test('ICMP distinguishes no test from partial data and retains real zero values'
   assert.ok(loss.unavailable.includes('Latência'));
 });
 
-test('host group selection combines with AP, client and connection and accepts any selected membership', () => {
+test('host group selection combines with client and connection and accepts any selected membership', () => {
   const a = { ...client('a', 0, -60, 'ap1'), groups: [{ id: 'g1', name: 'Norte' }, { id: 'g2', name: 'Rádio' }] };
   const b = { ...client('b', 0, -60, 'ap2'), groups: [{ id: 'g3', name: 'Sul' }] };
   const c = client('c', 0, -60, 'ap1');
-  assert.deepEqual(filterClients([a,b,c], new Set(), new Set(), new Set(), new Set(['g2','g3'])).map(c => c.id), ['a','b']);
-  assert.deepEqual(filterClients([a,b,c], new Set(['a','b']), new Set(['ap1']), new Set(['normal']), new Set(['g2'])).map(c => c.id), ['a']);
-  assert.equal(filterClients([a,b,c], new Set(), new Set(['ap2']), new Set(), new Set(['g1'])).length, 0);
-  assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set(), new Set()).length, 3);
+  assert.deepEqual(filterClients([a,b,c], new Set(), new Set(), new Set(['g2','g3'])).map(c => c.id), ['a','b']);
+  assert.deepEqual(filterClients([a,b,c], new Set(['a','b']), new Set(['normal']), new Set(['g2'])).map(c => c.id), ['a']);
+  assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set(['g4'])).length, 0);
+  assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set()).length, 3);
 });

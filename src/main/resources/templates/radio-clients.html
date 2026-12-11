@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="/host-menu.css?v=20261117-host-actions">
   <script src="/host-menu.js?v=20261207-olt-panel-option" defer></script>
   <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: resources}"></th:block>
-  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261210-client-details" defer></script>
+  <script th:unless="${isAdmin}" src="/multi-picker.js?v=20261204-clear-search" defer></script><script src="/shell.js?v=20261129-submenu" defer></script><script src="/radio-clients.js?v=20261210-radio-filters" defer></script>
   <th:block th:if="${erpConfigured}">
     <th:block th:replace="~{client-login :: resources}"></th:block>
   </th:block>
@@ -28,7 +28,6 @@
 </div>
 <section class="card query-filter-bar" aria-label="Pesquisar clientes"><div class="query-filter-row">
 <div th:replace="~{multi-picker :: checklist('radio-group', 'Grupo de hosts', 'layers', 'Todos os grupos de hosts', 'Pesquisar grupo')}"></div>
-<div th:replace="~{multi-picker :: checklist('radio-ap', 'Access Point', 'radio-tower', 'Todos os APs', 'Pesquisar AP')}"></div>
 <div th:replace="~{multi-picker :: checklist('radio-client', 'Clientes', 'user', 'Todos os clientes', 'Pesquisar cliente')}"></div>
 <th:block th:if="${erpConfigured}">
   <div th:replace="~{multi-picker :: checklist('radio-mac', 'MAC', 'search', 'Todos os MACs', 'Pesquisar MAC')}"></div>

@@ -19,9 +19,8 @@ class RadioClientPageTests {
     @MockitoBean AccessPointService aps;
     @Test void rendersSummaryAndHistoryInTheSameModal() throws Exception {
         String html = mvc.perform(get("/clientes/radio")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
-        assertThat(html.indexOf("incident-radio-group-picker")).isLessThan(html.indexOf("incident-radio-ap-picker"));
-        assertThat(html.indexOf("incident-radio-ap-picker")).isLessThan(html.indexOf("incident-radio-client-picker"));
-        assertThat(html.indexOf("incident-radio-client-picker")).isLessThan(html.indexOf("incident-radio-status-picker"));
+        assertThat(html).containsSubsequence("incident-radio-group-picker", "incident-radio-client-picker",
+            "incident-radio-status-picker").doesNotContain("incident-radio-ap-picker");
         assertThat(html).contains("Clientes Rádio", "hosts-table", "form-dialog")
             .doesNotContain("id=\"radio-login-dialog\"");
         assertThat(html).contains("Informações do cliente", "Histórico de coletas", "Sinal (RSSI)",

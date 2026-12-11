@@ -73,10 +73,10 @@
     if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1;
     return direction * (typeof left === 'number' ? left - right : String(left).localeCompare(String(right), 'pt-BR', { numeric:true, sensitivity:'base' }));
   }
-  function filterClients(clients, selectedClients, aps, statuses, groups = new Set(), loginStatus = null, macs = new Set()) {
+  function filterClients(clients, selectedClients, statuses, groups = new Set(), loginStatus = null, macs = new Set()) {
     return clients.filter(client => {
       const values = tableValues(client);
-      return (!selectedClients.size || selectedClients.has(client.id)) && (!aps.size || aps.has(values.apId))
+      return (!selectedClients.size || selectedClients.has(client.id))
         && (!statuses.size || statuses.has(values.status))
         && (!macs.size || macs.has(values.mac))
         && (!loginStatus || Boolean(client.login) === (loginStatus === 'linked'))
@@ -143,8 +143,6 @@
     const groups = new Map(clients.flatMap(client => (client.groups || []).map(group => [group.id, group.name])));
     setupPicker('group', [...groups].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), 'Todos os grupos de hosts', 'grupos selecionados');
     setupPicker('client', clients.map(c => [c.id, c.login || c.provisional_mac || c.lastSeen?.mac || '-']), 'Todos os clientes', 'clientes selecionados');
-    const aps = new Map(clients.map(c => { const v = tableValues(c); return [v.apId, v.ap]; }).filter(([id]) => id));
-    setupPicker('ap', [...aps].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), 'Todos os APs', 'APs selecionados');
     if (macColumn) {
       const macs = [...new Set(clients.map(client => tableValues(client).mac))].filter(mac => mac !== '-').sort();
       setupPicker('mac', macs.map(mac => [mac, mac]), 'Todos os MACs', 'MACs selecionados');
@@ -206,7 +204,7 @@
   });
   function render() {
     const macs = macColumn ? marked('mac') : new Set();
-    const visible = filterClients(clients, marked('client'), marked('ap'), marked('status'), marked('group'), loginStatus, macs)
+    const visible = filterClients(clients, marked('client'), marked('status'), marked('group'), loginStatus, macs)
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
     clientRows.replaceChildren(...pagination.rows.map(client => {
