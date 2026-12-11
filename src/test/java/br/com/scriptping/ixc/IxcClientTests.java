@@ -59,14 +59,15 @@ class IxcClientTests {
         assertEquals("Basic NzpzZWNyZXQ=", captor.getValue().headers().firstValue("Authorization").orElseThrow());
     }
 
-    @Test void resolvesEthernetMacAndGponSerialFromOnePage() throws Exception {
+    @Test void resolvesEthernetMacAndGponSerialIgnoringInactiveDuplicates() throws Exception {
         HttpResponse<String> response = mock(HttpResponse.class);
         when(response.statusCode()).thenReturn(200);
         when(response.body()).thenReturn("""
-            {"total":3,"registros":[
-              {"onu_mac":"aabb.ccdd.ee01","login":"fibra-1"},
-              {"onu_mac":" dacm-ed1b6e01 ","login":"fibra-2"},
-              {"mac":"AA:BB:CC:DD:EE:03","login":"roteador"}]}
+            {"total":4,"registros":[
+              {"onu_mac":"aabb.ccdd.ee01","login":"fibra-1","ativo":"S"},
+              {"onu_mac":" dacm-ed1b6e01 ","login":"fibra-2","ativo":"S"},
+              {"onu_mac":"DACMED1B6E01","login":"fibra-antiga","ativo":"N"},
+              {"mac":"AA:BB:CC:DD:EE:03","login":"roteador","ativo":"S"}]}
             """);
         when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
             .thenReturn(response);

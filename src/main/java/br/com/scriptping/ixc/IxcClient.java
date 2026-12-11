@@ -153,11 +153,12 @@ public class IxcClient {
             int received = 0;
             for (int page = 1; ; page++) {
                 var root = listPage("radusuarios", Map.of(
-                    "qtype", "radusuarios.onu_mac", "query", "", "oper", "!=",
+                    "qtype", "radusuarios.ativo", "query", "S", "oper", "=",
                     "page", Integer.toString(page), "rp", "1000",
                     "sortname", "radusuarios.id", "sortorder", "asc"));
                 var records = root.path("registros");
                 for (var row : records) {
+                    if (!"S".equalsIgnoreCase(row.path("ativo").asText().strip())) continue;
                     String identifier = normalizeFiberIdentifier(row.path("onu_mac").asText());
                     String login = row.path("login").asText("").strip();
                     if (identifier == null || !identifiers.contains(identifier) || login.isEmpty()) continue;
