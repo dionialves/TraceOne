@@ -5,6 +5,7 @@ import br.com.scriptping.ixc.IxcClient;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.datacom.DatacomOnuDiscovery;
 import br.com.scriptping.digistar.DigistarOnuDiscovery;
+import br.com.scriptping.vsolution.VsolutionOnuDiscovery;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
@@ -312,4 +313,46 @@ class FiberInventoryTests {
         assertThat(jdbc.queryForList("SELECT description FROM fiber_onu ORDER BY id", String.class))
             .containsExactly("old", "old", "twelfth", "old", "same");
     }
+
+    @Test void truncatesVsolutionDescriptionForIndividualAndBatchUpdates() throws Exception {
+        var data = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(data);
+        var jdbc = new JdbcTemplate(data);
+        jdbc.update("INSERT INTO app_host(host_id, payload, synced_at) VALUES ('42', '{}', 0)");
+        jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('42')");
+        jdbc.update("""
+            INSERT INTO fiber_onu(host_id, onu_index, pon, mac, erp_login, description, present) VALUES
+                ('42', '0/1:1', '0/1', '00:00:00:00:00:01', 'joao.ferreira.9939', 'old', TRUE),
+                ('42', '0/1:2', '0/1', '00:00:00:00:00:02', 'joao.ferreira.9939', 'old', TRUE)
+            """);
+        var hosts = mock(HostRepository.class);
+        var host = mock(ManagedHost.class);
+        when(host.visibleName()).thenReturn("OLT EPON");
+        when(hosts.require("42")).thenReturn(host);
+        var credentials = mock(HostRepository.Credentials.class);
+        when(credentials.manufacturer()).thenReturn("V-Solution");
+        when(hosts.credentials("42")).thenReturn(credentials);
+        var vsolution = mock(VsolutionOnuDiscovery.class);
+        var session = mock(OnuChangeSession.class);
+        doAnswer(call -> {
+            call.<OnuChangeSession.Work>getArgument(3).run(session);
+            return null;
+        }).when(vsolution).withOnuChangeSession(eq("42"), eq(credentials), any(), any());
+        var inventory = new FiberInventory(jdbc, hosts, null, null, vsolution, null, mock(IxcClient.class));
+        var ids = jdbc.queryForList("SELECT id FROM fiber_onu ORDER BY id", Long.class);
+
+        inventory.changeProvisioning(ids.getFirst(), true, ignored -> {});
+        verify(vsolution).changeOnu(eq("42"), eq(credentials), eq("0/1"), eq("1"), isNull(),
+            eq("00:00:00:00:00:01"), eq("joao.ferreira.99"), any());
+
+        var preview = inventory.previewDescriptions(ids);
+        assertThat(preview.getFirst().reason()).isEqualTo("Descrição já corresponde ao login.");
+        assertThat(preview.getLast().reason()).isNull();
+        assertThat(preview.getLast().description()).isEqualTo("joao.ferreira.99");
+        inventory.adjustDescriptions(List.of(preview.getLast()), ignored -> {});
+        verify(session).change("0/1", "2", null, "00:00:00:00:00:02", "joao.ferreira.99");
+        assertThat(jdbc.queryForList("SELECT description FROM fiber_onu ORDER BY id", String.class))
+            .containsExactly("joao.ferreira.99", "joao.ferreira.99");
+    }
+
 }

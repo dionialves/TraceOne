@@ -13,7 +13,7 @@
   const url = dialog.querySelector('[data-scan-url]').dataset.scanUrl;
   const timeFormat = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' });
   const svgNamespace = 'http://www.w3.org/2000/svg';
-  const icons = { running: 'clock-3', success: 'check-circle', error: 'error', warning: 'error', cancelled: 'close' };
+  const icons = { running: 'refresh', success: 'check-circle', error: 'error', warning: 'error', cancelled: 'close' };
   let busy = false;
   let refreshed = false;
   let active;
@@ -29,8 +29,8 @@
   function addLog({ state, message, timestamp = new Date().toISOString() }) {
     const follow = events.scrollHeight - events.scrollTop - events.clientHeight < 16;
     const row = document.createElement('li');
-    if (state !== 'running') row.dataset.state = state === 'warning' ? 'error' : state;
-    else pendingLog = row;
+    row.dataset.state = state === 'warning' ? 'error' : state;
+    if (state === 'running') pendingLog = row;
     const time = document.createElement('time');
     time.dateTime = timestamp;
     time.textContent = timeFormat.format(new Date(timestamp));

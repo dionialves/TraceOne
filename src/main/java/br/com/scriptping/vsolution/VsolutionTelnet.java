@@ -141,7 +141,11 @@ public class VsolutionTelnet implements EquipmentProvider {
         }
 
         String command(String command, String expectedPrompt, int timeout) throws IOException {
-            commandLog.accept(command);
+            return command(command, expectedPrompt, timeout, true);
+        }
+
+        String command(String command, String expectedPrompt, int timeout, boolean log) throws IOException {
+            if (log) commandLog.accept(command);
             sendLine(command);
             return readUntil(timeout, Pattern.compile("^[ \\t]*" + Pattern.quote(expectedPrompt) + "[ \\t]*$")).output();
         }

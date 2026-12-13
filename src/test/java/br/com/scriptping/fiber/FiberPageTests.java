@@ -275,7 +275,7 @@ class FiberPageTests {
             org.mockito.ArgumentMatchers.eq(39), org.mockito.ArgumentMatchers.eq("DACMED65DF32"),
             org.mockito.ArgumentMatchers.eq("1/1/1"), org.mockito.ArgumentMatchers.eq(259),
             org.mockito.ArgumentMatchers.eq(108),
-            org.mockito.ArgumentMatchers.any());
+            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 
     @Test void deletesOneOnuFromTheClientDialog() throws Exception {

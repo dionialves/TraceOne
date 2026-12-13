@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class VsolutionOnuDiscoveryTests {
@@ -47,6 +48,42 @@ class VsolutionOnuDiscoveryTests {
         assertThat(VsolutionOnuDiscovery.merge(config, "0/2", HEADER)).isEmpty();
         assertThatThrownBy(() -> VsolutionOnuDiscovery.merge(config, "0/2", "% Unknown command."))
             .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void usesTheAuthorizedOnuIdForTheMacInsteadOfItsLlid() throws Exception {
+        String output = HEADER + """
+            EPON0/1:1   12     online    e0:67:b3:01:77:60    2679    5477            1GE+1FE    Auth      Idle    MAC
+            EPON0/1:23  -1     offline   e0:67:b3:01:77:61    0       N/A             N/A        Unauth    Idle    None
+            EPON0/1:24  16     online    78:5c:72:13:eb:6f    1779    ari.camillo.58331GE        Auth      Idle    MAC
+            """;
+        assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "E0:67:B3:01:77:60", output)).isEqualTo("1");
+        assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "e0:67:b3:01:77:61", output)).isNull();
+        assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "78:5c:72:13:eb:6f", output)).isEqualTo("24");
+        assertThatThrownBy(() -> VsolutionOnuDiscovery.authorizedNumber("0/1", "e0:67:b3:01:77:60", output
+            + "EPON0/1:25  -1 offline e0:67:b3:01:77:60 0 N/A   N/A   Unauth Idle None\n"))
+            .isInstanceOf(IOException.class);
+    }
+
+    @Test
+    void confirmsDescriptionAndBothVlanCommandsOnlyOnTheSelectedPonAndOnu() {
+        var expected = List.of("onu 15 description 47", "onu 15 ctc eth 1 vlan mode tag",
+            "onu 15 ctc eth 1 vlan pvid 230 pri 0");
+        String running = """
+            interface epon 0/1
+              onu 14 ctc eth 1 vlan pvid 230 pri 0
+              onu 14 ctc eth 1 vlan mode tag
+              onu 15 description 47
+              onu 15 profile srv id 230
+            exit
+            interface epon 0/2
+              onu 15 description 47
+              onu 15 ctc eth 1 vlan pvid 230 pri 0
+              onu 15 ctc eth 1 vlan mode tag
+            exit
+            """;
+        assertThat(VsolutionOnuDiscovery.hasPonConfiguration(running, "0/1", expected)).isFalse();
+        assertThat(VsolutionOnuDiscovery.hasPonConfiguration(running, "0/2", expected)).isTrue();
     }
 
     @Test

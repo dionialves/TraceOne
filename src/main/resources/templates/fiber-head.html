@@ -32,11 +32,11 @@
   </th:block>
   <th:block th:if="${clients != null and isAdmin}">
     <th:block th:unless="${erpConfigured}"><link th:replace="~{design-system :: progressStyles}"></th:block>
-    <script src="/fiber-operation.js?v=22" defer></script>
+    <script src="/fiber-operation.js?v=25" defer></script>
   </th:block>
   <th:block th:if="${olt != null and isAdmin}">
     <link th:replace="~{design-system :: progressStyles}">
-    <script th:src="@{/olt-refresh.js(v=3)}" defer></script>
+    <script th:src="@{/olt-refresh.js(v=4)}" defer></script>
   </th:block>
-  <script src="/fiber.js?v=42" defer></script>
+  <script src="/fiber.js?v=44" defer></script>
 </head>

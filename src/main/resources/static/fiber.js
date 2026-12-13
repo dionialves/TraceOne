@@ -88,7 +88,7 @@
           const results = page.getElementById(rows.id);
           if (!results) throw new Error();
           rows.replaceChildren(...results.rows);
-          if (type !== 'fiber-description-updated') TablePagination.reset('fiber-pages');
+          if (type !== 'fiber-clients-updated') TablePagination.reset('fiber-pages');
           TableState.done(rows.id);
           appliedValues = values;
           appliedQuery = query;
@@ -101,7 +101,7 @@
           if (activeRequest === request) pendingQuery = undefined;
         }
       };
-      document.addEventListener('fiber-description-updated', refreshRows);
+      document.addEventListener('fiber-clients-updated', refreshRows);
       for (const filter of iconFilters) {
         for (const button of filter.buttons) {
           button.addEventListener('click', () => {
@@ -236,14 +236,14 @@
         const login = details.onu.erpLogin || '';
         for (const button of operationButtons) {
           const authorize = button.dataset.fiberOperation === 'authorize';
-          button.hidden = authorize && manufacturer !== 'datacom';
+          button.hidden = authorize && !['datacom', 'v-solution'].includes(manufacturer);
           button.disabled = false;
           if (authorize) {
             const { index, pon, description, mac, serialNumber, vlan } = details.onu;
             button.dataset.fiberManufacturer = row.dataset.fiberManufacturer;
-            button.dataset.fiberName = description || login;
+            button.dataset.fiberName = manufacturer === 'v-solution' ? (description || login).slice(0, 16) : description || login;
             button.dataset.fiberNumber = pon && index?.startsWith(pon + ':') ? index.slice(pon.length + 1) : '';
-            button.dataset.fiberMac = serialNumber || mac || '';
+            button.dataset.fiberMac = (manufacturer === 'v-solution' ? mac : serialNumber || mac) || '';
             button.dataset.fiberPon = pon || '';
             button.dataset.fiberVlan = vlan || '';
           }

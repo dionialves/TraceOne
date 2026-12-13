@@ -18,6 +18,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 public class VsolutionOnuDiscovery {
+    private static final Configuration EMPTY_CONFIGURATION = new Configuration(
+        List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+    private static final String AUTH_INFO_COMMAND = "show onu auth-info";
+    private static final Duration AUTH_CONFIRMATION_LIMIT = Duration.ofMinutes(1);
+    private static final Duration AUTH_CONFIRMATION_INTERVAL = Duration.ofSeconds(5);
     private static final Pattern PORT = Pattern.compile("interface epon (\\d{1,3}/\\d{1,3})");
     private static final String MAC = "(?:[0-9a-f]{2}:){5}[0-9a-f]{2}";
     private static final Pattern CONFIRMED = Pattern.compile("(?i)confirm onu mac (" + MAC + ") onuid (\\d{1,5})(?: .*)?");
@@ -29,7 +34,7 @@ public class VsolutionOnuDiscovery {
     private static final Pattern EMPTY = Pattern.compile("(?i)^no (?:authenticated |authorized )?onus?(?: (?:found|registered))?[.!]?$");
     private static final Pattern HEADER = Pattern.compile("(?i)^ONU-ID\\h+LLID\\h+Status\\h+MAC\\h+Address\\b.*");
     private static final Pattern ROW = Pattern.compile("(?i)^EPON(\\d+/\\d+):(\\d{1,5})\\h+\\S+\\h+(\\S+)\\h+("
-        + MAC + ")\\h+\\S+\\h+(?:(.*?)\\h{2,})?(\\S+)\\h+(?:Auth|Unauth)\\h+.*$");
+        + MAC + ")\\h+\\S+\\h+(?:(.*?)\\h{2,})?(\\S+)\\h+(Auth|Unauth)\\h+.*$");
     private static final Pattern RX = Pattern.compile("(?im)^\\h*RX Power\\h*:.*?\\((-?\\d+(?:\\.\\d+)?)\\h*dBm\\)");
     private static final Pattern MODEL = Pattern.compile("(?im)^\\h*Hardware Version\\h*:\\h*(.+)$");
 
@@ -75,6 +80,131 @@ public class VsolutionOnuDiscovery {
         }
     }
 
+    public String readOpticalPower(String id, HostRepository.Credentials credentials, String port,
+                                   String number, String serial, String mac) {
+        if (!PORT.matcher("interface epon " + port).matches() || !number.matches("[0-9]{1,5}")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição EPON válida. Atualize a OLT.");
+        }
+        var host = hosts.target(id);
+        var connection = connections.require(host, credentials);
+        try (var cli = telnet.open(host.ip(), connection, 20)) {
+            String prompt = cli.enterConfiguration(connection);
+            String prefix = prompt.substring(0, prompt.length() - "(config)#".length());
+            String ponPrompt = prefix + "(config-pon-" + port + ")#";
+            cli.command("interface epon " + port, ponPrompt);
+            var current = merge(EMPTY_CONFIGURATION, port, cli.command(AUTH_INFO_COMMAND, ponPrompt)).stream()
+                .filter(onu -> number.equals(onu.number())).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ONU não encontrada na OLT."));
+            current.verifyIdentity(serial, mac);
+            String output = cli.command(opticalCommand(number), ponPrompt).strip();
+            return output.isEmpty() ? "A OLT não retornou informações ópticas para esta ONU." : output;
+        } catch (OnuChangeSession.SafeFailure ex) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, ex.getMessage(), ex);
+        } catch (IOException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Falha ao consultar a potência na V-Solution.", ex);
+        }
+    }
+
+    public String authorizeOnu(String id, HostRepository.Credentials credentials, String port,
+                               String mac, String description, int vlan,
+                               java.util.function.Consumer<String> progress, Runnable checkCancellation)
+            throws IOException, InterruptedException {
+        if (!PORT.matcher("interface epon " + port).matches()
+            || !mac.matches("(?i)" + MAC)
+            || !description.matches("[a-zA-Z0-9@._+-]{1," + VSOLUTION_DESCRIPTION_LIMIT + "}")
+            || vlan < 1 || vlan > 4094) {
+            throw new IOException("Parâmetros inválidos para autorização EPON.");
+        }
+
+        var host = hosts.target(id);
+        var connection = connections.require(host, credentials);
+        progress.accept("Conectando via Telnet a " + host.ip() + ".");
+        try (var cli = telnet.open(host.ip(), connection, 20)) {
+            cli.logCommands(progress);
+            String prompt = cli.enterConfiguration(connection);
+            String prefix = prompt.substring(0, prompt.length() - "(config)#".length());
+            String ponPrompt = prefix + "(config-pon-" + port + ")#";
+            cli.command("interface epon " + port, ponPrompt);
+
+            String number = authorizedNumber(port, mac, cli.command(AUTH_INFO_COMMAND, ponPrompt));
+            if (number != null) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Este MAC já está autorizado na PON " + port + " como ONU " + number + ".");
+            }
+            checked(cli, "onu mac-auth add " + mac, ponPrompt);
+            progress.accept("# " + AUTH_INFO_COMMAND);
+            long deadline = System.nanoTime() + AUTH_CONFIRMATION_LIMIT.toNanos();
+            long nextQuery = System.nanoTime();
+            while (number == null) {
+                long wait = nextQuery - System.nanoTime();
+                if (wait > 0) Thread.sleep(Duration.ofNanos(wait));
+                checkCancellation.run();
+                long remainingSeconds = Duration.ofNanos(deadline - System.nanoTime()).toSeconds();
+                if (remainingSeconds < 1) {
+                    throw new IOException("A OLT não confirmou a autorização desse MAC na PON em 1 minuto.");
+                }
+                nextQuery = System.nanoTime() + AUTH_CONFIRMATION_INTERVAL.toNanos();
+                int timeout = (int) Math.min(remainingSeconds, AUTH_CONFIRMATION_INTERVAL.toSeconds());
+                number = authorizedNumber(port, mac, cli.command(AUTH_INFO_COMMAND, ponPrompt, timeout, false));
+            }
+
+            var configuration = List.of(
+                "onu " + number + " description " + description,
+                "onu " + number + " ctc eth 1 vlan mode tag",
+                "onu " + number + " ctc eth 1 vlan pvid " + vlan + " pri 0");
+            if (!applyProvisioning(cli, prompt, ponPrompt, port, configuration)) {
+                progress.accept("Configuração incompleta na OLT. Reaplicando a descrição e a VLAN após 5 segundos.");
+                Thread.sleep(AUTH_CONFIRMATION_INTERVAL);
+                checkCancellation.run();
+                cli.command("interface epon " + port, ponPrompt);
+                if (!number.equals(authorizedNumber(port, mac, cli.command(AUTH_INFO_COMMAND, ponPrompt)))) {
+                    throw new IOException("O MAC autorizado não está mais na posição esperada da PON.");
+                }
+                if (!applyProvisioning(cli, prompt, ponPrompt, port, configuration)) {
+                    throw new IOException("O MAC foi autorizado, mas a OLT não confirmou a descrição, o modo tag e o PVID solicitados.");
+                }
+            }
+            return number;
+        }
+    }
+
+    private static boolean applyProvisioning(VsolutionTelnet.Session cli, String prompt, String ponPrompt,
+                                             String port, List<String> configuration) throws IOException {
+        for (String command : configuration) checked(cli, command, ponPrompt);
+        checked(cli, "write", ponPrompt);
+        cli.command("exit", prompt);
+        String running = VsolutionTelnet.configuration(cli.command("show running-config", prompt));
+        return hasPonConfiguration(running, port, configuration);
+    }
+
+    static boolean hasPonConfiguration(String running, String port, List<String> configuration) {
+        var missing = new HashSet<>(configuration);
+        boolean selected = false;
+        for (String raw : running.lines().toList()) {
+            String line = raw.strip().replaceAll("\\h+", " ");
+            if (line.startsWith("interface ") || line.startsWith("!") || line.equals("exit")) {
+                selected = line.equals("interface epon " + port);
+            } else if (selected) {
+                missing.remove(line);
+            }
+        }
+        return missing.isEmpty();
+    }
+
+    static String authorizedNumber(String port, String mac, String output) throws IOException {
+        merge(EMPTY_CONFIGURATION, port, output);
+        String number = null;
+        boolean authorized = false;
+        for (String line : output.lines().toList()) {
+            var row = ROW.matcher(line.strip());
+            if (!row.matches() || !mac.equalsIgnoreCase(row.group(4))) continue;
+            if (number != null) throw new IOException("O MAC aparece mais de uma vez na PON.");
+            number = row.group(2);
+            authorized = "Auth".equalsIgnoreCase(row.group(7));
+        }
+        return authorized ? number : null;
+    }
+
     public void changeOnu(String id, HostRepository.Credentials credentials, String port, String number,
                           String serial, String mac, String description, java.util.function.Consumer<String> progress)
             throws IOException {
@@ -99,26 +229,26 @@ public class VsolutionOnuDiscovery {
                                       boolean batch) throws Exception {
         var host = hosts.target(id);
         var connection = connections.require(host, credentials);
-        if (batch) progress.accept("Conectando via Telnet a " + host.ip() + ".");
+        progress.accept("Conectando via Telnet a " + host.ip() + ".");
         try (var cli = telnet.open(host.ip(), connection, 20)) {
-            if (batch) cli.logCommands(progress);
+            cli.logCommands(progress);
             String prompt = cli.enterConfiguration(connection);
             String prefix = prompt.substring(0, prompt.length() - "(config)#".length());
-            boolean[] operational = {false};
+            boolean[] inPon = {false};
             work.run((port, number, serial, mac, description) -> {
                 if (!PORT.matcher("interface epon " + port).matches() || !number.matches("[0-9]{1,5}")
                     || (description != null && !description.matches("[a-zA-Z0-9@._+-]{1," + VSOLUTION_DESCRIPTION_LIMIT + "}"))) {
                     throw new IOException("Parâmetros inválidos para a configuração EPON.");
                 }
-                if (operational[0]) {
-                    cli.command("configure terminal", prompt);
-                    operational[0] = false;
+                if (inPon[0]) {
+                    cli.command("exit", prompt);
+                    inPon[0] = false;
                 }
                 String ponPrompt = prefix + "(config-pon-" + port + ")#";
                 String index = port + ":" + number;
-                var config = readConfiguration(cli, prompt);
                 cli.command("interface epon " + port, ponPrompt);
-                var current = merge(config, port, cli.command("show onu auth-info", ponPrompt)).stream()
+                String authInfo = cli.command(AUTH_INFO_COMMAND, ponPrompt);
+                var current = merge(EMPTY_CONFIGURATION, port, authInfo).stream()
                     .filter(onu -> index.equals(onu.index())).findFirst();
                 try {
                     current.orElseThrow(() -> new OnuChangeSession.SafeFailure(
@@ -130,32 +260,24 @@ public class VsolutionOnuDiscovery {
 
                 try {
                     if (description == null) {
-                        progress.accept("Removendo a autorização da ONU na porta EPON.");
-                        checked(cli, "no onu auth onuid " + number, ponPrompt);
-                    } else {
-                        progress.accept("Gravando a descrição " + description + ".");
-                        checked(cli, "onu " + number + " description " + description, ponPrompt);
-                    }
-                    cli.command("exit", prompt);
-                    var after = readConfiguration(cli, prompt);
-                    if (description == null) {
-                        cli.command("interface epon " + port, ponPrompt);
-                        if (merge(after, port, cli.command("show onu auth-info", ponPrompt)).stream()
-                                .anyMatch(onu -> index.equals(onu.index()))) {
-                            throw new IOException("A ONU continua cadastrada na porta EPON.");
+                        String currentMac = current.orElseThrow().mac();
+                        if (!number.equals(authorizedNumber(port, currentMac, authInfo))) {
+                            throw new OnuChangeSession.SafeFailure("A ONU já está desautorizada na PON.");
                         }
-                        cli.command("exit", prompt);
-                    } else if (!description.equals(after.descriptions().get(index))) {
-                        throw new IOException("A OLT não confirmou a descrição na configuração ativa.");
+                        checked(cli, "no onu auth onuid " + number, ponPrompt);
+                        if (authorizedNumber(port, currentMac, cli.command(AUTH_INFO_COMMAND, ponPrompt)) != null) {
+                            throw new IOException("A ONU continua autorizada na porta EPON.");
+                        }
+                        checked(cli, "write", ponPrompt);
+                    } else {
+                        checked(cli, "onu " + number + " description " + description, ponPrompt);
+                        checked(cli, "write", ponPrompt);
+                        inPon[0] = true;
                     }
-                    progress.accept("Salvando a configuração V-Solution.");
-                    cli.command("exit", prefix + "#");
-                    checked(cli, "write", prefix + "#");
                 } catch (IOException ex) {
                     if (!batch) throw ex;
                     throw new UnconfirmedDescriptionException(ex);
                 }
-                operational[0] = true;
             });
         }
     }
@@ -166,15 +288,15 @@ public class VsolutionOnuDiscovery {
         }
     }
 
-    private static Configuration readConfiguration(VsolutionTelnet.Session cli, String prompt) throws IOException {
-        return parseConfiguration(VsolutionTelnet.configuration(cli.command("show running-config", prompt)));
-    }
-
     private static void checked(VsolutionTelnet.Session cli, String command, String prompt) throws IOException {
         if (Pattern.compile("(?im)^\\h*(?:%|error[: ]|failed|invalid|unknown command|incomplete|permission denied)")
                 .matcher(cli.command(command, prompt)).find()) {
             throw new IOException("A V-Solution rejeitou a alteração ou o salvamento.");
         }
+    }
+
+    private static String opticalCommand(String number) {
+        return "show onu " + number + " ctc opm_diag";
     }
 
     private static void collectRx(VsolutionTelnet.Session cli, String prompt, String prefix, List<String> ports,
@@ -194,7 +316,7 @@ public class VsolutionOnuDiscovery {
                 cli.command("interface epon " + port, ponPrompt, 3);
                 for (var onu : online) {
                     if (System.nanoTime() >= deadline) return;
-                    var signal = rx(cli.command("show onu " + onu.number() + " ctc opm_diag", ponPrompt, 3));
+                    var signal = rx(cli.command(opticalCommand(onu.number()), ponPrompt, 3));
                     inventory.put(onu.index(), new ScannedOnu(onu.pon(), onu.number(), onu.description(),
                         onu.mac(), signal, onu.vlan(), onu.operationalState(), onu.serialNumber()));
                 }

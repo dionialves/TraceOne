@@ -310,10 +310,10 @@ public class FiberInventory {
     }
 
     public void authorizeOnu(long id, String name, Integer number, String mac, String pon, Integer vlan,
-                             Integer servicePort, java.util.function.Consumer<String> progress) {
+                             Integer servicePort, java.util.function.Consumer<String> progress, Runnable checkCancellation) {
         String serial = normalizeIdentifier(mac);
         if (name == null || !name.matches("[a-zA-Z0-9@._+-]{1,64}") || (number != null && (number < 0 || number > 9999))
-            || serial == null || !serial.matches("[A-Z0-9]{12}") || pon == null || !pon.matches("[0-9]{1,3}(?:/[0-9]{1,3}){2}")
+            || serial == null || !serial.matches("[A-Z0-9]{12}") || pon == null || !pon.matches("[0-9]{1,3}(?:/[0-9]{1,3}){1,2}")
             || vlan == null || vlan < 1 || vlan > 4094 || (servicePort != null && servicePort < 1)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Informe nome, serial GPON ou MAC, PON e VLAN de 1 a 4094. Confira os IDs caso estejam preenchidos.");
@@ -326,19 +326,32 @@ public class FiberInventory {
         try {
             var onu = findById(id);
             var credentials = hosts.credentials(hostId);
-            if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
-                throw new ResponseStatusException(HttpStatus.CONFLICT, "A autorização está disponível para OLTs Datacom.");
+            String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+            boolean epon = "V-Solution".equalsIgnoreCase(manufacturer);
+            if (!epon && !"Datacom".equalsIgnoreCase(manufacturer)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A autorização está disponível para OLTs Datacom e V-Solution.");
             }
-            int selected = datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan,
-                servicePort, progress);
+            if (ponParts(pon).length != (epon ? 2 : 3)
+                || (epon && (!serial.matches("[0-9A-F]{12}") || name.length() > VSOLUTION_DESCRIPTION_LIMIT))) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    epon ? "Informe uma porta EPON, um MAC válido e uma descrição de até 16 caracteres."
+                         : "Informe uma porta GPON válida.");
+            }
+
+            String hardwareMac = epon ? HexFormat.ofDelimiter(":").formatHex(HexFormat.of().parseHex(serial))
+                : serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
+            String selected = epon ? vsolution.authorizeOnu(hostId, credentials, pon, hardwareMac, name, vlan, progress, checkCancellation)
+                : Integer.toString(datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan, servicePort,
+                    progress));
             String index = pon + ":" + selected;
-            String hardwareMac = serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
+            String gponSerial = epon ? null : serial;
             int changed = jdbc.update("""
                 UPDATE fiber_onu
                 SET onu_index = ?, pon = ?, description = ?, vlan = ?,
                     operational_state = NULL, rx_dbm = NULL, serial_number = ?, serial_key = ?, mac = ?, mac_key = ?
                 WHERE id = ?
-                """, index, pon, name, vlan.toString(), serial, serial, hardwareMac, normalizeIdentifier(hardwareMac), id);
+                """, index, pon, name, vlan.toString(), gponSerial, gponSerial, hardwareMac, normalizeIdentifier(hardwareMac), id);
             if (changed == 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Autorização confirmada na OLT. O registro local foi removido durante a operação. Atualize a OLT.");
@@ -375,7 +388,7 @@ public class FiberInventory {
             if (rename && (description == null || !description.matches("[a-zA-Z0-9@._+-]{1,255}"))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "O login está ausente ou contém caracteres incompatíveis com a CLI.");
             }
-            if (!"Datacom".equalsIgnoreCase(manufacturer)) {
+            if (!"Datacom".equalsIgnoreCase(manufacturer) && !"V-Solution".equalsIgnoreCase(manufacturer)) {
                 progress.accept(hostName(hosts.require(hostId)) + " · PON " + onu.ponPositionLabel()
                     + " · " + onu.loginOrMac(true) + ". Conferindo o cadastro na OLT.");
             }
@@ -456,19 +469,19 @@ public class FiberInventory {
         String number = onu.index() != null && onu.index().startsWith(prefix)
             ? onu.index().substring(prefix.length()) : "";
         boolean validNumber = number.matches(datacomOlt ? "[0-9]{1,4}" : "[0-9]{1,5}");
-        String login = onu.erpLogin();
+        String description = onu.targetDescription(manufacturer);
         String reason = null;
-        if (login == null || login.isBlank()) reason = "Sem login vinculado.";
-        else if (login.equals(onu.description())) reason = "Descrição já corresponde ao login.";
+        if (description == null) reason = "Sem login vinculado.";
+        else if (description.equals(onu.description())) reason = "Descrição já corresponde ao login.";
         else if (!datacomOlt && !eponOlt) reason = "Fabricante sem suporte ao ajuste.";
         else if (!onu.present() || ponSize != (datacomOlt ? 3 : 2) || !validNumber
                 || (normalizeIdentifier(onu.mac()) == null && normalizeIdentifier(onu.serialNumber()) == null)) {
             reason = "Posição ou identificação da ONU indisponível.";
-        } else if (!login.matches("[a-zA-Z0-9@._+-]{1," + (datacomOlt ? 64 : VSOLUTION_DESCRIPTION_LIMIT) + "}")) {
+        } else if (!description.matches("[a-zA-Z0-9@._+-]{1," + (datacomOlt ? 64 : VSOLUTION_DESCRIPTION_LIMIT) + "}")) {
             reason = "Login incompatível com os caracteres ou o tamanho aceitos pela OLT.";
         }
         return new DescriptionTarget(onu, validNumber ? number : "", new DescriptionPreview(Long.toString(id),
-            onu.hostId(), hostName(host), onu.ponPositionLabel(), onu.description(), login, reason));
+            onu.hostId(), hostName(host), onu.ponPositionLabel(), onu.description(), description, reason));
     }
 
     public record DescriptionEvent(String state, String message, String timestamp, Integer processed) {
@@ -622,9 +635,8 @@ public class FiberInventory {
 
         private void result(DescriptionPreview row, String error) {
             if (error == null) successes++;
-            String result = error == null ? "Descrição conferida na OLT." : error;
             send.accept(DescriptionEvent.of(error == null ? "success" : "error",
-                row.olt() + " · " + row.position() + " · " + result, ++processed));
+                error == null ? null : row.olt() + " · " + row.position() + " · " + error, ++processed));
         }
     }
 
@@ -676,13 +688,19 @@ public class FiberInventory {
     public String readOpticalPower(long id) {
         var onu = findById(id);
         var credentials = hosts.credentials(onu.hostId());
-        if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Consulta de potência disponível para OLTs Datacom.");
+        String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+        boolean epon = "V-Solution".equalsIgnoreCase(manufacturer);
+        if (!epon && !"Datacom".equalsIgnoreCase(manufacturer)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Consulta de potência disponível para OLTs Datacom e V-Solution.");
         }
         if (onu.pon() == null || !onu.index().startsWith(onu.pon() + ":")) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição GPON válida. Atualize a OLT.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição válida na PON. Atualize a OLT.");
         }
         String number = onu.index().substring(onu.pon().length() + 1);
+        if (epon) {
+            return vsolution.readOpticalPower(onu.hostId(), credentials, onu.pon(), number, onu.serialNumber(), onu.mac());
+        }
         return datacom.readOnuSummary(onu.hostId(), credentials, onu.pon(), number, onu.serialNumber(), onu.mac());
     }
 

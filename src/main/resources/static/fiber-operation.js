@@ -35,6 +35,7 @@
 
   function addLog(state, message, timestamp = new Date().toISOString()) {
     settleLog(state === 'error' ? 'error' : 'success');
+    if (message == null) return;
     progress.hidden = events.hidden = false;
     const row = document.createElement('li');
     row.dataset.state = state;
@@ -77,7 +78,7 @@
     cancel.querySelector('span').textContent = value ? 'Cancelar' : 'Fechar';
     submit.disabled = value || completed || (batch && !eligible);
     for (const input of authorizationInputs) {
-      input.disabled = action !== 'authorize' || value || completed;
+      input.disabled = action !== 'authorize' || input.parentElement.hidden || value || completed;
     }
     submit.classList.toggle('system-button-loading', value);
     submit.setAttribute('aria-busy', String(value));
@@ -152,6 +153,14 @@
         ? 'A descrição na OLT será ajustada conforme o login vinculado.'
         : '';
       if (authorize) {
+        const epon = button.dataset.fiberManufacturer?.toLowerCase() === 'v-solution';
+        const input = (key) => authorizationInputs.find((item) => item.name === key);
+        input('name').maxLength = epon ? 16 : 64;
+        input('mac').labels[0].textContent = epon ? 'MAC:' : 'MAC / Serial GPON:';
+        input('pon').placeholder = epon ? '0/1' : '1/1/1';
+        input('pon').pattern = epon ? '[0-9]{1,3}/[0-9]{1,3}' : '[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,3}';
+        input('number').parentElement.hidden = epon;
+        input('servicePort').parentElement.hidden = epon;
         field('selected-olt').textContent = [button.dataset.fiberOlt, button.dataset.fiberManufacturer]
           .filter(Boolean).join(' · ');
       }
@@ -274,7 +283,7 @@
       }
       cancelling = false;
       setBusy(false);
-      document.dispatchEvent(new Event('fiber-description-updated'));
+      document.dispatchEvent(new Event('fiber-clients-updated'));
       cancel.focus();
     }
   }
@@ -381,7 +390,7 @@
     }
     const body = action === 'authorize' ? new URLSearchParams(new FormData(event.currentTarget)) : undefined;
     if (body) {
-      const fields = [targets[0].fields[0], ...authorizationInputs.map(input => [
+      const fields = [targets[0].fields[0], ...authorizationInputs.filter(input => !input.disabled).map(input => [
         input.labels[0].textContent.replace(/:$/, ''),
         body.get(input.name) || 'Automático',
       ])];
@@ -397,7 +406,7 @@
     setBusy(true);
     let processed = 0;
     let successes = 0;
-    let descriptionUpdated = false;
+    let clientsUpdated = false;
     for (const [index, target] of targets.entries()) {
       if (cancelling) break;
       if (target.done) {
@@ -408,7 +417,7 @@
           if (await run(target, body)) {
             successes++;
             target.done = true;
-            if (action === 'description') descriptionUpdated = true;
+            clientsUpdated = true;
           }
         } catch (error) {
           addLog('error', error.message);
@@ -419,24 +428,9 @@
       processed = index + 1;
       updateCount(processed);
     }
-    if (descriptionUpdated) document.dispatchEvent(new Event('fiber-description-updated'));
-    if (cancelling) {
-      cancelling = false;
-      completed = successes === targets.length;
-      if (body && !completed) {
-        authorization.hidden = false;
-        field('targets').hidden = true;
-      }
-      setBusy(false);
-      cancel.focus();
-      return;
-    }
-    const failures = processed - successes;
-    completed = failures === 0;
-    if (body && failures) {
-      authorization.hidden = false;
-      field('targets').hidden = true;
-    }
+    if (clientsUpdated) document.dispatchEvent(new Event('fiber-clients-updated'));
+    completed = Boolean(body) || successes === (cancelling ? targets.length : processed);
+    cancelling = false;
     setBusy(false);
     cancel.focus();
   });
