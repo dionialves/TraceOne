@@ -126,11 +126,47 @@ dialog.standard-modal.form-dialog.app-modal {
   border-top-color:var(--modal-control-border, var(--border-strong));
   background:var(--modal-bg, var(--equipment-modal-bg));
 }
+.standard-modal .form-dialog-frame > .form-dialog-footer:has(> .modal-footer-actions-compact) {
+  flex-wrap:nowrap;
+  justify-content:flex-start;
+  gap:4px;
+  overflow-x:auto;
+}
+.standard-modal .form-dialog-footer:has(> .modal-footer-actions-compact) > .system-button,
+.standard-modal .modal-footer-actions-compact {
+  flex:none;
+}
+.standard-modal .modal-footer-actions-compact {
+  display:flex;
+  margin-inline-start:auto;
+  gap:7px;
+}
+.standard-modal .modal-footer-actions-compact .system-button {
+  --button-padding-inline:9px;
+}
 .standard-modal .form-dialog-footer .system-button { --button-radius:8px; }
 .standard-modal .modal-error { margin:0 var(--modal-dialog-inset) 12px; color:var(--error); font-size:13px; overflow-wrap:anywhere; }
 
 .standard-modal .modal-form-sections { display:grid; gap:var(--modal-section-gap); min-width:0; margin:0; padding:0; border:0; }
-dialog.standard-modal.form-dialog.app-modal:has(.form-dialog-content > .modal-form-fit) { height:auto; }
+.standard-modal .modal-form-aligned .modal-form-field > label {
+  display:block;
+  text-align:left;
+}
+.standard-modal .modal-form-aligned .modal-form-field > label:has(+ input[required])::after {
+  display:inline;
+  content:'\00a0*' / '';
+  color:var(--error);
+}
+@media (min-width: 481px) {
+  .standard-modal .modal-form-aligned .modal-form-field {
+    display: grid;
+    grid-template-columns: 9rem minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+  }
+  .standard-modal .modal-form-aligned .modal-form-field > label { text-align:right; }
+}
+dialog.standard-modal.form-dialog.app-modal:has(.form-dialog-content .modal-form-fit:not([hidden])) { height:auto; }
 .standard-modal .modal-form-field {
   --modal-field-height:42px;
   display:grid;
@@ -222,6 +258,15 @@ dialog.standard-modal.form-dialog.app-modal:has(.form-dialog-content > .modal-fo
 }
 @media(max-width:700px) {
   .standard-modal { --modal-dialog-inset:16px; --modal-content-inset:4px; }
+}
+button.system-button.system-button-danger:is(dialog button, .system-button-danger-contrast) { color:#fff !important; }
+@media (prefers-color-scheme: light) {
+  button.system-button.system-button-danger:is(dialog button, .system-button-danger-contrast):not(.system-button-danger-solid) {
+    background:#7c2632 !important;
+  }
+  button.system-button.system-button-danger:is(dialog button, .system-button-danger-contrast):not(.system-button-danger-solid):hover:not(:disabled) {
+    background:#91303e !important;
+  }
 }
 .standard-modal .form-dialog-footer .system-button-danger { margin-inline-end:auto; }
 .standard-modal .form-dialog-content :where(label) { font-size:13px; }

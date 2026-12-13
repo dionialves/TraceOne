@@ -15,7 +15,7 @@
   font-size: 13px;
 }
 
-.client-dialog-content :is(dt, .fiber-client-absence-note) {
+.client-dialog-content dt {
   color: var(--muted);
 }
 
@@ -23,12 +23,6 @@
   margin: 4px 0 0;
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.fiber-client-absence-note {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
 }
 
 .client-dialog-last-read {
@@ -65,5 +59,215 @@
 @media (max-width: 600px) {
   .client-dialog-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.standard-modal.fiber-operation-card-first .form-dialog-content {
+  padding-block-start: 8px;
+}
+
+.fiber-operation-card-first :is(#fiber-operation-authorization, #fiber-operation-targets) {
+  grid-row: 1;
+}
+
+#fiber-operation-authorization {
+  --modal-section-gap: 12px;
+}
+
+.fiber-authorization-olt {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 12px;
+}
+
+.fiber-authorization-olt dt {
+  color: var(--muted);
+}
+
+.fiber-authorization-olt dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+#fiber-operation-counter:not([hidden]) {
+  display: grid;
+  gap: 6px;
+}
+
+#fiber-operation-meter {
+  width: 100%;
+  accent-color: var(--cyan);
+}
+
+#fiber-operation-events {
+  max-height: min(40dvh, 320px);
+  overflow: auto;
+}
+
+#fiber-operation-targets {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 24dvh;
+  overflow: auto;
+}
+
+#fiber-operation-targets > li {
+  padding: 10px 12px;
+  border: 1px solid var(--modal-control-border, var(--border));
+  border-radius: 6px;
+  background: var(--panel-bg);
+}
+
+#fiber-operation-targets dl {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+}
+
+#fiber-operation-targets :is(dt, small) {
+  color: var(--muted);
+}
+
+#fiber-operation-events li > span {
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.fiber-power-output {
+  margin: 0;
+  padding: 16px 20px;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.6;
+  user-select: text;
+}
+
+.fiber-description-batch .form-dialog-content:has(#fiber-operation-confirmation:not([hidden])),
+.fiber-description-executing .form-dialog-content {
+  overflow: hidden;
+}
+
+#fiber-operation-confirmation:not([hidden]),
+.fiber-description-batch .fiber-operation-body,
+.fiber-description-executing #fiber-operation-progress {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: 12px;
+}
+
+#fiber-operation-confirmation > p {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+#fiber-operation-confirmation .table-scroll {
+  min-height: 0;
+}
+
+#fiber-operation-confirmation .system-data-table {
+  --data-table-min-width: 500px;
+}
+
+#fiber-operation-confirmation td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#fiber-operation-confirmation th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--data-table-header-background, var(--panel-bg));
+}
+
+.fiber-description-preview-new {
+  color: var(--success);
+}
+
+.fiber-description-preview-new small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.fiber-description-batch .form-dialog-footer {
+  gap: 14px;
+}
+
+.fiber-description-executing #fiber-operation-counter {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.fiber-description-executing #fiber-operation-meter {
+  grid-column: 1 / -1;
+  appearance: none;
+  height: 8px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--border);
+  accent-color: var(--success);
+}
+
+.fiber-description-executing #fiber-operation-meter::-webkit-progress-bar {
+  background: var(--border);
+}
+
+.fiber-description-executing #fiber-operation-meter::-webkit-progress-value {
+  background: var(--success);
+  transition: width 220ms ease;
+}
+
+.fiber-description-executing #fiber-operation-meter::-moz-progress-bar {
+  background: var(--success);
+}
+
+.fiber-description-executing #fiber-operation-events {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  margin-top: 0;
+}
+
+#fiber-operation-events .fiber-description-olt-divider {
+  display: flex;
+  align-items: center;
+  margin-block: 6px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+#fiber-operation-events .fiber-description-olt-divider::before,
+#fiber-operation-events .fiber-description-olt-divider::after {
+  content: "";
+  position: static;
+  width: 12px;
+  height: 1px;
+  background: var(--border);
+}
+
+#fiber-operation-events .fiber-description-olt-divider::after {
+  flex: 1;
+}
+
+#fiber-operation-events .fiber-description-onu-start {
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fiber-description-executing #fiber-operation-meter::-webkit-progress-value {
+    transition: none;
   }
 }

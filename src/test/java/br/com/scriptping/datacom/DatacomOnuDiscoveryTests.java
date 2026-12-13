@@ -8,6 +8,54 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class DatacomOnuDiscoveryTests {
+    @Test void preservesOutputFromDifferentFirmwareVersionsAndProtectsCredentials() {
+        String output = """
+            ONU ID                  : 0
+            Password                :
+            Vendor-specific reading : enabled
+            Rx Optical Power [dBm]  : N/A
+            Extended line with no field separator
+            """;
+        assertThat(DatacomOnuDiscovery.protectOnuOutput(output)).isEqualTo(output);
+        assertThat(DatacomOnuDiscovery.protectOnuOutput(output + "Password : sensitive"))
+            .isEqualTo(output + "Password : [valor protegido]");
+    }
+
+    @Test void selectsFirstFreeOnuNumberFromTheOlt() throws IOException {
+        var configured = java.util.List.of(new ScannedOnu("1/1/1", "0", null, null, null, null, null, null));
+        assertThat(DatacomOnuDiscovery.freeOnuNumber(configured)).isEqualTo(1);
+    }
+
+    @Test void distinguishesAnAbsentOnuFromARejectedQuery() throws IOException {
+        assertThat(DatacomCli.onuExistsInReply("0", " ONU ID : 0")).isTrue();
+        assertThat(DatacomCli.onuExistsInReply("0", " Serial Number : DACM9180591C")).isTrue();
+        assertThatThrownBy(() -> DatacomCli.onuExistsInReply("0", "ID : 39\nSerial Number : DACM9180591C"))
+            .isInstanceOf(IOException.class);
+        assertThat(DatacomCli.onuExistsInReply("39", " ID : 39\n Operational state : Down")).isTrue();
+        assertThat(DatacomCli.onuExistsInReply("39", "% Error: ONU 39 does not exist.")).isFalse();
+        assertThat(DatacomCli.onuExistsInReply("39", "----------^\nsyntax error: incomplete path")).isFalse();
+        assertThatThrownBy(() -> DatacomCli.onuExistsInReply("39", "% Unknown command"))
+            .isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> DatacomCli.onuExistsInReply("39", ""))
+            .isInstanceOf(IOException.class);
+    }
+
+    @Test void identifiesOnlyServicePortsForTheSelectedOnu() throws IOException {
+        assertThat(DatacomOnuDiscovery.servicePorts("1/1/1", "39", """
+            service-port 108
+             gpon 1/1/1 onu 39 gem 1 match vlan vlan-id 259
+            !
+            service-port 109
+             gpon 1/1/1 onu 390 gem 1 match vlan vlan-id 260
+            !
+            service-port 110 gpon 1/1/2 onu 39 gem 1
+            service-port 111 gpon 1/1/1 onu 39 gem 2
+            """)).containsExactly("108", "111");
+        assertThat(DatacomOnuDiscovery.servicePorts("1/1/1", "39", "")).isEmpty();
+        assertThat(DatacomCli.allowed("show running-config service-port gpon 1/1/1 | context-match onu.39[^0-9]")).isTrue();
+        assertThat(DatacomCli.allowed("show running-config interface gpon 1/1/1 onu 39")).isTrue();
+    }
+
     @Test void readsProvisionedOnusAndServiceVlansOverTheCli() throws Exception {
         var cli = mock(DatacomCli.class);
         when(cli.command("show interface gpon brief")).thenReturn("""

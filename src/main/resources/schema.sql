@@ -586,40 +586,28 @@ UPDATE fiber_onu
 SET serial_key = NULLIF(UPPER(REPLACE(REPLACE(REPLACE(TRIM(serial_number), ':', ''), '-', ''), '.', '')), '')
 WHERE serial_key IS NULL AND serial_number IS NOT NULL;
 
--- The most recent read wins. Keep every collected snapshot before merging duplicate inventory rows.
+-- Position identifies the provisioning record. The same MAC may occur on several ports.
+DROP INDEX IF EXISTS idx_fiber_onu_mac_key;
+
 UPDATE fiber_onu_history h
 SET onu_id = (
     SELECT o.id FROM fiber_onu o
-    WHERE (h.mac IS NOT NULL AND o.mac_key = h.mac)
-       OR (h.mac IS NULL AND o.host_id = h.host_id AND o.onu_index = h.onu_index
-           AND h.serial_number IS NOT DISTINCT FROM o.serial_key)
+    WHERE o.host_id = h.host_id AND o.onu_index = h.onu_index
+        AND CASE WHEN h.serial_number IS NOT NULL AND o.serial_key IS NOT NULL
+                 THEN h.serial_number = o.serial_key
+                 ELSE h.mac IS NOT DISTINCT FROM o.mac_key
+                      AND (h.mac IS NOT NULL OR h.serial_number IS NOT DISTINCT FROM o.serial_key)
+            END
     ORDER BY o.last_read_at DESC NULLS LAST, o.present DESC, o.id DESC
     LIMIT 1
 )
-WHERE h.onu_id IS NULL;
-
-UPDATE fiber_onu_history h
-SET onu_id = (
-    SELECT candidate.id FROM fiber_onu candidate
-    WHERE candidate.mac_key = (SELECT owner.mac_key FROM fiber_onu owner WHERE owner.id = h.onu_id)
-    ORDER BY candidate.last_read_at DESC NULLS LAST, candidate.present DESC, candidate.id DESC
-    LIMIT 1
-)
-WHERE h.onu_id IN (
-    SELECT owner.id FROM fiber_onu owner
-    WHERE owner.mac_key IN (SELECT mac_key FROM fiber_onu GROUP BY mac_key HAVING COUNT(*) > 1)
-);
-
-DELETE FROM fiber_onu o
-WHERE o.mac_key IS NOT NULL AND o.id <> (
-    SELECT candidate.id FROM fiber_onu candidate WHERE candidate.mac_key = o.mac_key
-    ORDER BY candidate.last_read_at DESC NULLS LAST, candidate.present DESC, candidate.id DESC
-    LIMIT 1
+WHERE h.onu_id IS NULL OR EXISTS (
+    SELECT 1 FROM fiber_onu previous WHERE previous.id = h.onu_id
+        AND (previous.host_id <> h.host_id OR previous.onu_index <> h.onu_index)
 );
 
 UPDATE fiber_onu SET operational_state = NULL WHERE present = FALSE AND operational_state IS NOT NULL;
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_fiber_onu_mac_key ON fiber_onu(mac_key);
 CREATE INDEX IF NOT EXISTS idx_fiber_onu_position ON fiber_onu(host_id, onu_index);
 CREATE INDEX IF NOT EXISTS idx_fiber_onu_serial_key ON fiber_onu(serial_key);
 CREATE INDEX IF NOT EXISTS idx_fiber_onu_history_owner

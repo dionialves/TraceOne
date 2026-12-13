@@ -1,6 +1,7 @@
 package br.com.scriptping.datacom;
 
 import br.com.scriptping.fiber.OltReading;
+import br.com.scriptping.fiber.OnuChangeSession;
 import br.com.scriptping.fiber.ScannedOnu;
 import br.com.scriptping.equipment.EquipmentProvider.Connection;
 import br.com.scriptping.hosts.HostConnections;
@@ -82,6 +83,202 @@ public class DatacomOnuDiscovery {
         } finally {
             slots.release();
         }
+    }
+
+    public String readOnuSummary(String hostId, HostRepository.Credentials credentials,
+                                             String pon, String number, String serial, String mac) {
+        if (!pon.matches(PON) || !number.matches("[0-9]{1,4}")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Posição GPON inválida. Atualize a OLT.");
+        }
+        if (!slots.tryAcquire()) {
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Há outras consultas Datacom em andamento. Tente novamente.");
+        }
+        try {
+            var host = hosts.target(hostId);
+            var connection = settings.requireSsh(host, credentials);
+            try (var link = ssh.connect(host.ip(), connection); var cli = link.datacomCli()) {
+                String output = cli.readOnu(pon, number).orElseThrow(() ->
+                    new ResponseStatusException(HttpStatus.NOT_FOUND, "ONU não encontrada na OLT."));
+                var reportedSerial = SERIAL.matcher(output);
+                String actualSerial = reportedSerial.find() ? reportedSerial.group(1) : null;
+                String actualMac = mac(output);
+                if ((serial != null && actualSerial != null) || (mac != null && actualMac != null)) {
+                    try {
+                        new ScannedOnu(pon, number, null, actualMac, null, null, null, actualSerial)
+                            .verifyIdentity(serial, mac);
+                    } catch (IOException ex) {
+                        throw new ResponseStatusException(HttpStatus.NOT_FOUND, "ONU não encontrada na posição cadastrada.", ex);
+                    }
+                }
+                return protectOnuOutput(output);
+            }
+        } catch (ResponseStatusException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Consulta de potência interrompida.", ex);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "Não foi possível consultar a potência via SSH. Confira o acesso à OLT.", ex);
+        } finally {
+            slots.release();
+        }
+    }
+
+    static String protectOnuOutput(String output) {
+        return output.replaceAll(
+            "(?im)^(\\h*[^:\\r\\n]*\\b(?:password|secret|community|authentication-key)\\b[^:\\r\\n]*:\\h*)\\S[^\\r\\n]*$",
+            "$1[valor protegido]");
+    }
+
+    public static final class OnuNotFoundException extends IOException {
+        private OnuNotFoundException() {
+            super("ONU não encontrada na OLT. Ela já está desautorizada.");
+        }
+    }
+
+    public void changeOnu(String hostId, HostRepository.Credentials credentials, String pon, String number,
+                          String serial, String mac, String description, java.util.function.Consumer<String> progress)
+            throws Exception {
+        if (!pon.matches(PON) || !number.matches("[0-9]{1,4}")) throw new IOException("Posição GPON inválida.");
+        var host = hosts.target(hostId);
+        var connection = settings.requireSsh(host, credentials);
+        progress.accept("Conectando via SSH a " + host.ip() + ".");
+        try (var link = ssh.connect(host.ip(), connection); var cli = link.datacomCli()) {
+            cli.logProvisioning(progress);
+            changeOnu(cli, pon, number, serial, mac, description);
+        }
+    }
+
+    public record DescriptionChange(long id, String pon, String number, String serial, String mac, String description) {}
+
+    public void changeDescriptions(String hostId, HostRepository.Credentials credentials, List<DescriptionChange> changes,
+                                   java.util.function.Consumer<String> progress,
+                                   java.util.function.BiConsumer<Long, String> result) throws Exception {
+        var host = hosts.target(hostId);
+        var connection = settings.requireSsh(host, credentials);
+        progress.accept("Conectando via SSH a " + host.ip() + ".");
+        try (var link = ssh.connect(host.ip(), connection); var cli = link.datacomCli()) {
+            cli.logProvisioning(progress);
+            changeDescriptions(cli, changes, result);
+        }
+    }
+
+    static void changeDescriptions(DatacomCli cli, List<DescriptionChange> changes,
+                                   java.util.function.BiConsumer<Long, String> result) throws Exception {
+        var byPon = new LinkedHashMap<String, List<DescriptionChange>>();
+        for (var change : changes) {
+            if (!change.pon().matches(PON) || !change.number().matches("[0-9]{1,4}")
+                    || !change.description().matches("[a-zA-Z0-9@._+-]{1,64}")) {
+                result.accept(change.id(), "Parâmetros inválidos para a configuração GPON.");
+                continue;
+            }
+            try {
+                verifyOnu(cli.readOnu(change.pon(), change.number()), change.pon(), change.number(), change.serial(), change.mac());
+                byPon.computeIfAbsent(change.pon(), ignored -> new ArrayList<>()).add(change);
+            } catch (OnuNotFoundException ex) {
+                result.accept(change.id(), "ONU não encontrada na OLT.");
+            } catch (OnuChangeSession.SafeFailure ex) {
+                result.accept(change.id(), ex.getMessage());
+            }
+        }
+        if (byPon.isEmpty()) return;
+
+        cli.beginOnuChange();
+        var lastGroup = byPon.lastEntry();
+        for (var entry : byPon.entrySet()) {
+            cli.enterGpon(entry.getKey());
+            var group = entry.getValue();
+            for (int index = 0; index < group.size(); index++) {
+                var change = group.get(index);
+                if (index > 0) cli.exitOnu(entry.getKey());
+                cli.stageOnuDescription(change.number(), change.description());
+            }
+            if (!entry.getKey().equals(lastGroup.getKey())) cli.topConfiguration();
+        }
+        String lastOnu = lastGroup.getValue().getLast().number();
+        cli.commitOnuChanges(lastOnu);
+
+        for (var group : byPon.values()) {
+            for (var change : group) {
+                String error = null;
+                try {
+                    String detail = verifyOnu(cli.readOnu(change.pon(), change.number(), lastOnu),
+                        change.pon(), change.number(), change.serial(), change.mac());
+                    var name = Pattern.compile("(?im)^\\h*Name\\h*:\\h*(.*?)\\h*$").matcher(detail);
+                    if (!name.find() || !change.description().equals(name.group(1))) {
+                        error = "A OLT não confirmou a nova descrição da ONU.";
+                    }
+                } catch (OnuNotFoundException | OnuChangeSession.SafeFailure ex) {
+                    error = "A OLT não confirmou a identidade da ONU após o commit.";
+                }
+                result.accept(change.id(), error);
+            }
+        }
+    }
+
+    private static void changeOnu(DatacomCli cli, String pon, String number, String serial, String mac,
+                                  String description) throws Exception {
+        verifyOnu(cli.readOnu(pon, number), pon, number, serial, mac);
+        List<String> services = List.of();
+        if (description == null) {
+            String serviceQuery = "show running-config service-port gpon " + pon + " | context-match onu." + number + "[^0-9]";
+            services = servicePorts(pon, number, cli.command(serviceQuery));
+        }
+        cli.beginOnuChange();
+        cli.changeOnu(pon, number, description, services);
+    }
+
+    private static String verifyOnu(Optional<String> reading, String pon, String number, String serial, String mac)
+            throws IOException {
+        String detail = reading.orElseThrow(OnuNotFoundException::new);
+        var reportedSerial = SERIAL.matcher(detail);
+        new ScannedOnu(pon, number, null, mac(detail), null, null, null,
+            reportedSerial.find() ? reportedSerial.group(1) : null).verifyIdentity(serial, mac);
+        return detail;
+    }
+
+    public int authorizeOnu(String hostId, HostRepository.Credentials credentials, String pon, Integer number,
+                            String name, String serial, int vlan, Integer servicePort,
+                            java.util.function.Consumer<String> progress) throws Exception {
+        var host = hosts.target(hostId);
+        var connection = settings.requireSsh(host, credentials);
+        progress.accept("Conectando via SSH a " + host.ip() + ".");
+        try (var link = ssh.connect(host.ip(), connection); var cli = link.datacomCli()) {
+            cli.logProvisioning(progress);
+            cli.beginOnuChange();
+            var configured = configuredOnus(pon, cli.readDuringOnuChange("show running-config interface gpon " + pon));
+            if (configured.stream().anyMatch(onu -> serial.equalsIgnoreCase(onu.serialNumber()))) {
+                throw new IOException("O serial GPON já está autorizado nesta PON.");
+            }
+            if (number != null && configured.stream().anyMatch(onu -> number.toString().equals(onu.number()))) {
+                throw new IOException("O número da ONU já está ocupado nesta PON.");
+            }
+            int selected = number == null ? freeOnuNumber(configured) : number;
+            cli.authorizeOnu(pon, selected, name, serial, vlan, servicePort);
+            return selected;
+        }
+    }
+
+    static int freeOnuNumber(List<ScannedOnu> onus) throws IOException {
+        var occupied = onus.stream().map(ScannedOnu::number).collect(Collectors.toSet());
+        for (int number = 0; number <= 127; number++) {
+            if (!occupied.contains(Integer.toString(number))) return number;
+        }
+        throw new IOException("Não há número livre na PON.");
+    }
+
+    static List<String> servicePorts(String pon, String number, String output) throws IOException {
+        var result = new LinkedHashSet<String>();
+        var entry = Pattern.compile("^service-port ([0-9]+) gpon (" + PON + ") onu ([0-9]{1,4})(?: |$)");
+        for (String block : output.split("(?m)(?=^service-port )")) {
+            String config = block.strip();
+            if (config.isEmpty() || config.equals("!")) continue;
+            var service = entry.matcher(config.replaceAll("\\s+", " "));
+            if (!service.find()) throw new IOException("Configuração de service-port Datacom não reconhecida.");
+            if (pon.equals(service.group(2)) && number.equals(service.group(3))) result.add(service.group(1));
+        }
+        return List.copyOf(result);
     }
 
     static OltReading collect(DatacomCli cli) throws Exception {

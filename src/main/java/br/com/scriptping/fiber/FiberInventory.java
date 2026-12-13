@@ -14,6 +14,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,6 +29,7 @@ public class FiberInventory {
     private static final DateTimeFormatter READING_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
         .withZone(ZoneId.of("America/Sao_Paulo"));
     public static final int HISTORY_PAGE_SIZE = 10;
+    public static final int VSOLUTION_DESCRIPTION_LIMIT = 16;
     private static final String ONU_COLUMNS = """
         host_id, onu_index, mac, rx_dbm, description, pon, vlan, present,
         operational_state, serial_number, erp_login, last_read_at, id
@@ -89,7 +91,7 @@ public class FiberInventory {
                       String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin,
                       Long lastReadAt, Long id) {
         public String operationalLabel() {
-            return present && operationalState != null ? operationalState : "DESCONHECIDO";
+            return present && operationalState != null ? operationalState : "Desconhecido";
         }
 
         public String operationalStyle() {
@@ -112,6 +114,24 @@ public class FiberInventory {
             if (showErpLogin && erpLogin != null && !erpLogin.isBlank()) return erpLogin;
             if (mac != null && !mac.isBlank()) return mac;
             return serialNumber == null || serialNumber.isBlank() ? index : serialNumber;
+        }
+
+        public boolean descriptionDiffers(String manufacturer) {
+            String target = targetDescription(manufacturer);
+            return target != null && !target.equals(description);
+        }
+
+        public boolean canAdjustDescription(String manufacturer) {
+            return present && ("Datacom".equalsIgnoreCase(manufacturer) || "V-Solution".equalsIgnoreCase(manufacturer))
+                && descriptionDiffers(manufacturer);
+        }
+
+        public String targetDescription(String manufacturer) {
+            if (erpLogin == null || erpLogin.isBlank()) return null;
+            if ("v-solution".equalsIgnoreCase(manufacturer)) {
+                return erpLogin.substring(0, Math.min(erpLogin.length(), VSOLUTION_DESCRIPTION_LIMIT));
+            }
+            return erpLogin;
         }
 
         public ConnectionQuality connectionQuality() {
@@ -289,6 +309,332 @@ public class FiberInventory {
         }
     }
 
+    public void authorizeOnu(long id, String name, Integer number, String mac, String pon, Integer vlan,
+                             Integer servicePort, java.util.function.Consumer<String> progress) {
+        String serial = normalizeIdentifier(mac);
+        if (name == null || !name.matches("[a-zA-Z0-9@._+-]{1,64}") || (number != null && (number < 0 || number > 9999))
+            || serial == null || !serial.matches("[A-Z0-9]{12}") || pon == null || !pon.matches("[0-9]{1,3}(?:/[0-9]{1,3}){2}")
+            || vlan == null || vlan < 1 || vlan > 4094 || (servicePort != null && servicePort < 1)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Informe nome, serial GPON ou MAC, PON e VLAN de 1 a 4094. Confira os IDs caso estejam preenchidos.");
+        }
+
+        String hostId = findById(id).hostId();
+        if (!scanning.add(hostId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A OLT está ocupada com outra operação. Tente novamente.");
+        }
+        try {
+            var onu = findById(id);
+            var credentials = hosts.credentials(hostId);
+            if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "A autorização está disponível para OLTs Datacom.");
+            }
+            int selected = datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan,
+                servicePort, progress);
+            String index = pon + ":" + selected;
+            String hardwareMac = serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
+            int changed = jdbc.update("""
+                UPDATE fiber_onu
+                SET onu_index = ?, pon = ?, description = ?, vlan = ?,
+                    operational_state = NULL, rx_dbm = NULL, serial_number = ?, serial_key = ?, mac = ?, mac_key = ?
+                WHERE id = ?
+                """, index, pon, name, vlan.toString(), serial, serial, hardwareMac, normalizeIdentifier(hardwareMac), id);
+            if (changed == 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Autorização confirmada na OLT. O registro local foi removido durante a operação. Atualize a OLT.");
+            }
+        } catch (ResponseStatusException | java.io.UncheckedIOException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Operação interrompida. Confira a OLT.", ex);
+        } catch (Exception ex) {
+            LOG.warn("Falha na autorização da ONU {} na OLT {}", id, hostId, ex);
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                ex instanceof java.io.IOException ? ex.getMessage() : "Autorização não confirmada. Confira a OLT.", ex);
+        } finally {
+            scanning.remove(hostId);
+        }
+    }
+
+    public void changeProvisioning(long id, boolean rename, java.util.function.Consumer<String> progress) {
+        var initial = findById(id);
+        String hostId = initial.hostId();
+        if (!scanning.add(hostId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "A OLT está ocupada com outra operação. Tente novamente.");
+        }
+        try {
+            var onu = findById(id);
+            var credentials = hosts.credentials(hostId);
+            String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+            if (onu.pon() == null || !onu.index().startsWith(onu.pon() + ":")) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição válida. Atualize a OLT.");
+            }
+            String number = onu.index().substring(onu.pon().length() + 1);
+            String description = rename ? onu.targetDescription(manufacturer) : null;
+            if (rename && (description == null || !description.matches("[a-zA-Z0-9@._+-]{1,255}"))) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O login está ausente ou contém caracteres incompatíveis com a CLI.");
+            }
+            if (!"Datacom".equalsIgnoreCase(manufacturer)) {
+                progress.accept(hostName(hosts.require(hostId)) + " · PON " + onu.ponPositionLabel()
+                    + " · " + onu.loginOrMac(true) + ". Conferindo o cadastro na OLT.");
+            }
+            if (rename && !"Datacom".equalsIgnoreCase(manufacturer) && !onu.descriptionDiffers(manufacturer)) {
+                progress.accept("A descrição já corresponde ao login.");
+                return;
+            }
+            switch (manufacturer.toLowerCase(Locale.ROOT)) {
+                case "datacom" -> datacom.changeOnu(hostId, credentials, onu.pon(), number,
+                    onu.serialNumber(), onu.mac(), description, progress);
+                case "v-solution" -> vsolution.changeOnu(hostId, credentials, onu.pon(), number,
+                    onu.serialNumber(), onu.mac(), description, progress);
+                case "digistar" -> {
+                    if (rename) throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "O ajuste de descrição ainda não está habilitado para Digistar.");
+                    digistar.deleteOnu(hostId, credentials, onu.pon(), number, onu.serialNumber(), onu.mac(), progress);
+                }
+                default -> throw new ResponseStatusException(HttpStatus.CONFLICT, "Fabricante da OLT não suportado.");
+            }
+            if (rename) saveDescription(id, description);
+        } catch (DatacomOnuDiscovery.OnuNotFoundException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+        } catch (ResponseStatusException | java.io.UncheckedIOException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Operação interrompida. Confira a OLT.", ex);
+        } catch (Exception ex) {
+            LOG.warn("Falha na operação de provisionamento da ONU {} na OLT {}", id, hostId, ex);
+            String detail = ex instanceof java.io.IOException ? ex.getMessage() : null;
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                detail == null ? "Resultado não confirmado. Confira a OLT antes de repetir a operação." : detail, ex);
+        } finally {
+            scanning.remove(hostId);
+        }
+    }
+
+    public record DescriptionPreview(String id, String hostId, String olt, String position,
+                                     String current, String description, String reason) {}
+
+    private record DescriptionTarget(Onu onu, String number, DescriptionPreview preview) {}
+
+    public List<DescriptionPreview> previewDescriptions(List<Long> ids) {
+        return descriptionTargets(ids).stream().map(DescriptionTarget::preview).toList();
+    }
+
+    private List<DescriptionTarget> descriptionTargets(List<Long> ids) {
+        var targets = ids.stream().distinct().map(this::descriptionTarget).sorted(
+            Comparator.comparing((DescriptionTarget target) -> target.preview().olt(), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(target -> target.preview().hostId())
+                .thenComparing(target -> Objects.toString(target.onu() == null ? null : target.onu().pon(), ""),
+                    (first, second) -> Arrays.compare(ponParts(first), ponParts(second)))
+                .thenComparingInt(target -> target.number().isEmpty() ? -1 : Integer.parseInt(target.number())))
+            .toList();
+        return targets;
+    }
+
+    private static int[] ponParts(String pon) {
+        return pon.matches("[0-9]{1,3}(?:/[0-9]{1,3}){1,2}")
+            ? Arrays.stream(pon.split("/")).mapToInt(Integer::parseInt).toArray() : new int[0];
+    }
+
+    private DescriptionTarget descriptionTarget(long id) {
+        Onu onu;
+        try {
+            onu = findById(id);
+        } catch (ResponseStatusException ex) {
+            return new DescriptionTarget(null, "", new DescriptionPreview(Long.toString(id), "", "—", "—",
+                null, null, "ONU não encontrada no cadastro."));
+        }
+        var host = hosts.require(onu.hostId());
+        var credentials = hosts.credentials(onu.hostId());
+        String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+        boolean datacomOlt = "Datacom".equalsIgnoreCase(manufacturer);
+        boolean eponOlt = "V-Solution".equalsIgnoreCase(manufacturer);
+        int ponSize = ponParts(Objects.toString(onu.pon(), "")).length;
+        String prefix = onu.pon() + ":";
+        String number = onu.index() != null && onu.index().startsWith(prefix)
+            ? onu.index().substring(prefix.length()) : "";
+        boolean validNumber = number.matches(datacomOlt ? "[0-9]{1,4}" : "[0-9]{1,5}");
+        String login = onu.erpLogin();
+        String reason = null;
+        if (login == null || login.isBlank()) reason = "Sem login vinculado.";
+        else if (login.equals(onu.description())) reason = "Descrição já corresponde ao login.";
+        else if (!datacomOlt && !eponOlt) reason = "Fabricante sem suporte ao ajuste.";
+        else if (!onu.present() || ponSize != (datacomOlt ? 3 : 2) || !validNumber
+                || (normalizeIdentifier(onu.mac()) == null && normalizeIdentifier(onu.serialNumber()) == null)) {
+            reason = "Posição ou identificação da ONU indisponível.";
+        } else if (!login.matches("[a-zA-Z0-9@._+-]{1," + (datacomOlt ? 64 : VSOLUTION_DESCRIPTION_LIMIT) + "}")) {
+            reason = "Login incompatível com os caracteres ou o tamanho aceitos pela OLT.";
+        }
+        return new DescriptionTarget(onu, validNumber ? number : "", new DescriptionPreview(Long.toString(id),
+            onu.hostId(), hostName(host), onu.ponPositionLabel(), onu.description(), login, reason));
+    }
+
+    public record DescriptionEvent(String state, String message, String timestamp, Integer processed) {
+        static DescriptionEvent of(String state, String message, Integer processed) {
+            return new DescriptionEvent(state, message, Instant.now().toString(), processed);
+        }
+    }
+
+    public void adjustDescriptions(List<DescriptionPreview> confirmed, Consumer<DescriptionEvent> send) {
+        var groups = confirmed.stream().collect(java.util.stream.Collectors.groupingBy(
+            DescriptionPreview::hostId, LinkedHashMap::new, java.util.stream.Collectors.toList()));
+        var report = new DescriptionReport(send);
+        for (var group : groups.entrySet()) {
+            String hostId = group.getKey();
+            var rows = group.getValue();
+            report.log("olt", rows.getFirst().olt());
+            if (!scanning.add(hostId)) {
+                rows.forEach(row -> report.result(row, "A OLT está ocupada com outra operação."));
+                continue;
+            }
+            try {
+                adjustDescriptionsOnOlt(hostId, rows, report);
+            } finally {
+                scanning.remove(hostId);
+            }
+        }
+        report.log("finished", report.successes + " sucesso(s) · " + (report.processed - report.successes) + " falha(s).");
+    }
+
+    private void adjustDescriptionsOnOlt(String hostId, List<DescriptionPreview> rows, DescriptionReport report) {
+        var credentials = hosts.credentials(hostId);
+        if (credentials != null && "Datacom".equalsIgnoreCase(credentials.manufacturer())) {
+            adjustDatacomDescriptions(hostId, credentials, rows, report);
+            return;
+        }
+        var pending = new ArrayDeque<>(rows);
+        while (!pending.isEmpty()) {
+            int before = pending.size();
+            OnuChangeSession.Work work = session -> {
+                while (!pending.isEmpty()) {
+                    var row = pending.getFirst();
+                    var target = descriptionTarget(Long.parseLong(row.id()));
+                    if (!row.equals(target.preview()) || target.preview().reason() != null) {
+                        pending.removeFirst();
+                        report.result(row, "O cadastro mudou desde a confirmação.");
+                        continue;
+                    }
+                    report.log("onu", row.position() + " · " + row.description());
+                    var onu = target.onu();
+                    try {
+                        session.change(onu.pon(), target.number(), onu.serialNumber(), onu.mac(), row.description());
+                    } catch (java.io.UncheckedIOException ex) {
+                        throw ex;
+                    } catch (OnuChangeSession.SafeFailure ex) {
+                        pending.removeFirst();
+                        report.result(row, ex.getMessage());
+                        continue;
+                    } catch (Exception ex) {
+                        pending.removeFirst();
+                        report.result(row, descriptionError(ex));
+                        throw ex;
+                    }
+                    pending.removeFirst();
+                    report.result(row, saveConfirmedDescription(onu.id(), row.description()));
+                }
+            };
+            try {
+                if (credentials == null) throw new IllegalStateException("Credenciais indisponíveis.");
+                vsolution.withOnuChangeSession(hostId, credentials, message -> report.log("running", message), work);
+                report.log("running", "Conexão Telnet encerrada.");
+            } catch (java.io.UncheckedIOException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                LOG.warn("Falha na sessão de ajuste de descrição da OLT {}", hostId, ex);
+                if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+                if (ex instanceof VsolutionOnuDiscovery.UnconfirmedDescriptionException) {
+                    pending.forEach(row -> report.result(row, "Processamento suspenso. Confira a configuração ativa da OLT."));
+                    return;
+                }
+                if (pending.size() == before || Thread.currentThread().isInterrupted()) {
+                    pending.forEach(row -> report.result(row, "Não foi possível utilizar a sessão da OLT. " + descriptionError(ex)));
+                    return;
+                }
+                report.log("running", "Sessão encerrada após falha.");
+            }
+        }
+    }
+
+    private void adjustDatacomDescriptions(String hostId, HostRepository.Credentials credentials,
+                                           List<DescriptionPreview> rows, DescriptionReport report) {
+        var changes = new ArrayList<DatacomOnuDiscovery.DescriptionChange>();
+        var pending = new LinkedHashMap<Long, DescriptionPreview>();
+        for (var row : rows) {
+            long id = Long.parseLong(row.id());
+            var target = descriptionTarget(id);
+            if (!row.equals(target.preview()) || target.preview().reason() != null) {
+                report.result(row, "O cadastro mudou desde a confirmação.");
+                continue;
+            }
+            var onu = target.onu();
+            changes.add(new DatacomOnuDiscovery.DescriptionChange(id, onu.pon(), target.number(),
+                onu.serialNumber(), onu.mac(), row.description()));
+            pending.put(id, row);
+        }
+        if (changes.isEmpty()) return;
+
+        try {
+            datacom.changeDescriptions(hostId, credentials, changes, message -> report.log("running", message),
+                (id, error) -> {
+                    var row = pending.remove(id);
+                    report.result(row, error == null ? saveConfirmedDescription(id, row.description()) : error);
+                });
+            report.log("running", "Conexão SSH encerrada.");
+        } catch (java.io.UncheckedIOException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            LOG.warn("Falha na sessão de ajuste de descrição da OLT {}", hostId, ex);
+            if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
+            pending.values().forEach(row -> report.result(row, descriptionError(ex)));
+        }
+    }
+
+    private String saveConfirmedDescription(long id, String description) {
+        try {
+            saveDescription(id, description);
+            return null;
+        } catch (ResponseStatusException | DataAccessException ex) {
+            LOG.warn("Falha ao salvar a descrição confirmada da ONU {}", id, ex);
+            return "Descrição conferida na OLT, mas houve falha ao atualizar o cadastro local.";
+        }
+    }
+
+    private static String descriptionError(Exception ex) {
+        if (ex instanceof ResponseStatusException status) return status.getReason();
+        if (ex instanceof java.io.IOException && ex.getMessage() != null) return ex.getMessage();
+        return "Resultado não confirmado. Confira a OLT.";
+    }
+
+    private static final class DescriptionReport {
+        private final Consumer<DescriptionEvent> send;
+        private int processed;
+        private int successes;
+
+        private DescriptionReport(Consumer<DescriptionEvent> send) {
+            this.send = send;
+        }
+
+        private void log(String state, String message) {
+            send.accept(DescriptionEvent.of(state, message, null));
+        }
+
+        private void result(DescriptionPreview row, String error) {
+            if (error == null) successes++;
+            String result = error == null ? "Descrição conferida na OLT." : error;
+            send.accept(DescriptionEvent.of(error == null ? "success" : "error",
+                row.olt() + " · " + row.position() + " · " + result, ++processed));
+        }
+    }
+
+    private void saveDescription(long id, String description) {
+        if (jdbc.update("UPDATE fiber_onu SET description = ? WHERE id = ?", description, id) == 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Alteração confirmada na OLT. O registro local foi removido durante a operação. Atualize a OLT.");
+        }
+    }
+
     public boolean erpConfigured() {
         return ixc.configured();
     }
@@ -325,6 +671,19 @@ public class FiberInventory {
              FROM fiber_onu WHERE host_id = ? AND onu_index = ?
              ORDER BY present DESC, last_read_at DESC NULLS LAST, id DESC
             """, FiberInventory::mapOnu, hostId, index);
+    }
+
+    public String readOpticalPower(long id) {
+        var onu = findById(id);
+        var credentials = hosts.credentials(onu.hostId());
+        if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Consulta de potência disponível para OLTs Datacom.");
+        }
+        if (onu.pon() == null || !onu.index().startsWith(onu.pon() + ":")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição GPON válida. Atualize a OLT.");
+        }
+        String number = onu.index().substring(onu.pon().length() + 1);
+        return datacom.readOnuSummary(onu.hostId(), credentials, onu.pon(), number, onu.serialNumber(), onu.mac());
     }
 
     public ClientDetails clientDetails(long id, long requestedPage) {
@@ -476,12 +835,11 @@ public class FiberInventory {
     }
 
     private ScanResult save(String id, List<Onu> readings, OltReading reading, boolean erpLookupSucceeded, long readAt) {
-        var macs = new HashSet<String>();
+        var positions = new HashSet<String>();
         for (var onu : readings) {
-            String mac = normalizeIdentifier(onu.mac());
-            if (mac != null && !macs.add(mac)) {
+            if (!positions.add(onu.index())) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "A OLT retornou o mesmo MAC em mais de uma posição: " + mac + ".");
+                    "A OLT retornou mais de uma ONU para a mesma posição: " + onu.index() + ".");
             }
         }
         lockInventory();
@@ -511,22 +869,37 @@ public class FiberInventory {
             } else if (existing.lastReadAt() == null || existing.lastReadAt() <= readAt) {
                 String mac = macKey == null ? existing.mac() : onu.mac();
                 jdbc.update("""
-                    UPDATE fiber_onu SET host_id = ?, onu_index = ?, mac = ?, mac_key = ?, rx_dbm = ?,
+                    UPDATE fiber_onu SET mac = ?, mac_key = ?, rx_dbm = ?,
                         description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?,
-                        serial_number = ?, serial_key = ?,
+                        serial_number = COALESCE(?, serial_number), serial_key = COALESCE(?, serial_key),
                         erp_login = CASE WHEN ? = FALSE THEN erp_login
                             WHEN CAST(? AS VARCHAR) IS NULL AND erp_login_manual THEN erp_login ELSE ? END,
                         erp_login_manual = CASE WHEN ? = TRUE AND CAST(? AS VARCHAR) IS NOT NULL
                             THEN FALSE ELSE erp_login_manual END,
                         last_read_at = ?
                     WHERE id = ?
-                    """, id, onu.index(), mac, normalizeIdentifier(mac), onu.signal(), onu.description(), onu.pon(),
+                    """, mac, normalizeIdentifier(mac), onu.signal(), onu.description(), onu.pon(),
                     onu.vlan(), onu.operationalState(), onu.serialNumber(), serialKey,
                     erpLookupSucceeded, onu.erpLogin(), onu.erpLogin(), erpLookupSucceeded, onu.erpLogin(), readAt,
                     existing.id());
                 updated++;
             }
         }
+        // Recover snapshots consolidated by the previous global MAC identity.
+        jdbc.update("""
+            UPDATE fiber_onu_history h SET onu_id = (
+                SELECT o.id FROM fiber_onu o
+                WHERE o.host_id = h.host_id AND o.onu_index = h.onu_index AND o.present = TRUE
+            )
+            WHERE h.host_id = ? AND h.onu_id IS NULL AND EXISTS (
+                SELECT 1 FROM fiber_onu o
+                WHERE o.host_id = h.host_id AND o.onu_index = h.onu_index AND o.present = TRUE
+                    AND CASE WHEN h.serial_number IS NOT NULL AND o.serial_key IS NOT NULL
+                             THEN h.serial_number = o.serial_key
+                             ELSE h.mac = o.mac_key
+                        END
+            )
+            """, id);
         jdbc.update("""
             INSERT INTO fiber_onu_history(onu_id, host_id, onu_index, collected_at, mac, serial_number, description,
                 pon, vlan, rx_dbm, operational_state)
@@ -538,23 +911,15 @@ public class FiberInventory {
     }
 
     private Onu findOnu(Onu reading, String macKey) {
-        if (macKey != null) {
-            var matches = jdbc.query("SELECT " + ONU_COLUMNS + " FROM fiber_onu WHERE mac_key = ?",
-                FiberInventory::mapOnu, macKey);
-            if (!matches.isEmpty()) return matches.getFirst();
-        }
         String serial = normalizeIdentifier(reading.serialNumber());
-        if (serial != null) {
-            var matches = jdbc.query("SELECT " + ONU_COLUMNS + """
-                 FROM fiber_onu
-                 WHERE serial_key = ?
-                   AND (CAST(? AS VARCHAR) IS NULL OR mac_key IS NULL)
-                """, FiberInventory::mapOnu, serial, macKey);
-            return matches.size() == 1 ? matches.getFirst() : null;
-        }
-        if (macKey != null) return null;
         return position(reading.hostId(), reading.index()).stream()
-            .filter(onu -> normalizeIdentifier(onu.mac()) == null && normalizeIdentifier(onu.serialNumber()) == null)
+            .filter(existing -> {
+                String previousSerial = normalizeIdentifier(existing.serialNumber());
+                String previousMac = normalizeIdentifier(existing.mac());
+                if (serial != null && previousSerial != null) return serial.equals(previousSerial);
+                if (macKey != null && previousMac != null) return macKey.equals(previousMac);
+                return (serial == null && macKey == null) || (previousSerial == null && previousMac == null);
+            })
             .findFirst().orElse(null);
     }
 }

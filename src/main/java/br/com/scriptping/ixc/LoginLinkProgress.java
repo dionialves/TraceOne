@@ -21,26 +21,40 @@ public final class LoginLinkProgress {
 
     public static ResponseEntity<StreamingResponseBody> stream(
             ObjectMapper json, String id, Consumer<Consumer<String>> operation) {
-        StreamingResponseBody body = output -> {
-            Consumer<LoginProgress> send = event -> {
-                try {
-                    output.write(json.writeValueAsBytes(event));
-                    output.write('\n');
-                    output.flush();
-                } catch (IOException ex) {
-                    throw new UncheckedIOException(ex);
-                }
-            };
+        return stream(json, id, "Login vinculado com sucesso.", "Não foi possível salvar o vínculo.", operation);
+    }
+
+    public static ResponseEntity<StreamingResponseBody> stream(
+            ObjectMapper json, String id, String success, String failure, Consumer<Consumer<String>> operation) {
+        return events(json, send -> {
             try {
                 operation.accept(message -> send.accept(loginProgress("running", message)));
-                send.accept(loginProgress("success", "Login vinculado com sucesso."));
+                send.accept(loginProgress("success", success));
             } catch (ResponseStatusException ex) {
                 send.accept(loginProgress("error", ex.getReason()));
             } catch (UncheckedIOException ex) {
-                throw ex.getCause();
+                throw ex;
             } catch (RuntimeException ex) {
-                LOG.error("Falha ao vincular o login de {}", id, ex);
-                send.accept(loginProgress("error", "Não foi possível salvar o vínculo."));
+                LOG.error("Falha na operação de {}", id, ex);
+                send.accept(loginProgress("error", failure));
+            }
+        });
+    }
+
+    public static ResponseEntity<StreamingResponseBody> events(ObjectMapper json, Consumer<Consumer<Object>> operation) {
+        StreamingResponseBody body = output -> {
+            try {
+                operation.accept(event -> {
+                    try {
+                        output.write(json.writeValueAsBytes(event));
+                        output.write('\n');
+                        output.flush();
+                    } catch (IOException ex) {
+                        throw new UncheckedIOException(ex);
+                    }
+                });
+            } catch (UncheckedIOException ex) {
+                throw ex.getCause();
             }
         };
         return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/x-ndjson"))

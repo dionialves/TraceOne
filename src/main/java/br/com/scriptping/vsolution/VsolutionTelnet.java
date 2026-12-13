@@ -88,6 +88,8 @@ public class VsolutionTelnet implements EquipmentProvider {
         private final OutputStream output;
         private final int timeoutSeconds;
 
+        private java.util.function.Consumer<String> commandLog = command -> {};
+
         Session(Socket socket, String address, int port, int timeoutSeconds) throws IOException {
             this.socket = socket;
             this.timeoutSeconds = timeoutSeconds;
@@ -120,6 +122,7 @@ public class VsolutionTelnet implements EquipmentProvider {
             }
             if (!prompt.endsWith("#")) throw new IOException("A V-Solution não concedeu acesso ao modo privilegiado.");
             if (prompt.endsWith("(config)#")) return prompt;
+            commandLog.accept("# configure terminal");
             sendLine("configure terminal");
             String configPrompt = readUntil(PROMPT).prompt();
             if (!configPrompt.endsWith("(config)#")) {
@@ -128,11 +131,16 @@ public class VsolutionTelnet implements EquipmentProvider {
             return configPrompt;
         }
 
+        void logCommands(java.util.function.Consumer<String> progress) {
+            commandLog = command -> progress.accept("# " + command);
+        }
+
         String command(String command, String expectedPrompt) throws IOException {
             return command(command, expectedPrompt, timeoutSeconds);
         }
 
         String command(String command, String expectedPrompt, int timeout) throws IOException {
+            commandLog.accept(command);
             sendLine(command);
             return readUntil(timeout, Pattern.compile("^[ \\t]*" + Pattern.quote(expectedPrompt) + "[ \\t]*$")).output();
         }

@@ -70,44 +70,48 @@
         }
         control.dispatchEvent(new Event('input', { bubbles: true }));
       };
+      const refreshRows = async ({ type } = {}) => {
+        activeRequest?.abort();
+        const request = new AbortController();
+        activeRequest = request;
+        const values = iconFilters.map(({ control }) => control.value);
+        const url = new URL(filters.action);
+        const query = filterQuery();
+        pendingQuery = query;
+        url.search = query;
+        TableState.loading(rows.id);
+        try {
+          const response = await fetch(url, { signal: request.signal });
+          if (!response.ok) throw new Error();
+          const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+          if (request.signal.aborted) return;
+          const results = page.getElementById(rows.id);
+          if (!results) throw new Error();
+          rows.replaceChildren(...results.rows);
+          if (type !== 'fiber-description-updated') TablePagination.reset('fiber-pages');
+          TableState.done(rows.id);
+          appliedValues = values;
+          appliedQuery = query;
+          window.history.replaceState(window.history.state, '', url);
+        } catch {
+          if (request.signal.aborted) return;
+          iconFilters.forEach((item, index) => showValue(item, appliedValues[index]));
+          TableState.error(rows.id, 'Não foi possível atualizar a lista de ONUs.');
+        } finally {
+          if (activeRequest === request) pendingQuery = undefined;
+        }
+      };
+      document.addEventListener('fiber-description-updated', refreshRows);
       for (const filter of iconFilters) {
         for (const button of filter.buttons) {
-          button.addEventListener('click', async () => {
+          button.addEventListener('click', () => {
             const { group, control } = filter;
             const value = button.value === control.value && group.hasAttribute('data-fiber-toggle')
               ? control.dataset.filterDefault
               : button.value;
             if (value === control.value) return;
-            activeRequest?.abort();
-            const request = new AbortController();
-            activeRequest = request;
             showValue(filter, value);
-            const values = iconFilters.map(({ control }) => control.value);
-            const url = new URL(filters.action);
-            const query = filterQuery();
-            pendingQuery = query;
-            url.search = query;
-            TableState.loading(rows.id);
-            try {
-              const response = await fetch(url, { signal: request.signal });
-              if (!response.ok) throw new Error();
-              const page = new DOMParser().parseFromString(await response.text(), 'text/html');
-              if (request.signal.aborted) return;
-              const results = page.getElementById(rows.id);
-              if (!results) throw new Error();
-              rows.replaceChildren(...results.rows);
-              TablePagination.reset('fiber-pages');
-              TableState.done(rows.id);
-              appliedValues = values;
-              appliedQuery = query;
-              window.history.replaceState(window.history.state, '', url);
-            } catch {
-              if (request.signal.aborted) return;
-              iconFilters.forEach((item, index) => showValue(item, appliedValues[index]));
-              TableState.error(rows.id, 'Não foi possível atualizar a lista de ONUs.');
-            } finally {
-              if (activeRequest === request) pendingQuery = undefined;
-            }
+            void refreshRows();
           });
         }
       }
@@ -125,6 +129,12 @@
     const lastRead = document.getElementById('fiber-client-last-read');
     const deleteButton = document.getElementById('fiber-client-delete');
     const addLogin = document.getElementById('fiber-client-add-login');
+    const powerButton = document.getElementById('fiber-client-power');
+    const powerDialog = document.getElementById('fiber-power-dialog');
+    const powerStatus = document.getElementById('fiber-power-status');
+    const powerResult = document.getElementById('fiber-power-result');
+    const powerOutput = document.getElementById('fiber-power-output');
+    const operationButtons = [...clientDialog.querySelectorAll('[data-fiber-operation]')];
     const history = document.getElementById('fiber-history-rows');
     const pageSize = Number(history.dataset.pageSize);
     const formatSignal = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -148,7 +158,7 @@
         ['Descrição', onu.description],
         ['RX ONU (dBm)', signal(onu.signal)],
         ['VLAN', onu.vlan],
-        ['Estado Operacional', onu.present && onu.operationalState ? onu.operationalState : 'DESCONHECIDO', true],
+        ['Estado Operacional', onu.present && onu.operationalState ? onu.operationalState : 'Desconhecido', true],
       ];
       summary.replaceChildren(...fields.map(([label, value, isStatus]) => {
         const field = document.createElement('div');
@@ -158,19 +168,44 @@
         detail.textContent = display(value);
         if (isStatus) {
           colorStatus(detail, value);
-          if (value === 'DESCONHECIDO') detail.style.color = 'var(--muted)';
-          if (!onu.present) {
-            const note = document.createElement('small');
-            note.className = 'fiber-client-absence-note';
-            note.textContent = 'ONU ausente no último escaneamento';
-            detail.append(note);
-          }
+          if (value === 'Desconhecido') detail.style.color = 'var(--muted)';
         }
         field.append(term, detail);
         return field;
       }));
       lastRead.textContent = display(lastReadLabel);
     }
+
+    let powerRequest;
+    powerButton.addEventListener('click', async () => {
+      powerRequest?.abort();
+      const current = new AbortController();
+      powerRequest = current;
+      powerResult.hidden = true;
+      powerOutput.textContent = '';
+      powerStatus.hidden = false;
+      powerStatus.textContent = 'Consultando a potência e o resumo na OLT…';
+      powerDialog.showModal();
+      try {
+        const response = await fetch(powerButton.dataset.powerUrl, { signal: current.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || 'Não foi possível consultar a potência da ONU.');
+        if (current.signal.aborted) return;
+        powerOutput.textContent = data.output;
+        powerResult.hidden = false;
+        powerStatus.hidden = true;
+      } catch (error) {
+        if (!current.signal.aborted) {
+          powerStatus.textContent = error instanceof SyntaxError
+            ? 'Não foi possível consultar a potência da ONU.'
+            : error.message;
+        }
+      }
+    });
+    for (const id of ['fiber-power-close', 'fiber-power-done']) {
+      document.getElementById(id).addEventListener('click', () => powerDialog.close());
+    }
+    powerDialog.addEventListener('close', () => powerRequest?.abort());
 
     async function load(page) {
       request?.abort();
@@ -196,6 +231,27 @@
           deleteButton.value = new URL(trigger.href).searchParams.get('id');
           deleteButton.disabled = false;
         }
+        const row = trigger.closest('tr');
+        const manufacturer = row.dataset.fiberManufacturer?.toLowerCase();
+        const login = details.onu.erpLogin || '';
+        for (const button of operationButtons) {
+          const authorize = button.dataset.fiberOperation === 'authorize';
+          button.hidden = authorize && manufacturer !== 'datacom';
+          button.disabled = false;
+          if (authorize) {
+            const { index, pon, description, mac, serialNumber, vlan } = details.onu;
+            button.dataset.fiberManufacturer = row.dataset.fiberManufacturer;
+            button.dataset.fiberName = description || login;
+            button.dataset.fiberNumber = pon && index?.startsWith(pon + ':') ? index.slice(pon.length + 1) : '';
+            button.dataset.fiberMac = serialNumber || mac || '';
+            button.dataset.fiberPon = pon || '';
+            button.dataset.fiberVlan = vlan || '';
+          }
+          button.dataset.fiberId = url.searchParams.get('id');
+          button.dataset.fiberOlt = details.oltName;
+          button.dataset.fiberPosition = details.ponPositionLabel;
+          button.dataset.fiberIdentifier = login || details.onu.mac || details.onu.serialNumber || details.onu.index;
+        }
         history.replaceChildren(...details.history.map(collection => {
           const row = document.createElement('tr');
           for (const value of [collection.collectedAt, collection.pon, collection.description,
@@ -217,6 +273,8 @@
       if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
       trigger = link;
+      const id = new URL(link.href).searchParams.get('id');
+      powerButton.dataset.powerUrl = `/api/clients/fiber/${encodeURIComponent(id)}/power`;
       if (addLogin) addLogin.hidden = true;
       if (deleteButton) {
         deleteButton.disabled = true;
@@ -224,6 +282,10 @@
       }
       summary.replaceChildren();
       lastRead.textContent = display(null);
+      for (const button of operationButtons) {
+        button.hidden = button.dataset.fiberOperation !== 'description';
+        button.disabled = true;
+      }
       history.replaceChildren();
       TablePagination.render('fiber-history-pagination', 1, pageSize, 0);
       clientDialog.showModal();
@@ -242,6 +304,9 @@
       addLogin.hidden = true;
       load(1);
     });
+    clientDialog.addEventListener('fiber-operation-finished', () => {
+      if (clientDialog.open && trigger) load(1);
+    });
     clientDialog.addEventListener('close', () => {
       request?.abort();
       if (linked) window.location.reload();
@@ -254,15 +319,19 @@
     const rows = document.getElementById('fiber-rows');
     const selectAll = document.getElementById('fiber-select-all');
     const deleteButton = document.getElementById('fiber-delete');
+    const descriptionButton = document.getElementById('fiber-batch-description');
     const visibleBoxes = () => [...rows.querySelectorAll('tr:not([data-pagination-off-page]) input[name="onu"]')];
 
     function updateSelection() {
       const boxes = visibleBoxes();
-      const selected = boxes.filter(box => box.checked).length;
+      const checked = boxes.filter(box => box.checked);
+      const selected = checked.length;
       selectAll.disabled = boxes.length === 0;
       selectAll.checked = selected > 0 && selected === boxes.length;
       selectAll.indeterminate = selected > 0 && selected < boxes.length;
       deleteButton.disabled = selected === 0;
+      descriptionButton.disabled = selected === 0 || (selected === 1
+        && checked[0].closest('tr').dataset.fiberDescription !== 'true');
     }
 
     function syncPage() {

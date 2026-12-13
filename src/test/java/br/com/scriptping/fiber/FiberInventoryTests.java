@@ -46,7 +46,7 @@ class FiberInventoryTests {
         assertThat(jdbc.queryForList("SELECT host_id FROM app_host", String.class)).containsExactlyInAnyOrder("42", "43");
     }
 
-    @Test void mergesLegacyMacDuplicatesWithoutLosingHistory() {
+    @Test void preservesLegacyMacDuplicatesAndTheirPositionHistory() {
         var data = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
         var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
         schema.execute(data);
@@ -76,9 +76,12 @@ class FiberInventoryTests {
 
         schema.execute(data);
         schema.execute(data);
-        assertThat(jdbc.queryForList("SELECT onu_index FROM fiber_onu", String.class)).containsExactly("2:8");
-        long id = jdbc.queryForObject("SELECT id FROM fiber_onu", Long.class);
-        assertThat(jdbc.queryForList("SELECT onu_id FROM fiber_onu_history", Long.class)).containsExactly(id, id);
+        assertThat(jdbc.queryForList("SELECT onu_index FROM fiber_onu ORDER BY onu_index", String.class))
+            .containsExactly("1:7", "2:8");
+        assertThat(jdbc.queryForList("""
+            SELECT o.onu_index FROM fiber_onu_history h JOIN fiber_onu o ON o.id = h.onu_id
+            ORDER BY h.collected_at
+            """, String.class)).containsExactly("1:7", "2:8");
         assertThat(jdbc.queryForList("SELECT onu_index FROM fiber_onu_history ORDER BY collected_at", String.class))
             .containsExactly("1:7", "2:8");
     }
@@ -122,7 +125,7 @@ class FiberInventoryTests {
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 2, 0));
         var firstReadAt = inventory.clients().getLast().lastReadAt();
         assertThat(firstReadAt).isNotNull();
-        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 0, 1));
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
         var summary = inventory.olts().getFirst();
         assertThat(summary.model()).isEqualTo("DM4612");
         assertThat(summary.ponCount()).isEqualTo(8);
@@ -131,21 +134,21 @@ class FiberInventoryTests {
         assertThat(summary.offline()).isEqualTo(1);
         assertThat(summary.activePons()).isEqualTo(1);
         var clients = inventory.clients();
-        assertThat(clients).extracting(FiberInventory.Onu::present).containsExactly(true, false);
+        assertThat(clients).extracting(FiberInventory.Onu::present).containsExactly(true, false, false);
         assertThat(clients.getFirst().lastReadAt()).isGreaterThanOrEqualTo(firstReadAt);
         assertThat(clients.getLast().lastReadAt()).isEqualTo(firstReadAt);
         verify(ixc).findFiberLogins(identifiers);
-        assertThat(clients.getFirst().erpLogin()).isEqualTo("fibra-1");
+        assertThat(clients.getFirst().erpLogin()).isNull();
+        assertThat(clients.get(1).erpLogin()).isEqualTo("fibra-1");
         assertThat(clients.getLast().erpLogin()).isNull();
         assertThat(clients.getFirst().serialNumber()).isEqualTo("DACMED8CF2E5");
         assertThat(clients.getFirst().operationalState()).isEqualTo("DOWN");
         assertThat(clients.getFirst().signal()).isEqualByComparingTo("-19.43");
         var history = inventory.clientDetails("42", clients.getFirst().index(), 1);
-        assertThat(history.total()).isEqualTo(2);
-        assertThat(history.history()).extracting(FiberInventory.OnuCollection::pon).containsExactly("1/1/2", "1/1/1");
-        assertThat(clients.getLast().operationalLabel()).isEqualTo("DESCONHECIDO");
+        assertThat(history.total()).isEqualTo(1);
+        assertThat(history.history()).extracting(FiberInventory.OnuCollection::pon).containsExactly("1/1/2");
+        assertThat(clients.getLast().operationalLabel()).isEqualTo("Desconhecido");
         assertThat(history.history().getFirst().signal()).isEqualByComparingTo("-19.43");
-        assertThat(history.history().getLast().signal()).isNull();
         assertThat(inventory.clientDetails("42", clients.getLast().index(), 1).total()).isEqualTo(1);
         var snapshot = inventory.oltOnus("42");
         assertThat(snapshot.counts()).isEqualTo(new FiberInventory.OnuCounts(1, 0, 1));
@@ -161,10 +164,10 @@ class FiberInventoryTests {
         assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
         assertThat(inventory.clients()).noneMatch(FiberInventory.Onu::present);
         assertThat(inventory.olt("42").lastScan()).isEqualTo(lastScan);
-        assertThat(inventory.clientDetails("42", clients.getFirst().index(), 1).total()).isEqualTo(2);
+        assertThat(inventory.clientDetails("42", clients.getFirst().index(), 1).total()).isEqualTo(1);
 
         assertThat(inventory.deleteOnus(List.of(clients.getFirst().id().toString()))).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history", Integer.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history", Integer.class)).isEqualTo(2);
 
         when(credentials.manufacturer()).thenReturn("Digistar");
         var digistarOnu = new ScannedOnu("2", "7", "Cliente", null, new BigDecimal("-22.5"), null, "UP", "DGST21400004");
@@ -180,12 +183,12 @@ class FiberInventoryTests {
         var replacement = new ScannedOnu("1/1/1", "8", "outra ONU", "aa:bb:cc:dd:ee:03", null, null, "UP", null);
         when(credentials.manufacturer()).thenReturn("Datacom");
         doReturn(new OltReading(List.of(moved, replacement), 8, null, 2)).when(discovery).discover("42");
-        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 1, 1));
-        var movedDetails = inventory.clientDetails(clients.getLast().id(), 1);
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 2, 0));
+        var movedDetails = inventory.clientDetails("42", "2:9", 1);
         assertThat(movedDetails.onu().index()).isEqualTo("2:9");
         assertThat(movedDetails.onu().description()).isEqualTo("nova descrição");
         assertThat(movedDetails.onu().vlan()).isEqualTo("300");
-        assertThat(movedDetails.history()).extracting(FiberInventory.OnuCollection::pon).containsExactly("2", "1/1/1");
+        assertThat(movedDetails.history()).extracting(FiberInventory.OnuCollection::pon).containsExactly("2");
         assertThat(inventory.clientDetails("42", "1/1/1:8", 1).history()).hasSize(1);
 
         long onuId = movedDetails.onu().id();
@@ -210,5 +213,85 @@ class FiberInventoryTests {
         assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isEqualTo("automatico-2");
         inventory.scan("42");
         assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isNull();
+
+        var samePon = new ScannedOnu("2", "10", null, "aa:bb:cc:dd:ee:02", null, null, "DOWN", null);
+        var otherPon = new ScannedOnu("3", "9", null, "AABBCCDDEE02", null, null, "DOWN", null);
+        doReturn(new OltReading(List.of(moved, samePon, otherPon), 8, null, 2)).when(discovery).discover("42");
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(3, 2, 1));
+        jdbc.update("INSERT INTO app_host(host_id, payload, synced_at) VALUES ('43', '{}', 0)");
+        jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('43')");
+        var otherHost = mock(ManagedHost.class);
+        when(hosts.require("43")).thenReturn(otherHost);
+        when(hosts.credentials("43")).thenReturn(credentials);
+        when(discovery.discover("43")).thenReturn(new OltReading(List.of(samePon), 8, null, 1));
+        assertThat(inventory.scan("43")).isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
+        assertThat(inventory.clients().stream().filter(FiberInventory.Onu::present)).hasSize(4);
+
+        inventory.linkLogin(onuId, "login.atual", ignored -> {});
+        inventory.changeProvisioning(onuId, true, ignored -> {});
+        verify(discovery).changeOnu(eq("42"), eq(credentials), eq("2"), eq("9"),
+            isNull(), eq("AABBCCDDEE02"), eq("login.atual"), any());
+        assertThat(inventory.clientDetails(onuId, 1).onu().description()).isEqualTo("login.atual");
+        inventory.changeProvisioning(onuId, false, ignored -> {});
+        assertThat(inventory.clientDetails(onuId, 1).onu().present()).isTrue();
+        assertThat(inventory.clientDetails(onuId, 1).history()).isNotEmpty();
+        assertThat(inventory.clientDetails("43", "2:10", 1).onu().present()).isTrue();
+    }
+
+    @Test void adjustsOnlyEligibleOnusInOrderAndContinuesToTheNextOltAfterConnectionFailure() throws Exception {
+        var data = new DriverManagerDataSource("jdbc:h2:mem:" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", "sa", "");
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(data);
+        var jdbc = new JdbcTemplate(data);
+        jdbc.update("INSERT INTO app_host(host_id, payload, synced_at) VALUES ('42', '{}', 0), ('43', '{}', 0)");
+        jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('42'), ('43')");
+        jdbc.update("""
+            INSERT INTO fiber_onu(host_id, onu_index, pon, serial_number, erp_login, description, present) VALUES
+                ('42', '1/1/1:1', '1/1/1', 'DACMED000001', 'first', 'old', TRUE),
+                ('42', '1/1/1:2', '1/1/1', 'DACMED000002', 'second', 'old', TRUE),
+                ('43', '1/1/2:12', '1/1/2', 'DACMED000012', 'twelfth', 'old', TRUE),
+                ('43', '1/1/2:7', '1/1/2', 'DACMED000007', 'seventh', 'old', TRUE),
+                ('43', '1/1/13:1', '1/1/13', 'DACMED000013', 'same', 'same', TRUE)
+            """);
+        var hosts = mock(HostRepository.class);
+        var first = mock(ManagedHost.class);
+        var second = mock(ManagedHost.class);
+        when(first.visibleName()).thenReturn("OLT A");
+        when(second.visibleName()).thenReturn("OLT B");
+        when(hosts.require("42")).thenReturn(first);
+        when(hosts.require("43")).thenReturn(second);
+        var credentials = mock(HostRepository.Credentials.class);
+        when(credentials.manufacturer()).thenReturn("Datacom");
+        when(hosts.credentials(anyString())).thenReturn(credentials);
+        var datacom = mock(DatacomOnuDiscovery.class);
+        doThrow(new java.io.IOException("Falha de conexão."))
+            .when(datacom).changeDescriptions(eq("42"), eq(credentials), anyList(), any(), any());
+        var changed = new java.util.ArrayList<String>();
+        doAnswer(call -> {
+            var changes = call.<List<DatacomOnuDiscovery.DescriptionChange>>getArgument(2);
+            var result = call.<java.util.function.BiConsumer<Long, String>>getArgument(4);
+            for (var change : changes) {
+                changed.add(change.number() + ":" + change.description());
+                result.accept(change.id(), "7".equals(change.number()) ? "ONU com outro identificador." : null);
+            }
+            return null;
+        }).when(datacom).changeDescriptions(eq("43"), eq(credentials), anyList(), any(), any());
+        var inventory = new FiberInventory(jdbc, hosts, datacom, null, null, null, mock(IxcClient.class));
+        var ids = jdbc.queryForList("SELECT id FROM fiber_onu ORDER BY id DESC", Long.class);
+        var preview = inventory.previewDescriptions(ids);
+        assertThat(preview).extracting(FiberInventory.DescriptionPreview::position)
+            .containsExactly("1/1/1 - 1", "1/1/1 - 2", "1/1/2 - 7", "1/1/2 - 12", "1/1/13 - 1");
+        assertThat(preview.getLast().reason()).isEqualTo("Descrição já corresponde ao login.");
+
+        var events = new java.util.ArrayList<FiberInventory.DescriptionEvent>();
+        inventory.adjustDescriptions(preview.stream().filter(row -> row.reason() == null).toList(), events::add);
+
+        assertThat(changed).containsExactly("7:seventh", "12:twelfth");
+        verify(datacom).changeDescriptions(eq("43"), eq(credentials), anyList(), any(), any());
+        var results = events.stream().filter(event -> event.processed() != null).toList();
+        assertThat(results).extracting(FiberInventory.DescriptionEvent::processed).containsExactly(1, 2, 3, 4);
+        assertThat(results).extracting(FiberInventory.DescriptionEvent::state).containsExactly("error", "error", "error", "success");
+        assertThat(events.getLast().message()).isEqualTo("1 sucesso(s) · 3 falha(s).");
+        assertThat(jdbc.queryForList("SELECT description FROM fiber_onu ORDER BY id", String.class))
+            .containsExactly("old", "old", "twelfth", "old", "same");
     }
 }

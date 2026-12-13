@@ -64,6 +64,26 @@ public class DigistarOnuDiscovery {
         }
     }
 
+    public void deleteOnu(String id, HostRepository.Credentials credentials, String port, String number,
+                          String serial, String mac, java.util.function.Consumer<String> progress) throws Exception {
+        if (!port.matches("[0-9]{1,3}") || !number.matches("[0-9]{1,3}")) throw new IOException("Posição GPON inválida.");
+        var host = hosts.target(id);
+        var connection = settings.requireSsh(host, credentials);
+        try (var link = ssh.connect(host.ip(), connection); var cli = link.digistarOlt()) {
+            var current = onus(port, cli.read("onu showall " + port), cli.read("onu show " + port)).stream()
+                .filter(onu -> number.equals(onu.number())).findFirst()
+                .orElseThrow(() -> new IOException("A ONU já não consta nesta posição. Atualize a OLT."));
+            current.verifyIdentity(serial, mac);
+            progress.accept("Removendo a ONU na Digistar.");
+            cli.deleteOnu(port + "/" + number, connection.password());
+            progress.accept("Conferindo os IDs provisionados na porta GPON.");
+            if (onus(port, cli.read("onu showall " + port), cli.read("onu show " + port)).stream()
+                    .anyMatch(onu -> number.equals(onu.number()))) {
+                throw new IOException("A ONU continua cadastrada na porta GPON.");
+            }
+        }
+    }
+
     private static ResponseStatusException failed(Exception cause) {
         return new ResponseStatusException(HttpStatus.BAD_GATEWAY,
             "Falha ao ler o inventário SSH da OLT Digistar. Confira o acesso e a versão do firmware. Os dados anteriores foram preservados.", cause);

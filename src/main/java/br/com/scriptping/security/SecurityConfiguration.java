@@ -50,7 +50,8 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.POST, "/api/incidents/*/updates").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/maps/connections/validate").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/api/clients/radio/excluir").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.POST, "/olt", "/olt/**", "/clientes/fibra/excluir").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/olt", "/olt/**", "/clientes/fibra/excluir",
+                    "/api/clients/fiber/*/provisioning/*", "/api/clients/fiber/description-batch/*").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.POST, "/ap", "/ap/", "/api/ap", "/api/ap/", "/api/maps", "/api/maps/").hasRole("ADMIN")
                 .anyRequest().authenticated())
             .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {

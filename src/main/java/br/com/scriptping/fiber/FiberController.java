@@ -6,6 +6,9 @@ import br.com.scriptping.fiber.FiberInventory.Onu;
 import br.com.scriptping.hosts.ManagedHost;
 import br.com.scriptping.ixc.LoginLinkProgress;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletRequest;
+import java.time.Duration;
+import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.http.ResponseEntity;
 import java.text.Normalizer;
@@ -182,8 +185,7 @@ public class FiberController {
                 case "unlinked" -> !hasErpLogin(onu);
                 default -> true;
             })
-            .filter(onu -> !incorrectDescription || (hasErpLogin(onu)
-                && !onu.erpLogin().equals(Objects.toString(onu.description(), ""))))
+            .filter(onu -> !incorrectDescription || onu.descriptionDiffers(byId.get(onu.hostId()).manufacturer()))
             .filter(onu -> pon.isEmpty() || pon.equals(onu.pon()))
             .filter(onu -> selectedMacs.isEmpty() || selectedMacs.contains(macSearch(macLabel(onu))))
             .filter(onu -> normalize(onu.mac()).contains(query) || normalize(onu.serialNumber()).contains(query)
@@ -220,11 +222,118 @@ public class FiberController {
         return inventory.clientDetails(hostId, index, page);
     }
 
+    @GetMapping("/api/clients/fiber/{id}/power")
+    @ResponseBody
+    ResponseEntity<Map<String, ?>> opticalPower(@PathVariable long id) {
+        try {
+            return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(Map.of("output", inventory.readOpticalPower(id)));
+        } catch (ResponseStatusException ex) {
+            if (ex.getCause() != null) LOG.warn("Falha ao consultar potência da ONU {}", id, ex);
+            return ResponseEntity.status(ex.getStatusCode()).body(Map.of("message", ex.getReason()));
+        }
+    }
+
     @PostMapping(value = "/api/clients/fiber/{id}/login", produces = "application/x-ndjson")
     @ResponseBody
     ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable long id, @RequestParam String login) {
         return LoginLinkProgress.stream(json, Long.toString(id), progress -> inventory.linkLogin(id, login, progress));
     }
+    private record ProvisioningRequest(String user, long onuId, UUID token) {}
+    private final Map<ProvisioningRequest, java.util.concurrent.atomic.AtomicBoolean> provisioningRequests =
+        new java.util.concurrent.ConcurrentHashMap<>();
+
+    @PostMapping("/api/clients/fiber/{id}/provisioning/cancel")
+    @ResponseBody
+    ResponseEntity<Void> cancelProvisioning(@PathVariable long id, @RequestParam UUID token,
+                                           HttpServletRequest request) {
+        var key = new ProvisioningRequest(request.getUserPrincipal().getName(), id, token);
+        var cancelled = provisioningRequests.get(key);
+        if (cancelled == null) return ResponseEntity.notFound().build();
+        cancelled.set(true);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(value = "/api/clients/fiber/{id}/provisioning/{action}", produces = "application/x-ndjson")
+    @ResponseBody
+    ResponseEntity<StreamingResponseBody> changeProvisioning(@PathVariable long id, @PathVariable String action,
+                                                            @RequestParam(required = false) UUID token,
+                                                            @RequestParam(required = false) String name,
+                                                            @RequestParam(required = false) Integer number,
+                                                            @RequestParam(required = false) String mac,
+                                                            @RequestParam(required = false) String pon,
+                                                            @RequestParam(required = false) Integer vlan,
+                                                            @RequestParam(required = false) Integer servicePort,
+                                                            HttpServletRequest request) {
+        String success = switch (action) {
+            case "authorize" -> "ONU autorizada na OLT.";
+            case "description" -> "Descrição conferida na OLT.";
+            case "unregister" -> "ONU descadastrada na OLT.";
+            default -> throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Ação inválida.");
+        };
+        WebAsyncUtils.getAsyncManager(request).getAsyncWebRequest().setTimeout(Duration.ofMinutes(5).toMillis());
+        var key = new ProvisioningRequest(request.getUserPrincipal().getName(), id, token == null ? UUID.randomUUID() : token);
+        return LoginLinkProgress.stream(json, Long.toString(id),
+            success,
+            "Resultado não confirmado. Confira a OLT antes de repetir a operação.",
+            progress -> {
+                var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+                if (provisioningRequests.putIfAbsent(key, cancelled) != null) {
+                    throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "A operação já está em andamento.");
+                }
+                try {
+                    java.util.function.Consumer<String> report = message -> {
+                        if (cancelled.get()) {
+                            throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                                "Operação cancelada. Confira na OLT o resultado dos comandos já enviados.");
+                        }
+                        progress.accept(message);
+                    };
+                    if ("authorize".equals(action)) {
+                        inventory.authorizeOnu(id, name, number, mac, pon, vlan, servicePort, report);
+                    } else {
+                        inventory.changeProvisioning(id, "description".equals(action), report);
+                    }
+                } finally {
+                    provisioningRequests.remove(key, cancelled);
+                }
+            });
+    }
+
+    @PostMapping("/api/clients/fiber/description-batch/preview")
+    @ResponseBody
+    List<FiberInventory.DescriptionPreview> previewDescriptions(@RequestBody List<Long> ids) {
+        validateDescriptionSelection(ids);
+        return inventory.previewDescriptions(ids);
+    }
+
+    @PostMapping(value = "/api/clients/fiber/description-batch/run", produces = "application/x-ndjson")
+    @ResponseBody
+    ResponseEntity<StreamingResponseBody> adjustDescriptions(
+            @RequestBody List<FiberInventory.DescriptionPreview> confirmed, HttpServletRequest request) {
+        List<Long> ids;
+        try {
+            ids = confirmed.stream().map(row -> Long.parseLong(row.id())).toList();
+        } catch (NullPointerException | NumberFormatException ex) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Seleção inválida.");
+        }
+        validateDescriptionSelection(ids);
+        var eligible = inventory.previewDescriptions(ids).stream().filter(row -> row.reason() == null).toList();
+        if (eligible.isEmpty() || !eligible.equals(confirmed.stream().filter(row -> row.reason() == null).toList())) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
+                "O cadastro mudou. Abra a confirmação novamente.");
+        }
+        WebAsyncUtils.getAsyncManager(request).getAsyncWebRequest().setTimeout(Duration.ofHours(2).toMillis());
+        return LoginLinkProgress.events(json, send -> inventory.adjustDescriptions(eligible, send::accept));
+    }
+
+    private static void validateDescriptionSelection(List<Long> ids) {
+        if (ids.size() < 2 || ids.size() > 50 || ids.stream().anyMatch(id -> id == null || id <= 0)
+                || new HashSet<>(ids).size() != ids.size()) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST, "Seleção inválida.");
+        }
+    }
+
     private static void filterOptions(Model model, List<Olt> olts, Set<String> selectedGroups,
                                       Set<String> selectedHosts) {
         var groups = new LinkedHashMap<String, ManagedHost.Choice>();

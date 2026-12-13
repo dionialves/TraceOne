@@ -22,10 +22,13 @@
       <div th:replace="~{design-system :: dataTableRegion('ONUs', ~{fiber-clients :: sections}, 'hosts-table system-data-table-fixed', '', null, false)}"></div>
       <div class="table-selection-footer">
         <form th:if="${isAdmin}" id="fiber-delete-form" th:action="@{/clientes/fibra/excluir}" method="post">
-          <button id="fiber-delete" type="submit" class="system-button system-button-danger" disabled>
+          <button id="fiber-delete" type="submit" class="system-button system-button-danger system-button-danger-contrast" disabled>
             <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
           </button>
         </form>
+        <button th:if="${isAdmin}" type="button" id="fiber-batch-description" class="system-button"
+                data-fiber-operation="description" aria-haspopup="dialog" aria-controls="fiber-operation-dialog"
+                disabled><span>Ajustar descrição</span></button>
         <nav th:replace="~{design-system :: tablePagination('Paginação de ONUs', 'fiber-pages', 'registros', 'fiber-rows', 50)}"></nav>
       </div>
     </section>
@@ -35,10 +38,18 @@
 <dialog th:replace="~{design-system :: standardModal('fiber-client-dialog', null, 'Cliente Fibra',
     null, 'fiber-client-close', null, ~{}, 'fiber-client-scroll', ~{fiber-clients :: clientBody},
     null, ~{fiber-clients :: clientActions})}"></dialog>
+<dialog th:replace="~{design-system :: standardModal('fiber-power-dialog', null, 'Potência da ONU',
+    null, 'fiber-power-close', null, ~{}, 'fiber-power-scroll', ~{fiber-clients :: powerBody},
+    null, ~{fiber-clients :: powerActions})}"></dialog>
 <th:block th:if="${erpConfigured}">
   <dialog th:replace="~{client-login :: modal('fiber-login')}"></dialog>
 </th:block>
-<th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>
+<th:block th:if="${isAdmin}">
+  <dialog th:replace="~{design-system :: standardModal('fiber-operation-dialog', 'fiber-operation-form', 'Operação na OLT',
+      null, 'fiber-operation-close', null, ~{}, null, ~{fiber-clients :: operationBody},
+      null, ~{fiber-clients :: operationActions})}"></dialog>
+  <th:block th:insert="~{host-dialog :: dialogs}"></th:block>
+</th:block>
 <template th:remove="all">
   <th:block th:fragment="filterFields">
     <th:block th:replace="~{fiber-olts :: hostFilter}"></th:block>
@@ -141,7 +152,11 @@
       <th scope="col">Última leitura</th>
     </tr></thead>
     <tbody id="fiber-rows">
-      <tr th:each="onu : ${clients}">
+      <tr th:each="onu : ${clients}" th:with="olt=${oltNames[onu.hostId]}"
+          th:attr="data-fiber-manufacturer=${olt.manufacturer},
+                   data-fiber-description=${onu.canAdjustDescription(olt.manufacturer)},
+                   data-fiber-olt=${olt.name},data-fiber-position=${onu.ponPositionLabel()},
+                   data-fiber-identifier=${onu.loginOrMac(erpConfigured)}">
         <td th:if="${isAdmin}" class="table-selection-cell">
           <input type="checkbox" name="onu" form="fiber-delete-form" disabled
                  th:value="${onu.id}" th:aria-label="|Selecionar ONU ${onu.mac ?: (onu.serialNumber ?: onu.index)}|">
@@ -166,7 +181,6 @@
             th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
         <td th:text="${onu.vlan ?: '—'}" th:title="${onu.vlan}"></td>
         <td th:text="${onu.operationalLabel()}"
-            th:title="${onu.present ? null : 'ONU ausente no último escaneamento da OLT'}"
             th:style="${onu.operationalStyle()}"></td>
         <td th:attr="data-sort-value=${onu.lastReadAt}" th:text="${onu.lastReadLabel()}"></td>
       </tr>
@@ -200,17 +214,106 @@
     </tr></thead>
     <tbody id="fiber-history-rows" th:attr="data-page-size=${historyPageSize}"></tbody>
   </th:block>
+  <div th:fragment="operationBody" class="modal-form-sections modal-content-inset fiber-operation-body">
+    <p id="fiber-operation-summary"></p>
+    <section id="fiber-operation-confirmation" hidden>
+      <p id="fiber-operation-selection" role="status"></p>
+      <div th:replace="~{design-system :: dataTable('ONUs selecionadas', ~{fiber-clients :: descriptionPreviewTable})}"></div>
+    </section>
+    <div id="fiber-operation-authorization"
+         class="modal-form-sections modal-outlined-controls modal-form-aligned modal-form-fit" hidden>
+      <dl class="form-dialog-section fiber-authorization-olt">
+        <dt>OLT selecionada</dt>
+        <dd id="fiber-operation-selected-olt"></dd>
+      </dl>
+      <div class="modal-form-field">
+        <label for="fiber-operation-name">Nome:</label>
+        <input id="fiber-operation-name" name="name" type="text" maxlength="64" pattern="[a-zA-Z0-9@._+\-]+" required disabled>
+      </div>
+      <div class="modal-form-field">
+        <label for="fiber-operation-mac">MAC / Serial GPON:</label>
+        <input id="fiber-operation-mac" name="mac" type="text" maxlength="32" required disabled>
+      </div>
+      <div class="modal-form-field">
+        <label for="fiber-operation-pon">PON:</label>
+        <input id="fiber-operation-pon" name="pon" type="text" placeholder="1/1/1" pattern="[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,3}" required disabled>
+      </div>
+      <div class="modal-form-field">
+        <label for="fiber-operation-number">Número da ONU:</label>
+        <input id="fiber-operation-number" name="number" type="number" min="0" max="9999" placeholder="Automático" disabled>
+      </div>
+      <div class="modal-form-field">
+        <label for="fiber-operation-vlan">VLAN:</label>
+        <input id="fiber-operation-vlan" name="vlan" type="number" min="1" max="4094" required disabled>
+      </div>
+      <div class="modal-form-field">
+        <label for="fiber-operation-service-port">Porta de serviço:</label>
+        <input id="fiber-operation-service-port" name="servicePort" type="number" min="1" max="2147483647" placeholder="Automático" disabled>
+      </div>
+    </div>
+    <div id="fiber-operation-counter" hidden>
+      <span id="fiber-operation-progress-label" hidden>Progresso da operação</span>
+      <label id="fiber-operation-count" for="fiber-operation-meter"></label>
+      <progress id="fiber-operation-meter" value="0" max="1"></progress>
+    </div>
+    <ul id="fiber-operation-targets" aria-label="ONUs selecionadas"></ul>
+    <section th:replace="~{design-system :: modalProgress('fiber-operation', 'Logs da operação')}"></section>
+  </div>
+  <th:block th:fragment="descriptionPreviewTable">
+    <thead><tr>
+      <th scope="col" data-sort-disabled>OLT</th>
+      <th scope="col" data-sort-disabled>PON / Número</th>
+      <th scope="col" data-sort-disabled>Descrição atual</th>
+      <th scope="col" data-sort-disabled>Nova descrição</th>
+    </tr></thead>
+    <tbody id="fiber-operation-preview-rows"></tbody>
+  </th:block>
+  <th:block th:fragment="operationActions">
+    <button th:replace="~{design-system :: modalButton('fiber-operation-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('fiber-operation-submit', null, 'Confirmar', 'check', true, false)}"></button>
+  </th:block>
+  <div th:fragment="powerBody" class="modal-form-sections modal-content-inset client-dialog-content">
+    <p id="fiber-power-status" role="status"></p>
+    <section id="fiber-power-result" class="form-dialog-section" aria-labelledby="fiber-power-output-title" hidden>
+      <h3 id="fiber-power-output-title" class="form-dialog-section-title">Resposta da OLT</h3>
+      <pre id="fiber-power-output" class="fiber-power-output"></pre>
+    </section>
+  </div>
+  <th:block th:fragment="powerActions">
+    <button th:replace="~{design-system :: modalButton('fiber-power-done', null, 'Fechar', 'close', false, false)}"></button>
+  </th:block>
   <th:block th:fragment="clientActions">
     <button th:if="${isAdmin}" id="fiber-client-delete" type="submit" form="fiber-client-delete-form"
             name="onu" class="system-button system-button-danger" disabled>
-      <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
+      <span>Excluir</span>
     </button>
-    <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Cancelar', 'close', false, false)}"></button>
-    <button th:if="${erpConfigured}" id="fiber-client-add-login" type="button"
-            class="system-button system-button-primary" aria-haspopup="dialog" aria-controls="fiber-login-dialog"
-            data-client-login data-return-focus="fiber-client-done" hidden>
-      <svg th:replace="~{shell :: icon('plus')}"></svg><span>Add Login</span>
-    </button>
+    <div class="modal-footer-actions-compact">
+      <th:block th:if="${isAdmin}">
+        <button type="button" id="fiber-client-description" class="system-button" data-fiber-operation="description"
+                aria-haspopup="dialog" aria-controls="fiber-operation-dialog" disabled>
+          <span>Ajustar descrição</span>
+        </button>
+      </th:block>
+      <button th:if="${erpConfigured}" id="fiber-client-add-login" type="button"
+              class="system-button" aria-haspopup="dialog" aria-controls="fiber-login-dialog"
+              data-client-login data-return-focus="fiber-client-done" hidden>
+        <span>Add Login</span>
+      </button>
+      <button th:if="${isAdmin}" type="button" id="fiber-client-authorize" class="system-button"
+              data-fiber-operation="authorize" aria-haspopup="dialog" aria-controls="fiber-operation-dialog" hidden>
+        <span>Autorizar</span>
+      </button>
+      <button th:if="${isAdmin}" type="button" id="fiber-client-unregister" class="system-button"
+              data-fiber-operation="unregister" aria-haspopup="dialog" aria-controls="fiber-operation-dialog"
+              hidden>
+        <span>Desautorizar</span>
+      </button>
+      <button id="fiber-client-power" type="button" class="system-button"
+              aria-haspopup="dialog" aria-controls="fiber-power-dialog">
+        <span>Potência</span>
+      </button>
+      <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Fechar', null, false, false)}"></button>
+    </div>
   </th:block>
 </template>
 </body>

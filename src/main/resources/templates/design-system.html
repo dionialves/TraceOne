@@ -5,7 +5,7 @@
 <link th:fragment="filters" rel="stylesheet" href="/query-filters.css?v=20261208-tooltips">
 <link th:fragment="layout" rel="stylesheet" href="/page-layout.css?v=20261208-page-spacing">
 <link th:fragment="progressStyles" rel="stylesheet" href="/modal-progress.css?v=1">
-<link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261203-modal-background">
+<link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261213-compact-footer-gap">
 <link th:fragment="picker" rel="stylesheet" href="/multi-picker.css?v=20261206-modal-picker-label">
 <link th:fragment="analysisDialogStyles" rel="stylesheet" href="/analysis-dialog.css?v=20261127-table-review">
 <link th:fragment="donutStyles" rel="stylesheet" href="/donut-chart.css?v=6">
@@ -122,7 +122,7 @@
 <button th:fragment="modalButton(buttonId, labelId, label, icon, primary, disabled)" th:id="${buttonId}"
         th:type="${primary ? 'submit' : 'button'}" class="system-button"
         th:classappend="${primary ? 'system-button-primary' : ''}" th:disabled="${disabled}">
-  <svg th:replace="~{shell :: icon(${icon})}"></svg><span th:id="${labelId}" th:text="${label}"></span>
+  <th:block th:if="${icon != null}"><svg th:replace="~{shell :: icon(${icon})}"></svg></th:block><span th:id="${labelId}" th:text="${label}"></span>
 </button>
 <header th:fragment="modalHeader(titleId, title, descriptionId, description, iconName, closeButtonId, closeLabel)" class="form-dialog-header app-modal-header">
   <span class="app-modal-title-icon" th:if="${iconName != null}"><svg th:replace="~{shell :: icon(${iconName})}"></svg></span>

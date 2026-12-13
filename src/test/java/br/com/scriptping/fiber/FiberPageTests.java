@@ -91,7 +91,7 @@ class FiberPageTests {
             .andExpect(content().string(containsString(">UP</td>")))
             .andExpect(content().string(containsString(">Última leitura</th>")))
             .andExpect(content().string(containsString(">31/12/1969 21:00</td>")))
-            .andExpect(content().string(not(containsString("Serial GPON"))))
+            .andExpect(content().string(not(containsString(">Serial GPON</th>"))))
             .andExpect(content().string(not(containsString("Maria"))));
     }
 
@@ -158,7 +158,11 @@ class FiberPageTests {
             .andExpect(model().attribute("clients", List.of(onu)))
             .andExpect(content().string(containsString("aria-label=\"ONUs online\" aria-pressed=\"true\"")))
             .andExpect(content().string(containsString("aria-label=\"ONUs offline\" aria-pressed=\"false\"")))
-            .andExpect(content().string(containsString("Pesquisar login ou MAC")));
+            .andExpect(content().string(containsString("Pesquisar login ou MAC")))
+            .andExpect(content().string(containsString("id=\"fiber-operation-meter\"")))
+            .andExpect(content().string(containsString("id=\"fiber-client-description\"")))
+            .andExpect(content().string(containsString("id=\"fiber-batch-description\"")))
+            .andExpect(content().string(not(containsString("id=\"fiber-batch-unregister\""))));
         mvc.perform(get("/clientes/fibra").param("client", unlinked.mac()))
             .andExpect(status().isOk())
             .andExpect(model().attribute("clients", List.of(unlinked)));
@@ -195,7 +199,7 @@ class FiberPageTests {
             .andExpect(model().attribute("clients", List.of(incorrect, correct)));
         mvc.perform(get("/clientes/fibra").param("onuStatus", "unknown"))
             .andExpect(model().attribute("clients", List.of(missing, correct)))
-            .andExpect(content().string(containsString(">DESCONHECIDO</td>")));
+            .andExpect(content().string(containsString(">Desconhecido</td>")));
         mvc.perform(get("/clientes/fibra").param("descriptionStatus", "incorrect").param("connection", "CRITICAL"))
             .andExpect(model().attribute("clients", List.of(incorrect)))
             .andExpect(content().string(containsString("aria-label=\"Descrição diferente do login\" aria-pressed=\"true\"")));
@@ -211,6 +215,30 @@ class FiberPageTests {
             .andExpect(content().contentTypeCompatibleWith("application/x-ndjson"))
             .andExpect(content().string(containsString("\"state\":\"success\"")));
         verify(inventory).linkLogin(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq("fibra-7"),
+            org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test void streamsProvisioningResult() throws Exception {
+        var started = mvc.perform(post("/api/clients/fiber/7/provisioning/unregister").with(csrf()))
+            .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(started)).andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/x-ndjson"))
+            .andExpect(content().string(containsString("ONU descadastrada na OLT.")));
+        verify(inventory).changeProvisioning(org.mockito.ArgumentMatchers.eq(7L),
+            org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test void streamsDatacomAuthorizationWithEditedFields() throws Exception {
+        var started = mvc.perform(post("/api/clients/fiber/7/provisioning/authorize").with(csrf())
+                .param("name", "cliente.7").param("number", "39")
+                .param("mac", "DACMED65DF32").param("pon", "1/1/1").param("vlan", "259").param("servicePort", "108"))
+            .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(started)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("ONU autorizada na OLT.")));
+        verify(inventory).authorizeOnu(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq("cliente.7"),
+            org.mockito.ArgumentMatchers.eq(39), org.mockito.ArgumentMatchers.eq("DACMED65DF32"),
+            org.mockito.ArgumentMatchers.eq("1/1/1"), org.mockito.ArgumentMatchers.eq(259),
+            org.mockito.ArgumentMatchers.eq(108),
             org.mockito.ArgumentMatchers.any());
     }
 

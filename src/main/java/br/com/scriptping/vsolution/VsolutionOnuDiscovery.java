@@ -1,6 +1,8 @@
 package br.com.scriptping.vsolution;
 
 import br.com.scriptping.fiber.OltReading;
+import br.com.scriptping.fiber.OnuChangeSession;
+import static br.com.scriptping.fiber.FiberInventory.VSOLUTION_DESCRIPTION_LIMIT;
 import br.com.scriptping.fiber.ScannedOnu;
 import br.com.scriptping.hosts.HostConnections;
 import br.com.scriptping.hosts.HostRepository;
@@ -65,6 +67,108 @@ public class VsolutionOnuDiscovery {
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 "Falha ao ler a OLT V-Solution via Telnet. O inventário anterior foi preservado.", ex);
+        }
+    }
+
+    public void changeOnu(String id, HostRepository.Credentials credentials, String port, String number,
+                          String serial, String mac, String description, java.util.function.Consumer<String> progress)
+            throws IOException {
+        try {
+            withOnuChangeSession(id, credentials, progress,
+                session -> session.change(port, number, serial, mac, description), false);
+        } catch (IOException | RuntimeException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new IOException(ex);
+        }
+    }
+
+    public void withOnuChangeSession(String id, HostRepository.Credentials credentials,
+                                     java.util.function.Consumer<String> progress, OnuChangeSession.Work work)
+            throws Exception {
+        withOnuChangeSession(id, credentials, progress, work, true);
+    }
+
+    private void withOnuChangeSession(String id, HostRepository.Credentials credentials,
+                                      java.util.function.Consumer<String> progress, OnuChangeSession.Work work,
+                                      boolean batch) throws Exception {
+        var host = hosts.target(id);
+        var connection = connections.require(host, credentials);
+        if (batch) progress.accept("Conectando via Telnet a " + host.ip() + ".");
+        try (var cli = telnet.open(host.ip(), connection, 20)) {
+            if (batch) cli.logCommands(progress);
+            String prompt = cli.enterConfiguration(connection);
+            String prefix = prompt.substring(0, prompt.length() - "(config)#".length());
+            boolean[] operational = {false};
+            work.run((port, number, serial, mac, description) -> {
+                if (!PORT.matcher("interface epon " + port).matches() || !number.matches("[0-9]{1,5}")
+                    || (description != null && !description.matches("[a-zA-Z0-9@._+-]{1," + VSOLUTION_DESCRIPTION_LIMIT + "}"))) {
+                    throw new IOException("Parâmetros inválidos para a configuração EPON.");
+                }
+                if (operational[0]) {
+                    cli.command("configure terminal", prompt);
+                    operational[0] = false;
+                }
+                String ponPrompt = prefix + "(config-pon-" + port + ")#";
+                String index = port + ":" + number;
+                var config = readConfiguration(cli, prompt);
+                cli.command("interface epon " + port, ponPrompt);
+                var current = merge(config, port, cli.command("show onu auth-info", ponPrompt)).stream()
+                    .filter(onu -> index.equals(onu.index())).findFirst();
+                try {
+                    current.orElseThrow(() -> new OnuChangeSession.SafeFailure(
+                        "A ONU já não consta nesta posição. Atualize a OLT.")).verifyIdentity(serial, mac);
+                } catch (OnuChangeSession.SafeFailure ex) {
+                    if (batch) cli.command("exit", prompt);
+                    throw ex;
+                }
+
+                try {
+                    if (description == null) {
+                        progress.accept("Removendo a autorização da ONU na porta EPON.");
+                        checked(cli, "no onu auth onuid " + number, ponPrompt);
+                    } else {
+                        progress.accept("Gravando a descrição " + description + ".");
+                        checked(cli, "onu " + number + " description " + description, ponPrompt);
+                    }
+                    cli.command("exit", prompt);
+                    var after = readConfiguration(cli, prompt);
+                    if (description == null) {
+                        cli.command("interface epon " + port, ponPrompt);
+                        if (merge(after, port, cli.command("show onu auth-info", ponPrompt)).stream()
+                                .anyMatch(onu -> index.equals(onu.index()))) {
+                            throw new IOException("A ONU continua cadastrada na porta EPON.");
+                        }
+                        cli.command("exit", prompt);
+                    } else if (!description.equals(after.descriptions().get(index))) {
+                        throw new IOException("A OLT não confirmou a descrição na configuração ativa.");
+                    }
+                    progress.accept("Salvando a configuração V-Solution.");
+                    cli.command("exit", prefix + "#");
+                    checked(cli, "write", prefix + "#");
+                } catch (IOException ex) {
+                    if (!batch) throw ex;
+                    throw new UnconfirmedDescriptionException(ex);
+                }
+                operational[0] = true;
+            });
+        }
+    }
+
+    public static final class UnconfirmedDescriptionException extends IOException {
+        private UnconfirmedDescriptionException(IOException cause) {
+            super("A configuração ativa pode ter sido alterada. Confira a OLT antes de gravar novamente.", cause);
+        }
+    }
+
+    private static Configuration readConfiguration(VsolutionTelnet.Session cli, String prompt) throws IOException {
+        return parseConfiguration(VsolutionTelnet.configuration(cli.command("show running-config", prompt)));
+    }
+
+    private static void checked(VsolutionTelnet.Session cli, String command, String prompt) throws IOException {
+        if (Pattern.compile("(?im)^\\h*(?:%|error[: ]|failed|invalid|unknown command|incomplete|permission denied)")
+                .matcher(cli.command(command, prompt)).find()) {
+            throw new IOException("A V-Solution rejeitou a alteração ou o salvamento.");
         }
     }
 

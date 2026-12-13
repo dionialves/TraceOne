@@ -33,7 +33,8 @@ public final class DigistarCli {
         private final ChannelShell channel;
         private final java.io.InputStream input;
         private final java.io.OutputStream output;
-        private final Pattern prompt;
+        private Pattern prompt;
+        private String label;
 
         public OltShell(Session session) throws Exception {
             channel = (ChannelShell) session.openChannel("shell");
@@ -43,7 +44,7 @@ public final class DigistarCli {
                 output = channel.getOutputStream();
                 channel.connect(5000);
                 String greeting = receive(channel, input, OPERATIONAL, 5).stripTrailing();
-                String label = greeting.substring(greeting.lastIndexOf('\n') + 1).strip();
+                label = greeting.substring(greeting.lastIndexOf('\n') + 1).strip();
                 prompt = Pattern.compile("(?s)(?:.*\\n)?\\h*" + Pattern.quote(label) + "\\s*$");
                 query("terminal length 0");
             } catch (Exception ex) {
@@ -55,6 +56,25 @@ public final class DigistarCli {
         public String read(String command) throws Exception {
             if (!OLT_QUERY.matcher(command).matches()) throw new IllegalArgumentException("Consulta OLT inválida.");
             return query(command);
+        }
+
+        void deleteOnu(String address, String password) throws Exception {
+            if (!address.matches("[0-9]{1,3}/[0-9]{1,3}")) throw new IOException("Posição GPON inválida.");
+            if (label.endsWith(">")) {
+                send(output, "enable");
+                receive(channel, input, PASSWORD, 5);
+                if (password == null || password.chars().anyMatch(Character::isISOControl)) {
+                    throw new IOException("Senha de programação inválida.");
+                }
+                send(output, password);
+                String greeting = receive(channel, input, PRIVILEGED, 5).stripTrailing();
+                label = greeting.substring(greeting.lastIndexOf('\n') + 1).strip();
+                prompt = Pattern.compile("(?s)(?:.*\\n)?\\h*" + Pattern.quote(label) + "\\s*$");
+            }
+            String reply = query("onu delete " + address);
+            if (Pattern.compile("(?im)^\\h*(?:%|error[: ]|failed|invalid|unknown|permission denied)").matcher(reply).find()) {
+                throw new IOException("A Digistar rejeitou a remoção da ONU.");
+            }
         }
 
         private String query(String command) throws Exception {
