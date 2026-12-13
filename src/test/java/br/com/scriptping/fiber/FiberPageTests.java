@@ -218,6 +218,41 @@ class FiberPageTests {
             org.mockito.ArgumentMatchers.any());
     }
 
+    @Test @WithMockUser
+    void cancelsLoginLinkBeforeSaving() throws Exception {
+        var validating = new java.util.concurrent.CountDownLatch(1);
+        var finishValidation = new java.util.concurrent.CountDownLatch(1);
+        var saved = new java.util.concurrent.atomic.AtomicBoolean();
+        var token = java.util.UUID.randomUUID().toString();
+        org.mockito.Mockito.doAnswer(call -> {
+            var report = call.<java.util.function.Consumer<String>>getArgument(2);
+            report.accept("Consultando o login no IXC.");
+            validating.countDown();
+            if (!finishValidation.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("A validação do teste não foi liberada.");
+            }
+            report.accept("Salvando o vínculo.");
+            saved.set(true);
+            return null;
+        }).when(inventory).linkLogin(org.mockito.ArgumentMatchers.eq(7L),
+            org.mockito.ArgumentMatchers.eq("fibra-7"), org.mockito.ArgumentMatchers.any());
+
+        var started = mvc.perform(post("/api/clients/fiber/7/login").with(csrf())
+            .param("login", "fibra-7").param("token", token)).andExpect(request().asyncStarted()).andReturn();
+        try {
+            org.assertj.core.api.Assertions.assertThat(validating.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            mvc.perform(post("/api/clients/fiber/7/login/cancel").with(csrf()).param("token", token))
+                .andExpect(status().isNoContent());
+        } finally {
+            finishValidation.countDown();
+        }
+        mvc.perform(asyncDispatch(started)).andExpect(status().isOk())
+            .andExpect(result -> org.assertj.core.api.Assertions.assertThat(
+                result.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                .contains("Vínculo cancelado."));
+        org.assertj.core.api.Assertions.assertThat(saved.get()).isFalse();
+    }
+
     @Test void streamsProvisioningResult() throws Exception {
         var started = mvc.perform(post("/api/clients/fiber/7/provisioning/unregister").with(csrf()))
             .andExpect(request().asyncStarted()).andReturn();

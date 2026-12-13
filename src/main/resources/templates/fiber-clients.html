@@ -269,7 +269,7 @@
     <tbody id="fiber-operation-preview-rows"></tbody>
   </th:block>
   <th:block th:fragment="operationActions">
-    <button th:replace="~{design-system :: modalButton('fiber-operation-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('fiber-operation-cancel', null, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton('fiber-operation-submit', null, 'Confirmar', 'check', true, false)}"></button>
   </th:block>
   <div th:fragment="powerBody" class="modal-form-sections modal-content-inset client-dialog-content">
@@ -285,34 +285,40 @@
   <th:block th:fragment="clientActions">
     <button th:if="${isAdmin}" id="fiber-client-delete" type="submit" form="fiber-client-delete-form"
             name="onu" class="system-button system-button-danger" disabled>
+      <svg th:replace="~{shell :: icon('trash')}"></svg>
       <span>Excluir</span>
     </button>
     <div class="modal-footer-actions-compact">
       <th:block th:if="${isAdmin}">
         <button type="button" id="fiber-client-description" class="system-button" data-fiber-operation="description"
                 aria-haspopup="dialog" aria-controls="fiber-operation-dialog" disabled>
+          <svg th:replace="~{shell :: icon('edit')}"></svg>
           <span>Ajustar descrição</span>
         </button>
       </th:block>
       <button th:if="${erpConfigured}" id="fiber-client-add-login" type="button"
               class="system-button" aria-haspopup="dialog" aria-controls="fiber-login-dialog"
               data-client-login data-return-focus="fiber-client-done" hidden>
+        <svg th:replace="~{shell :: icon('user')}"></svg>
         <span>Add Login</span>
       </button>
       <button th:if="${isAdmin}" type="button" id="fiber-client-authorize" class="system-button"
               data-fiber-operation="authorize" aria-haspopup="dialog" aria-controls="fiber-operation-dialog" hidden>
+        <svg th:replace="~{shell :: icon('check')}"></svg>
         <span>Autorizar</span>
       </button>
       <button th:if="${isAdmin}" type="button" id="fiber-client-unregister" class="system-button"
               data-fiber-operation="unregister" aria-haspopup="dialog" aria-controls="fiber-operation-dialog"
               hidden>
+        <svg th:replace="~{shell :: icon('plug-off')}"></svg>
         <span>Desautorizar</span>
       </button>
       <button id="fiber-client-power" type="button" class="system-button"
               aria-haspopup="dialog" aria-controls="fiber-power-dialog">
+        <svg th:replace="~{shell :: icon('activity')}"></svg>
         <span>Potência</span>
       </button>
-      <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Fechar', null, false, false)}"></button>
+      <button th:replace="~{design-system :: modalButton('fiber-client-done', null, 'Fechar', 'close', false, false)}"></button>
     </div>
   </th:block>
 </template>

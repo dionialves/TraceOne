@@ -53,7 +53,7 @@
     <p id="incident-bulk-progress" role="status"></p>
   </th:block>
   <th:block th:fragment="bulkActions">
-    <button th:replace="~{design-system :: modalButton('incident-bulk-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('incident-bulk-cancel', null, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton('incident-bulk-save', null, 'Atualizar', 'check', true, true)}"></button>
   </th:block>
 </dialog>
@@ -115,7 +115,7 @@
       </div>
   </th:block>
   <th:block th:fragment="updateActions">
-    <button th:replace="~{design-system :: modalButton('incident-dialog-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('incident-dialog-cancel', null, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton('incident-update-save', 'incident-update-save-label', 'Atualizar incidente', 'check', true, true)}"></button>
   </th:block>
 </dialog>

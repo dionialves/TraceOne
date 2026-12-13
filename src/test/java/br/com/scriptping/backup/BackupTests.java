@@ -57,6 +57,41 @@ class BackupTests {
     }
 
     @Test
+    void cancellingManualBackupInterruptsCaptureAndDoesNotSaveAFile() throws Exception {
+        var store = mock(BackupStore.class);
+        var capture = mock(BackupCapture.class);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var waiting = new java.util.concurrent.CountDownLatch(1);
+        when(store.inventory()).thenReturn(List.of(
+            new BackupStore.HostOption("1", "Switch 1", "", List.of(), true, true)));
+        when(capture.capture(eq("1"), any())).thenAnswer(call -> {
+            started.countDown();
+            waiting.await();
+            return new BackupCapture.Result("Switch 1", "Datacom", ".cfg", new byte[0], true);
+        });
+        var jobs = new BackupJobs(store, capture);
+        try {
+            var run = jobs.start("1");
+            assertThat(started.await(3, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> jobs.cancel("outro-lote")).hasMessageContaining("não encontrada");
+            jobs.cancel(run.runId());
+            long deadline = System.nanoTime() + java.time.Duration.ofSeconds(3).toNanos();
+            while (jobs.status().running() && System.nanoTime() < deadline) Thread.sleep(10);
+            assertThat(jobs.status().running()).isFalse();
+            assertThat(jobs.status().events().getLast().message()).isEqualTo("Backup cancelado");
+            verify(store, never()).insert(any(), any());
+
+            doReturn(new BackupCapture.Result("Switch 1", "Datacom", ".cfg", new byte[0], true))
+                .when(capture).capture(eq("1"), any());
+            assertThat(jobs.start("1").runId()).isNotEqualTo(run.runId());
+            verify(store, timeout(3000)).insert(eq("1"), any());
+        } finally {
+            waiting.countDown();
+            jobs.close();
+        }
+    }
+
+    @Test
     void changesHostStatusOnlyWhenSshRejectsAuthentication() throws Exception {
         var hosts = org.mockito.Mockito.mock(HostRepository.class);
         var connections = org.mockito.Mockito.mock(br.com.scriptping.hosts.HostConnections.class);

@@ -47,6 +47,9 @@ class BackupController {
         return jobs.start(input.hostId());
     }
 
+    @PostMapping("/api/backups/run/{runId}/cancel")
+    @ResponseBody BackupJobs.Status cancel(@PathVariable String runId) { return jobs.cancel(runId); }
+
     @GetMapping("/api/backups/run")
     @ResponseBody BackupJobs.Status status() { return jobs.status(); }
 

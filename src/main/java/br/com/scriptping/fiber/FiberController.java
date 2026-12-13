@@ -236,22 +236,50 @@ public class FiberController {
 
     @PostMapping(value = "/api/clients/fiber/{id}/login", produces = "application/x-ndjson")
     @ResponseBody
-    ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable long id, @RequestParam String login) {
-        return LoginLinkProgress.stream(json, Long.toString(id), progress -> inventory.linkLogin(id, login, progress));
+    ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable long id, @RequestParam String login,
+                                                     @RequestParam(required = false) UUID token,
+                                                     HttpServletRequest request) {
+        return LoginLinkProgress.stream(json, Long.toString(id), progress ->
+            withCancellation(request, id, token, "Vínculo cancelado.", check ->
+                inventory.linkLogin(id, login, message -> { check.run(); progress.accept(message); })));
     }
+
     private record ProvisioningRequest(String user, long onuId, UUID token) {}
     private final Map<ProvisioningRequest, java.util.concurrent.atomic.AtomicBoolean> provisioningRequests =
         new java.util.concurrent.ConcurrentHashMap<>();
 
-    @PostMapping("/api/clients/fiber/{id}/provisioning/cancel")
+    @PostMapping({"/api/clients/fiber/{id}/provisioning/cancel", "/api/clients/fiber/{id}/login/cancel",
+        "/api/clients/fiber/description-batch/cancel"})
     @ResponseBody
-    ResponseEntity<Void> cancelProvisioning(@PathVariable long id, @RequestParam UUID token,
-                                           HttpServletRequest request) {
-        var key = new ProvisioningRequest(request.getUserPrincipal().getName(), id, token);
+    ResponseEntity<Void> cancelProvisioning(@PathVariable(required = false) Long id, @RequestParam UUID token,
+                                            HttpServletRequest request) {
+        var key = new ProvisioningRequest(request.getUserPrincipal().getName(), id == null ? 0 : id, token);
         var cancelled = provisioningRequests.get(key);
         if (cancelled == null) return ResponseEntity.notFound().build();
         cancelled.set(true);
         return ResponseEntity.noContent().build();
+    }
+
+    private void withCancellation(HttpServletRequest request, long id, UUID token, String cancellationMessage,
+                                  java.util.function.Consumer<Runnable> operation) {
+        var key = new ProvisioningRequest(request.getUserPrincipal().getName(), id, token == null ? UUID.randomUUID() : token);
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        if (provisioningRequests.putIfAbsent(key, cancelled) != null) {
+            throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "A operação já está em andamento.");
+        }
+        try {
+            operation.accept(() -> {
+                if (cancelled.get()) throw new OperationCancelled(cancellationMessage);
+            });
+        } finally {
+            provisioningRequests.remove(key, cancelled);
+        }
+    }
+
+    private static final class OperationCancelled extends ResponseStatusException {
+        OperationCancelled(String message) {
+            super(org.springframework.http.HttpStatus.CONFLICT, message);
+        }
     }
 
     @PostMapping(value = "/api/clients/fiber/{id}/provisioning/{action}", produces = "application/x-ndjson")
@@ -272,32 +300,17 @@ public class FiberController {
             default -> throw new ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Ação inválida.");
         };
         WebAsyncUtils.getAsyncManager(request).getAsyncWebRequest().setTimeout(Duration.ofMinutes(5).toMillis());
-        var key = new ProvisioningRequest(request.getUserPrincipal().getName(), id, token == null ? UUID.randomUUID() : token);
-        return LoginLinkProgress.stream(json, Long.toString(id),
-            success,
+        return LoginLinkProgress.stream(json, Long.toString(id), success,
             "Resultado não confirmado. Confira a OLT antes de repetir a operação.",
-            progress -> {
-                var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
-                if (provisioningRequests.putIfAbsent(key, cancelled) != null) {
-                    throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT, "A operação já está em andamento.");
-                }
-                try {
-                    java.util.function.Consumer<String> report = message -> {
-                        if (cancelled.get()) {
-                            throw new ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,
-                                "Operação cancelada. Confira na OLT o resultado dos comandos já enviados.");
-                        }
-                        progress.accept(message);
-                    };
+            progress -> withCancellation(request, id, token,
+                "Operação cancelada. Confira na OLT o resultado dos comandos já enviados.", check -> {
+                    java.util.function.Consumer<String> report = message -> { check.run(); progress.accept(message); };
                     if ("authorize".equals(action)) {
                         inventory.authorizeOnu(id, name, number, mac, pon, vlan, servicePort, report);
                     } else {
                         inventory.changeProvisioning(id, "description".equals(action), report);
                     }
-                } finally {
-                    provisioningRequests.remove(key, cancelled);
-                }
-            });
+                }));
     }
 
     @PostMapping("/api/clients/fiber/description-batch/preview")
@@ -310,7 +323,8 @@ public class FiberController {
     @PostMapping(value = "/api/clients/fiber/description-batch/run", produces = "application/x-ndjson")
     @ResponseBody
     ResponseEntity<StreamingResponseBody> adjustDescriptions(
-            @RequestBody List<FiberInventory.DescriptionPreview> confirmed, HttpServletRequest request) {
+            @RequestBody List<FiberInventory.DescriptionPreview> confirmed, @RequestParam(required = false) UUID token,
+            HttpServletRequest request) {
         List<Long> ids;
         try {
             ids = confirmed.stream().map(row -> Long.parseLong(row.id())).toList();
@@ -324,7 +338,15 @@ public class FiberController {
                 "O cadastro mudou. Abra a confirmação novamente.");
         }
         WebAsyncUtils.getAsyncManager(request).getAsyncWebRequest().setTimeout(Duration.ofHours(2).toMillis());
-        return LoginLinkProgress.events(json, send -> inventory.adjustDescriptions(eligible, send::accept));
+        return LoginLinkProgress.events(json, send -> {
+            try {
+                withCancellation(request, 0, token,
+                    "Operação cancelada. Confira na OLT o resultado dos comandos já enviados.", check ->
+                        inventory.adjustDescriptions(eligible, event -> { check.run(); send.accept(event); }));
+            } catch (OperationCancelled ex) {
+                send.accept(FiberInventory.DescriptionEvent.of("cancelled", ex.getReason(), null));
+            }
+        });
     }
 
     private static void validateDescriptionSelection(List<Long> ids) {

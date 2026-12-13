@@ -1,7 +1,7 @@
 <th:block xmlns:th="http://www.thymeleaf.org">
   <th:block th:fragment="resources">
     <link th:replace="~{design-system :: progressStyles}">
-    <script src="/client-login.js?v=1" defer></script>
+    <script src="/client-login.js?v=3" defer></script>
   </th:block>
   <dialog th:fragment="modal(prefix)"
           th:replace="~{design-system :: standardModal(|${prefix}-dialog|, |${prefix}-form|, 'Vincular login',
@@ -15,7 +15,7 @@
     <section th:replace="~{design-system :: modalProgress(${prefix}, 'Progresso do vínculo')}"></section>
   </div>
   <th:block th:fragment="actions(prefix)">
-    <button th:replace="~{design-system :: modalButton(|${prefix}-cancel|, |${prefix}-cancel-label|, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton(|${prefix}-cancel|, |${prefix}-cancel-label|, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton(|${prefix}-submit|, null, 'Vincular', 'check', true, false)}"></button>
   </th:block>
 </th:block>

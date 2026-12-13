@@ -318,7 +318,7 @@
   <button id="ipam-delete" type="button" class="system-button system-button-danger" hidden>
     <svg th:replace="~{shell :: icon('trash-2')}"></svg>Excluir
   </button>
-  <button th:replace="~{design-system :: modalButton('ipam-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('ipam-cancel', null, 'Fechar', 'close', false, false)}"></button>
   <button th:replace="~{design-system :: modalButton(null, null, 'Salvar', 'check', true, false)}"></button>
 </th:block>
 <a th:fragment="hostActionLink(hostId, hostName, accessAddress)" class="system-table-link ipam-host-link"
@@ -516,7 +516,7 @@
   <tbody id="ipam-scan-rows"></tbody>
 </th:block>
 <th:block th:fragment="discoveryActions">
-  <button th:replace="~{design-system :: modalButton('ipam-scan-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('ipam-scan-cancel', null, 'Fechar', 'close', false, false)}"></button>
   <button id="ipam-scan-rules-save" type="button" class="system-button system-button-primary" hidden disabled>
     <svg th:replace="~{shell :: icon('check')}"></svg><span>Salvar</span>
   </button>

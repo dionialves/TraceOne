@@ -23,6 +23,7 @@
   const runIcons = { running: 'refresh', success: 'check-circle', error: 'error' };
   let startingRun = false;
   let activeRunId;
+  let cancellingRun = false;
   const pageSize = 50;
   let entries = [];
   let historyInventory = new Map();
@@ -239,7 +240,8 @@
     runHost.disabled = busy;
     runHost.parentElement.querySelector('.group-picker-trigger').disabled = busy;
     $('backup-run-close').disabled = busy;
-    $('backup-run-cancel').disabled = busy;
+    $('backup-run-cancel').disabled = busy && cancellingRun;
+    $('backup-run-cancel').querySelector('span').textContent = busy ? 'Cancelar' : 'Fechar';
   }
 
   function runNotice(message = '') {
@@ -253,8 +255,8 @@
     time.textContent = eventDate.format(timestamp).replace(',', '');
   }
 
-  function renderRunStatus(state, timestamp) {
-    const message = {
+  function renderRunStatus(state, timestamp, cancelled = false) {
+    const message = cancelled ? 'Backup cancelado' : {
       running: 'Backup em andamento',
       success: 'Backup concluído com sucesso',
       error: 'Falha ao realizar backup',
@@ -280,7 +282,7 @@
     const events = status.events;
     const last = events.at(-1);
     if (!last) return;
-    renderRunStatus(state, last.timestamp);
+    renderRunStatus(state, last.timestamp, !status.running && last.message === 'Backup cancelado');
     runEvents.hidden = false;
     for (const event of events.slice(runEvents.childElementCount)) {
       const item = document.createElement('li');
@@ -314,10 +316,12 @@
       renderRunEvents(status);
       runNotice();
       if (!status.running) {
+        cancellingRun = false;
         activeRunId = undefined;
         setRunBusy(false);
       }
     } else if (activeRunId) {
+      cancellingRun = false;
       activeRunId = undefined;
       setRunBusy(false);
       runStatus.hidden = true;
@@ -364,6 +368,7 @@
     event.preventDefault();
     if (!runHost.value || startingRun || activeRunId) return;
     startingRun = true;
+    cancellingRun = false;
     loading(runButton, true);
     setRunBusy(true);
     resetRunProgress();
@@ -380,16 +385,39 @@
       showStatus(status);
     } catch (error) {
       loading(runButton, false);
+      cancellingRun = false;
       setRunBusy(false);
       renderRunStatus('error', Date.now());
       runNotice(error.message);
     } finally {
       startingRun = false;
+      if (cancellingRun && activeRunId) void cancelBackup(activeRunId);
     }
   };
-  for (const button of document.querySelectorAll('#backup-text-close, #backup-text-cancel, #backup-run-close, #backup-run-cancel')) {
-    button.onclick = () => button.closest('dialog').close();
+  async function cancelBackup(runId) {
+    try {
+      await request(`/run/${encodeURIComponent(runId)}/cancel`, { method: 'POST' });
+      if (activeRunId === runId) await poll();
+    } catch (error) {
+      if (activeRunId !== runId) return;
+      cancellingRun = false;
+      setRunBusy(true);
+      runNotice(error.message);
+    }
   }
+
+  $('backup-text-close').onclick = $('backup-text-cancel').onclick = () => textDialog.close();
+  $('backup-run-close').onclick = () => runDialog.close();
+  $('backup-run-cancel').onclick = () => {
+    if (!startingRun && !activeRunId) {
+      runDialog.close();
+      return;
+    }
+    if (cancellingRun) return;
+    cancellingRun = true;
+    setRunBusy(true);
+    if (!startingRun) void cancelBackup(activeRunId);
+  };
   runDialog.addEventListener('cancel', event => {
     if (startingRun || activeRunId) event.preventDefault();
   });

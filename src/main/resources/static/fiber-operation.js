@@ -73,7 +73,8 @@
   function setBusy(value) {
     busy = value;
     close.disabled = value;
-    cancel.disabled = cancelling || (batch && value);
+    cancel.disabled = cancelling;
+    cancel.querySelector('span').textContent = value ? 'Cancelar' : 'Fechar';
     submit.disabled = value || completed || (batch && !eligible);
     for (const input of authorizationInputs) {
       input.disabled = action !== 'authorize' || value || completed;
@@ -165,7 +166,6 @@
       if (!batch) updateCount(0);
       field('targets').hidden = authorize || batch;
       renderTargets(batch ? [] : targets);
-      cancel.querySelector('span').textContent = batch ? 'Fechar' : 'Cancelar';
       setBusy(false);
       dialog.showModal();
       if (batch) loadPreview();
@@ -219,7 +219,7 @@
           description.append(reason);
         }
       }
-      setBusy(false);
+      if (!busy) setBusy(false);
     } catch (error) {
       if (!request.signal.aborted) selection.textContent = error.message;
     }
@@ -230,12 +230,18 @@
     field('counter').hidden = false;
     progress.hidden = events.hidden = false;
     dialog.classList.add('fiber-description-executing');
-    submit.hidden = true;
+    events.replaceChildren();
+    pendingLog = null;
     updateCount(0);
     setBusy(true);
     events.focus({ preventScroll: true });
+    const request = { token: operationToken(), url: '/api/clients/fiber/description-batch' };
+    activeRequest = request;
+    let interrupted = false;
     try {
-      const response = await batchRequest('run', preview);
+      const response = await batchRequest(`run?${new URLSearchParams({ token: request.token })}`, preview);
+      request.ready = true;
+      if (cancelling) void sendCancellation(request);
       if (response.status === 409) throw new Error('O cadastro mudou. Abra a confirmação novamente.');
       await readEvents(response, ({ state, message, timestamp, processed }) => {
         if (state === 'olt') {
@@ -247,16 +253,26 @@
           events.append(divider);
           if (follow) events.scrollTop = events.scrollHeight;
         } else {
-          addLog(state === 'onu' ? 'running' : state === 'finished' ? 'success' : state, message, timestamp);
+          addLog(state === 'onu' ? 'running' : state === 'finished' ? 'success' : state === 'cancelled' ? 'error' : state, message, timestamp);
           if (state === 'onu') events.lastElementChild.classList.add('fiber-description-onu-start');
         }
         if (processed != null) updateCount(processed);
+        if (state === 'cancelled') {
+          interrupted = true;
+          return false;
+        }
         if (state === 'finished') return true;
       });
     } catch (error) {
       addLog('error', error.message);
     } finally {
-      completed = true;
+      activeRequest = null;
+      completed = !interrupted;
+      if (interrupted) {
+        eligible = 0;
+        await loadPreview();
+      }
+      cancelling = false;
       setBusy(false);
       document.dispatchEvent(new Event('fiber-description-updated'));
       cancel.focus();
@@ -276,11 +292,13 @@
       dialog.close();
       return;
     }
-    if (batch || cancelling) return;
+    if (cancelling) return;
     cancelling = true;
     setBusy(true);
-    const request = activeRequest;
-    if (!request) return;
+    if (activeRequest?.ready) await sendCancellation(activeRequest);
+  }
+
+  async function sendCancellation(request) {
     try {
       const response = await cancelRequest(request);
       if (!response.ok && response.status !== 404 && activeRequest === request) {
@@ -310,10 +328,14 @@
     trigger?.focus();
   });
 
-  async function run(target, body) {
+  function operationToken() {
     const bytes = Array.from(crypto.getRandomValues(new Uint8Array(16)), value =>
       value.toString(16).padStart(2, '0')).join('');
-    const token = bytes.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+    return bytes.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
+  }
+
+  async function run(target, body) {
+    const token = operationToken();
     const request = { token, url: `/api/clients/fiber/${encodeURIComponent(target.id)}/provisioning` };
     activeRequest = request;
     const response = await fetch(`${request.url}/${action}?${new URLSearchParams({ token })}`, {
@@ -321,7 +343,8 @@
       headers: requestHeaders(),
       body,
     });
-    if (cancelling) await cancelRequest(request);
+    request.ready = true;
+    if (cancelling) void sendCancellation(request);
     return readEvents(response, ({ state, message, timestamp }) => {
       addLog(state, message, timestamp);
       if (state === 'error' || state === 'success') return state === 'success';
@@ -399,8 +422,13 @@
     if (descriptionUpdated) document.dispatchEvent(new Event('fiber-description-updated'));
     if (cancelling) {
       cancelling = false;
+      completed = successes === targets.length;
+      if (body && !completed) {
+        authorization.hidden = false;
+        field('targets').hidden = true;
+      }
       setBusy(false);
-      dialog.close();
+      cancel.focus();
       return;
     }
     const failures = processed - successes;

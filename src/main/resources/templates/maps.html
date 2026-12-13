@@ -111,7 +111,7 @@
         <small id="create-name-error"></small></label>
     </div>
     <th:block th:fragment="createActions">
-      <button th:replace="~{design-system :: modalButton('cancel-create', null, 'Cancelar', 'close', false, false)}"></button>
+      <button th:replace="~{design-system :: modalButton('cancel-create', null, 'Fechar', 'close', false, false)}"></button>
       <button th:replace="~{design-system :: modalButton('submit-create', 'submit-create-label', 'Criar mapa', 'plus', true, false)}"></button>
     </th:block>
   </dialog>
@@ -151,7 +151,7 @@
       </div>
     </div>
     <th:block th:fragment="mapActions">
-      <button th:replace="~{design-system :: modalButton('close-map', null, 'Cancelar', 'close', false, false)}"></button>
+      <button th:replace="~{design-system :: modalButton('close-map', null, 'Fechar', 'close', false, false)}"></button>
       <button th:replace="~{design-system :: modalButton(null, null, 'Salvar', 'check', true, false)}"></button>
     </th:block>
   </dialog>
@@ -200,7 +200,7 @@
     </div>
     <th:block th:fragment="linkActions">
       <button type="button" id="delete-link" class="system-button system-button-danger"><svg th:replace="~{shell :: icon('trash')}"></svg>Excluir</button>
-      <button th:replace="~{design-system :: modalButton('cancel-link', null, 'Cancelar', 'close', false, false)}"></button>
+      <button th:replace="~{design-system :: modalButton('cancel-link', null, 'Fechar', 'close', false, false)}"></button>
       <button th:replace="~{design-system :: modalButton('save-link', 'save-link-label', 'Salvar', 'check', true, false)}"></button>
     </th:block>
   </dialog>
@@ -321,7 +321,7 @@
     </div>
     <th:block th:fragment="elementActions">
       <button type="button" id="remove" class="system-button system-button-danger"><svg th:replace="~{shell :: icon('trash-2')}"></svg>Excluir</button>
-      <button th:replace="~{design-system :: modalButton('cancel-element', null, 'Cancelar', 'close', false, false)}"></button>
+      <button th:replace="~{design-system :: modalButton('cancel-element', null, 'Fechar', 'close', false, false)}"></button>
       <button th:replace="~{design-system :: modalButton(null, null, 'Salvar', 'check', true, false)}"></button>
     </th:block>
   </dialog>

@@ -17,7 +17,7 @@
   <script src="/shell.js" defer></script>
   <script src="/multi-picker.js?v=20261204-clear-search" defer></script>
   <script src="/group-picker.js" defer></script>
-  <script src="/backup.js?v=shared-progress-20261203-swos" defer></script>
+  <script src="/backup.js?v=cancel-backup" defer></script>
 </head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('backup')}"></aside>
@@ -72,7 +72,7 @@
   </th:block>
   <th:block th:fragment="previewActions">
     <button id="backup-delete" class="system-button system-button-danger" type="button"><svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span></button>
-    <button th:replace="~{design-system :: modalButton('backup-text-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('backup-text-cancel', null, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton('backup-copy', null, 'Copiar texto', 'copy', false, false)}"></button>
     <button id="backup-download" type="button" class="system-button system-button-primary"><svg th:replace="~{shell :: icon('download')}"></svg>Baixar backup</button>
   </th:block>
@@ -87,7 +87,7 @@
     <section th:replace="~{design-system :: modalProgress('backup-run', 'Progresso do backup')}"></section>
   </div>
   <th:block th:fragment="runActions">
-    <button th:replace="~{design-system :: modalButton('backup-run-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('backup-run-cancel', null, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton('backup-run-submit', null, 'Backup', 'download', true, true)}"></button>
   </th:block>
 </th:block>

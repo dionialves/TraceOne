@@ -45,7 +45,7 @@
     $('user-role').value = user?.role || 'USER'; $('user-error').textContent = '';
     $('user-reset').hidden = !user; $('user-code-panel').hidden = true; $('user-code').textContent = '';
     $('user-code-status').textContent = ''; $('user-reset-confirm').hidden = true;
-    $('user-save').hidden = false; $('user-cancel-label').textContent = 'Cancelar';
+    $('user-save').hidden = false;
     for (const field of form.querySelectorAll('input, select')) {
       field.disabled = false;
       if (field.tagName === 'INPUT') field.readOnly = false;
@@ -68,7 +68,6 @@
     $('user-role').value = data.user.role;
     $('user-code').textContent = data.activationCode; $('user-code-panel').hidden = false;
     $('user-reset-confirm').hidden = true; $('user-reset').hidden = true; $('user-save').hidden = true;
-    $('user-cancel-label').textContent = 'Fechar';
     for (const field of form.querySelectorAll('input')) field.readOnly = true;
     $('user-role').disabled = true;
     $('user-cancel').focus();

@@ -108,7 +108,7 @@
   <button th:if="${isAdmin}" id="radio-client-delete" type="button" class="system-button system-button-danger">
     <svg th:replace="~{shell :: icon('trash')}"></svg><span>Excluir</span>
   </button>
-  <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('radio-cancel', null, 'Fechar', 'close', false, false)}"></button>
   <button th:if="${erpConfigured}" id="radio-client-add-login" type="button"
           class="system-button system-button-primary" aria-haspopup="dialog" aria-controls="radio-login-dialog"
           data-client-login data-return-focus="radio-cancel" hidden>
@@ -191,7 +191,7 @@
   </section>
 </div>
 <th:block th:fragment="collectionActions">
-  <button th:replace="~{design-system :: modalButton('radio-collection-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('radio-collection-cancel', null, 'Fechar', 'close', false, false)}"></button>
 </th:block>
 </dialog>
 <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>

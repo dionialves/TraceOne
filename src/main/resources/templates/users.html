@@ -6,7 +6,7 @@
   <title>Usuários • TraceOne</title><link rel="icon" href="/favicon.svg">
   <th:block th:replace="~{design-system :: base}"></th:block><link rel="stylesheet" href="/availability.css?v=20261127-table-states">
   <th:block th:replace="~{design-system :: filters}"></th:block><th:block th:replace="~{design-system :: layout}"></th:block><th:block th:replace="~{design-system :: actions}"></th:block><th:block th:replace="~{design-system :: dialogStyles}"></th:block><link rel="stylesheet" href="/users.css?v=20261208-filter-width">
-  <script src="/shell.js?v=20261129-submenu" defer></script><script src="/users.js?v=20261127-table-states" defer></script>
+  <script src="/shell.js?v=20261129-submenu" defer></script><script src="/users.js?v=20261213-close-label" defer></script>
 </head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('users')}"></aside>
@@ -46,7 +46,7 @@
 </th:block>
 <th:block th:fragment="userDialogFooter">
 <button id="user-reset" class="system-button" type="button" hidden><svg th:replace="~{shell :: icon('refresh')}"></svg><span>Redefinir senha</span></button>
-<button th:replace="~{design-system :: modalButton('user-cancel', 'user-cancel-label', 'Cancelar', 'close', false, false)}"></button>
+<button th:replace="~{design-system :: modalButton('user-cancel', 'user-cancel-label', 'Fechar', 'close', false, false)}"></button>
 <button th:replace="~{design-system :: modalButton('user-save', null, 'Salvar', 'check', true, false)}"></button>
 </th:block>
 </th:block>

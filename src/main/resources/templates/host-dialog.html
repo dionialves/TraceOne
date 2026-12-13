@@ -92,7 +92,7 @@
   <th:block th:fragment="hostActions">
     <button id="host-delete" class="system-button system-button-danger" type="button" hidden><svg th:replace="~{shell :: icon('trash-2')}"></svg>Excluir host</button><button id="host-auth-test" type="button" class="system-button" hidden><svg th:replace="~{shell :: icon('refresh')}"></svg>Testar conexão</button>
     <button id="host-clone" type="button" class="system-button" hidden><svg th:replace="~{shell :: icon('copy')}"></svg>Clonar host</button>
-    <button th:replace="~{design-system :: modalButton('host-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('host-cancel', null, 'Fechar', 'close', false, false)}"></button>
     <button th:replace="~{design-system :: modalButton('host-save', 'host-save-label', 'Salvar', 'check', true, false)}"></button>
   </th:block>
 </dialog>
@@ -114,7 +114,7 @@
   </div>
   <th:block th:fragment="hostDeleteActions">
     <button id="host-delete-confirm" type="button" class="system-button system-button-danger"><svg th:replace="~{shell :: icon('trash-2')}"></svg><span id="host-delete-label">Excluir no Zabbix</span></button>
-    <button th:replace="~{design-system :: modalButton('host-delete-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('host-delete-cancel', null, 'Fechar', 'close', false, false)}"></button>
   </th:block>
 </dialog>
 </th:block>

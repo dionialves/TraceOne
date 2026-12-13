@@ -21,6 +21,41 @@ class BackupJobs {
         Executors.newSingleThreadExecutor(Thread.ofVirtual().name("equipment-backup").factory());
     private volatile Status status = new Status(false, 0, 0, 0, List.of(), null, List.of());
 
+    private ManualRun manualRun;
+
+    private static final class ManualRun {
+        private final String id;
+        private volatile boolean cancelled;
+        private Thread thread;
+        private boolean saving;
+
+        private ManualRun(String id) { this.id = id; }
+
+        synchronized void attach() { thread = Thread.currentThread(); }
+        synchronized void detach() { thread = null; }
+
+        synchronized boolean beginSave() {
+            if (cancelled) return false;
+            saving = true;
+            return true;
+        }
+
+        synchronized void cancel() {
+            if (saving) return;
+            cancelled = true;
+            if (thread != null) thread.interrupt();
+        }
+    }
+
+    synchronized Status cancel(String runId) {
+        var current = status;
+        if (!runId.equals(current.runId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Execução de backup não encontrada.");
+        }
+        if (current.running() && manualRun != null && runId.equals(manualRun.id)) manualRun.cancel();
+        return current;
+    }
+
     record Failure(String host, String message) {}
     record Event(long timestamp, String message) {}
     record Status(boolean running, int total, int completed, int saved, List<Failure> failures,
@@ -55,13 +90,18 @@ class BackupJobs {
         var events = new ArrayList<Event>();
         if (runId != null) events.add(new Event(System.currentTimeMillis(), "Iniciando backup"));
         var started = new Status(true, targets.size(), 0, 0, List.of(), runId, List.copyOf(events));
+        var manual = runId == null ? null : new ManualRun(runId);
+        manualRun = manual;
         status = started;
         try {
             worker.execute(() -> {
                 try {
-                    run(targets, runId, events, detail -> {});
+                    if (manual != null) manual.attach();
+                    run(targets, runId, events, detail -> {}, manual);
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
+                } finally {
+                    if (manual != null) manual.detach();
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException ex) {
@@ -79,7 +119,7 @@ class BackupJobs {
             if (targets.isEmpty()) return new Status(false, 0, 0, 0, List.of(), null, List.of());
             status = new Status(true, targets.size(), 0, 0, List.of(), null, List.of());
         }
-        return run(targets, null, new ArrayList<>(), report);
+        return run(targets, null, new ArrayList<>(), report, null);
     }
 
     private void requireIdle() {
@@ -93,7 +133,7 @@ class BackupJobs {
     }
 
     private Status run(List<BackupStore.HostOption> targets, String runId, List<Event> events,
-                       Consumer<Detail> report) throws InterruptedException {
+                       Consumer<Detail> report, ManualRun manual) throws InterruptedException {
         Consumer<String> progress = message -> {
             if (runId == null) return;
             events.add(new Event(System.currentTimeMillis(), message));
@@ -110,20 +150,21 @@ class BackupJobs {
                 report.accept(new Detail(target.id(), target.name(), "PENDING", "Aguardando backup."));
             }
             for (var target : targets) {
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                if (Thread.currentThread().isInterrupted() || (manual != null && manual.cancelled)) throw new InterruptedException();
                 report.accept(new Detail(target.id(), target.name(), "RUNNING", "Coletando configuração."));
                 String failure = null;
                 try {
                     if (!target.ready()) throw new IOException("Configure e valide a autenticação do host.");
                     var result = capture.capture(target.id(), progress);
+                    if (manual != null && !manual.beginSave()) throw new InterruptedException();
                     progress.accept("Salvando backup");
                     store.insert(target.id(), result);
                     progress.accept("Backup concluído com sucesso");
                     saved++;
                 } catch (InterruptedException ex) {
-                    progress.accept("Backup interrompido");
                     throw ex;
                 } catch (Exception ex) {
+                    if (manual != null && manual.cancelled) throw new InterruptedException();
                     LOGGER.warn("Backup failed for host {} ({})", target.id(), ex.getClass().getSimpleName());
                     failure = ex.getClass() == IOException.class && ex.getMessage() != null
                         ? ex.getMessage() : "Falha ao coletar ou armazenar a configuração.";
@@ -134,6 +175,9 @@ class BackupJobs {
                 report.accept(new Detail(target.id(), target.name(), failure == null ? "COMPLETED" : "FAILED",
                     failure == null ? "Backup salvo." : failure));
             }
+        } catch (InterruptedException ex) {
+            progress.accept(manual != null && manual.cancelled ? "Backup cancelado" : "Backup interrompido");
+            throw ex;
         } finally {
             finished = new Status(false, targets.size(), completed, saved, List.copyOf(failures), runId, List.copyOf(events));
             status = finished;

@@ -79,7 +79,7 @@
 </th:block>
 <th:block th:fragment="scheduleActions">
 <button id="schedule-delete" type="button" class="system-button system-button-danger" hidden><svg th:replace="~{shell :: icon('trash')}"></svg>Excluir</button>
-<button id="schedule-cancel" type="button" class="system-button"><svg th:replace="~{shell :: icon('close')}"></svg>Cancelar</button>
+<button id="schedule-cancel" type="button" class="system-button"><svg th:replace="~{shell :: icon('close')}"></svg>Fechar</button>
 <button id="schedule-run" type="button" class="system-button"><svg th:replace="~{shell :: icon('play')}"></svg>Executar agora</button>
 <button id="schedule-save" form="schedule-form" type="submit" class="system-button system-button-primary"><svg th:replace="~{shell :: icon('check')}"></svg>Salvar</button>
 </th:block>
@@ -120,7 +120,7 @@
 </th:block>
 <th:block th:fragment="deleteActions">
 <button id="delete-confirm" type="button" class="system-button system-button-danger"><svg th:replace="~{shell :: icon('trash')}"></svg>Excluir agendamento</button>
-<button th:replace="~{design-system :: modalButton('delete-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+<button th:replace="~{design-system :: modalButton('delete-cancel', null, 'Fechar', 'close', false, false)}"></button>
 </th:block>
 <div th:fragment="cronField(key, label, min, max, range, icon)" class="schedule-cron-field"
                role="group" th:attr="aria-labelledby=|schedule-${key}-label|">
