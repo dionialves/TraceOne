@@ -76,7 +76,7 @@
     close.disabled = value;
     cancel.disabled = cancelling;
     cancel.querySelector('span').textContent = value ? 'Cancelar' : 'Fechar';
-    submit.disabled = value || completed || (batch && !eligible);
+    submit.disabled = submit.hidden || value || completed || (batch && !eligible);
     for (const input of authorizationInputs) {
       input.disabled = action !== 'authorize' || input.parentElement.hidden || value || completed;
     }
@@ -84,13 +84,13 @@
     submit.setAttribute('aria-busy', String(value));
   }
 
-  function makeTarget(id, { fiberOlt, fiberPosition, fiberIdentifier }) {
+  function makeTarget(id, { fiberOlt, fiberPosition, fiberIdentifier, fiberManufacturer }) {
     const fields = [
       ['OLT', fiberOlt],
       ['PON / Número', fiberPosition],
       ['Login / MAC', fiberIdentifier],
     ];
-    return { id, fields };
+    return { id, fields, manufacturer: fiberManufacturer?.toLowerCase() };
   }
 
   function renderTargets(entries) {
@@ -123,7 +123,8 @@
         : [makeTarget(button.dataset.fiberId, button.dataset)];
       if (!targets[0]?.id) return;
 
-      batch = rename && targets.length > 1;
+      const unsupported = rename && targets.every(target => target.manufacturer === 'digistar');
+      batch = rename && targets.length > 1 && !unsupported;
       eligible = 0;
       preview = [];
       dialog.classList.toggle('fiber-description-batch', batch);
@@ -134,7 +135,7 @@
       else events.removeAttribute('tabindex');
       field('meter').setAttribute('aria-labelledby', batch
         ? 'fiber-operation-progress-label fiber-operation-count' : 'fiber-operation-count');
-      submit.hidden = false;
+      submit.hidden = unsupported;
       submit.querySelector('svg').toggleAttribute('hidden', batch);
       cancel.querySelector('svg').toggleAttribute('hidden', batch);
       completed = refresh = cancelling = false;
@@ -149,18 +150,25 @@
         unregister: 'Descadastrar ONU',
       }[action];
       field('summary').hidden = !rename || batch;
-      field('summary').textContent = rename
-        ? 'A descrição na OLT será ajustada conforme o login vinculado.'
-        : '';
+      field('summary').textContent = unsupported
+        ? 'O ajuste de descrição não é suportado pela Digistar.'
+        : 'A descrição na OLT será ajustada conforme o login vinculado.';
       if (authorize) {
-        const epon = button.dataset.fiberManufacturer?.toLowerCase() === 'v-solution';
+        const manufacturer = button.dataset.fiberManufacturer?.toLowerCase();
+        const epon = manufacturer === 'v-solution';
+        const digistar = manufacturer === 'digistar';
         const input = (key) => authorizationInputs.find((item) => item.name === key);
+        input('name').parentElement.hidden = digistar;
+        input('mac').maxLength = digistar ? 64 : 32;
         input('name').maxLength = epon ? 16 : 64;
         input('mac').labels[0].textContent = epon ? 'MAC:' : 'MAC / Serial GPON:';
-        input('pon').placeholder = epon ? '0/1' : '1/1/1';
-        input('pon').pattern = epon ? '[0-9]{1,3}/[0-9]{1,3}' : '[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,3}';
+        input('pon').placeholder = digistar ? '1' : epon ? '0/1' : '1/1/1';
+        input('pon').pattern = digistar ? '[0-9]{1,3}' : epon ? '[0-9]{1,3}/[0-9]{1,3}' : '[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,3}';
         input('number').parentElement.hidden = epon;
-        input('servicePort').parentElement.hidden = epon;
+        input('number').min = digistar ? 1 : 0;
+        input('number').max = digistar ? 128 : 9999;
+        input('servicePort').parentElement.hidden = epon || digistar;
+        input('gemPort').parentElement.hidden = !digistar;
         field('selected-olt').textContent = [button.dataset.fiberOlt, button.dataset.fiberManufacturer]
           .filter(Boolean).join(' · ');
       }
@@ -173,12 +181,12 @@
       }
       field('counter').hidden = true;
       if (!batch) updateCount(0);
-      field('targets').hidden = authorize || batch;
-      renderTargets(batch ? [] : targets);
+      field('targets').hidden = authorize || batch || unsupported;
+      renderTargets(batch || unsupported ? [] : targets);
       setBusy(false);
       dialog.showModal();
       if (batch) loadPreview();
-      (authorize ? authorizationInputs[0] : cancel).focus();
+      (authorize ? authorizationInputs.find(input => !input.disabled) : cancel).focus();
     });
   }
 
@@ -383,7 +391,7 @@
 
   field('form').addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || completed) return;
+    if (submit.hidden || busy || completed) return;
     if (batch) {
       if (eligible) await runBatch();
       return;

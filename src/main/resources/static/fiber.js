@@ -236,11 +236,11 @@
         const login = details.onu.erpLogin || '';
         for (const button of operationButtons) {
           const authorize = button.dataset.fiberOperation === 'authorize';
-          button.hidden = authorize && !['datacom', 'v-solution'].includes(manufacturer);
+          button.hidden = authorize && !['datacom', 'digistar', 'v-solution'].includes(manufacturer);
           button.disabled = false;
+          button.dataset.fiberManufacturer = row.dataset.fiberManufacturer || '';
           if (authorize) {
             const { index, pon, description, mac, serialNumber, vlan } = details.onu;
-            button.dataset.fiberManufacturer = row.dataset.fiberManufacturer;
             button.dataset.fiberName = manufacturer === 'v-solution' ? (description || login).slice(0, 16) : description || login;
             button.dataset.fiberNumber = pon && index?.startsWith(pon + ':') ? index.slice(pon.length + 1) : '';
             button.dataset.fiberMac = (manufacturer === 'v-solution' ? mac : serialNumber || mac) || '';
@@ -330,8 +330,9 @@
       selectAll.checked = selected > 0 && selected === boxes.length;
       selectAll.indeterminate = selected > 0 && selected < boxes.length;
       deleteButton.disabled = selected === 0;
-      descriptionButton.disabled = selected === 0 || (selected === 1
-        && checked[0].closest('tr').dataset.fiberDescription !== 'true');
+      const single = selected === 1 ? checked[0].closest('tr').dataset : null;
+      descriptionButton.disabled = selected === 0 || (single !== null && single.fiberDescription !== 'true'
+        && single.fiberManufacturer?.toLowerCase() !== 'digistar');
     }
 
     function syncPage() {

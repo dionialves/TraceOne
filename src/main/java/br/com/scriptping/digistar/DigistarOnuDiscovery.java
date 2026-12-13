@@ -18,6 +18,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Component
 public class DigistarOnuDiscovery {
+    public static final int MIN_GEM_PORT = 501;
     private static final Pattern PORT = Pattern.compile("(?im)^\\h*gpon-([0-9]{1,3})\\h+(?:up|down)\\h+(?:up|down)\\b");
     private static final Pattern OPTICAL_MODULE = Pattern.compile(
         "(?im)^\\h*gpon-([0-9]{1,3})\\h+-?[0-9.]+\\h*c\\h+[0-9.]+\\h*v\\b");
@@ -28,7 +29,7 @@ public class DigistarOnuDiscovery {
     private static final Pattern STATUS = Pattern.compile(
         "(?im)^\\h*([0-9]+/[0-9]+)\\h+UP\\h+(?:Enabled|Disabled)\\h+(?:-?[0-9.,]+\\h+dBm|N/A|-)\\h+(-?[0-9.,]+)\\h+dBm\\b");
     private static final Pattern BRIDGE_VLAN = Pattern.compile(
-        "(?im)^\\h*([0-9]{1,4})\\h+[^\\r\\n]*?\\h+Downlink\\h+\\S+\\h+gpononu/([0-9]{1,3})/([0-9]{1,3})(?=\\h|$)");
+        "(?im)^\\h*([0-9]{1,4})\\h+[^\\r\\n]*?\\h+Downlink\\h+(\\S+)\\h+gpononu/([0-9]{1,3})/([0-9]{1,3})(?=\\h|$)");
     private static final Pattern MODEL = Pattern.compile("(?i)\\bDOLT[- ]?([0-9]{4,5})\\b");
     private final Semaphore slots = new Semaphore(2);
     private final HostRepository hosts;
@@ -75,19 +76,100 @@ public class DigistarOnuDiscovery {
         if (!port.matches("[0-9]{1,3}") || !number.matches("[0-9]{1,3}")) throw new IOException("Posição GPON inválida.");
         var host = hosts.target(id);
         var connection = settings.requireSsh(host, credentials);
-        try (var link = ssh.connect(host.ip(), connection); var cli = link.digistarOlt()) {
-            var current = onus(port, cli.read("onu showall " + port), cli.read("onu show " + port)).stream()
-                .filter(onu -> number.equals(onu.number())).findFirst()
-                .orElseThrow(() -> new IOException("A ONU já não consta nesta posição. Atualize a OLT."));
-            current.verifyIdentity(serial, mac);
+        try (var link = ssh.connect(host.ip(), connection); var cli = link.digistarOlt(progress)) {
+            var current = readPort(cli, port).stream().filter(onu -> number.equals(onu.number())).findFirst();
+            if (current.isEmpty()) {
+                progress.accept("A ONU já está desautorizada nesta posição na Digistar.");
+                return;
+            }
+            current.get().verifyIdentity(serial, mac);
+            String bridgeTable = cli.read("bridge show");
+            validateBridgeTable(bridgeTable);
+            var bridges = onuBridges(bridgeTable, port, number);
+            for (String bridge : bridges) {
+                cli.deleteBridge(bridge, connection.password());
+            }
             progress.accept("Removendo a ONU na Digistar.");
             cli.deleteOnu(port + "/" + number, connection.password());
-            progress.accept("Conferindo os IDs provisionados na porta GPON.");
-            if (onus(port, cli.read("onu showall " + port), cli.read("onu show " + port)).stream()
-                    .anyMatch(onu -> number.equals(onu.number()))) {
-                throw new IOException("A ONU continua cadastrada na porta GPON.");
-            }
         }
+    }
+
+    public OptionalInt authorizeOnu(String id, HostRepository.Credentials credentials, String port, Integer number,
+                            String serial, Integer gemPort, int vlan, java.util.function.Consumer<String> progress) throws Exception {
+        var host = hosts.target(id);
+        var connection = settings.requireSsh(host, credentials);
+        try (var link = ssh.connect(host.ip(), connection); var cli = link.digistarOlt(progress)) {
+            var provisioned = readPort(cli, port);
+            var existing = provisioned.stream().filter(onu -> serial.equalsIgnoreCase(onu.serialNumber())).findFirst();
+            var occupied = new HashSet<Integer>();
+            for (var onu : provisioned) occupied.add(Integer.parseInt(onu.number()));
+
+            int selected;
+            if (existing.isPresent()) {
+                selected = Integer.parseInt(existing.get().number());
+                if (number != null && number != selected) {
+                    throw new IOException("A ONU já está autorizada na posição " + port + "/" + selected + ".");
+                }
+            } else if (number != null) {
+                if (occupied.contains(number)) throw new IOException("A posição informada está ocupada por outra ONU.");
+                selected = number;
+            } else {
+                selected = java.util.stream.IntStream.rangeClosed(1, 128)
+                    .filter(candidate -> !occupied.contains(candidate)).findFirst()
+                    .orElseThrow(() -> new IOException("A PON Digistar não tem números de ONU livres."));
+            }
+
+            String bridgeTable = existing.isPresent() || gemPort == null ? cli.read("bridge show") : null;
+            if (existing.isPresent()) {
+                validateBridgeTable(bridgeTable);
+                var bridges = onuBridges(bridgeTable, port, Integer.toString(selected));
+                boolean matchingBridge = bridges.stream().anyMatch(name -> {
+                    String[] parts = name.split("-");
+                    return Integer.toString(vlan).equals(parts[4])
+                        && (gemPort == null || Integer.toString(gemPort).equals(parts[3]));
+                });
+                if (matchingBridge) {
+                    progress.accept("A ONU já está autorizada na posição " + port + "/" + selected
+                        + " com a bridge solicitada.");
+                    return OptionalInt.empty();
+                }
+                if (!bridges.isEmpty()) {
+                    throw new IOException("A ONU já está autorizada com uma bridge diferente da solicitada.");
+                }
+            }
+
+            int selectedGem = gemPort != null ? gemPort : freeGemPort(port, bridgeTable);
+            if (existing.isEmpty()) cli.setOnu(port + "/" + selected, serial, connection.password());
+            cli.addBridge(port, selected, selectedGem, vlan, connection.password());
+            return OptionalInt.of(selected);
+        }
+    }
+
+    public String readOpticalPower(String id, HostRepository.Credentials credentials, String port, String number,
+                                   String serial, String mac) {
+        if (!port.matches("[0-9]{1,3}") || !number.matches("[0-9]{1,3}")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Posição GPON inválida. Atualize a OLT.");
+        }
+        var host = hosts.target(id);
+        try (var link = ssh.connect(host.ip(), settings.requireSsh(host, credentials)); var cli = link.digistarOlt()) {
+            findAt(cli, port, number).verifyIdentity(serial, mac);
+            return cli.read("onu status " + port + "/" + number);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Consulta de potência interrompida.", ex);
+        } catch (Exception ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                ex instanceof IOException ? ex.getMessage() : "Não foi possível consultar a potência na OLT Digistar.", ex);
+        }
+    }
+
+    private static List<ScannedOnu> readPort(DigistarCli.OltShell cli, String port) throws Exception {
+        return onus(port, cli.read("onu showall " + port), cli.read("onu show " + port));
+    }
+
+    private static ScannedOnu findAt(DigistarCli.OltShell cli, String port, String number) throws Exception {
+        return readPort(cli, port).stream().filter(onu -> number.equals(onu.number())).findFirst()
+            .orElseThrow(() -> new IOException("ONU não encontrada na posição informada. Atualize a OLT."));
     }
 
     private static ResponseStatusException failed(Exception cause) {
@@ -143,13 +225,26 @@ public class DigistarOnuDiscovery {
         return new OltReading(List.copyOf(result), ports.size(), model, active.size(), List.copyOf(ports));
     }
 
+    static Set<String> onuBridges(String output, String port, String number) {
+        var names = new LinkedHashSet<String>();
+        String prefix = "gpon-" + port + "-" + number + "-";
+        var row = BRIDGE_VLAN.matcher(output);
+        while (row.find()) {
+            String name = row.group(2);
+            if (name.startsWith(prefix) && DigistarCli.BRIDGE_NAME.matcher(name).matches()) {
+                names.add(name);
+            }
+        }
+        return names;
+    }
+
     static Map<String, String> bridgeVlans(String output) {
         var byOnu = new HashMap<String, SortedSet<Integer>>();
         var row = BRIDGE_VLAN.matcher(output);
         while (row.find()) {
             int vlan = Integer.parseInt(row.group(1));
             if (vlan < 1 || vlan > 4094) continue;
-            String index = row.group(2) + ":" + row.group(3);
+            String index = row.group(3) + ":" + row.group(4);
             byOnu.computeIfAbsent(index, ignored -> new TreeSet<>()).add(vlan);
         }
         var result = new HashMap<String, String>();
@@ -158,20 +253,54 @@ public class DigistarOnuDiscovery {
         return result;
     }
 
-    static List<ScannedOnu> onus(String port, String table, String availability) throws IOException {
+    private static void validateBridgeTable(String output) throws IOException {
+        if (!Pattern.compile("(?im)^\\h*VLAN\\b[^\\r\\n]*\\bBRIDGE\\b").matcher(output).find()) {
+            throw new IOException("Tabela de bridges Digistar inválida.");
+        }
+    }
+
+    static int freeGemPort(String port, String output) throws IOException {
+        validateBridgeTable(output);
+        var used = new HashSet<Integer>();
+        var row = BRIDGE_VLAN.matcher(output);
+        while (row.find()) {
+            if (!port.equals(row.group(3))) continue;
+            String name = row.group(2);
+            if (!DigistarCli.BRIDGE_NAME.matcher(name).matches()) {
+                throw new IOException("Não foi possível identificar a GEM Port da bridge " + name + ".");
+            }
+            used.add(Integer.parseInt(name.split("-")[3]));
+        }
+        int candidate = MIN_GEM_PORT;
+        while (used.contains(candidate)) candidate++;
+        return candidate;
+    }
+
+    private static Set<String> freeOnuIds(String port, String availability) throws IOException {
         var free = FREE_HEADER.matcher(availability);
         if (!free.find() || !free.group(1).equals(port)) throw new IOException("Lista de IDs livres Digistar inválida.");
-        var allocated = new HashSet<String>();
-        for (int i = 1; i <= 128; i++) allocated.add(Integer.toString(i));
+        var ids = new HashSet<String>();
         for (String line : availability.substring(free.end()).lines().map(String::strip).toList()) {
             if (line.matches("(?i)^Link\\h+[0-9]+\\h*:.*")) break;
             if (line.isBlank()) continue;
             if (!line.matches("[0-9]+(?:\\h+[0-9]+)*")) throw new IOException("Lista de IDs livres Digistar incompleta.");
             for (String id : line.split("\\h+")) {
-                if (!allocated.remove(id)) throw new IOException("ID livre Digistar inválido.");
+                if (!id.matches("[1-9][0-9]{0,2}") || Integer.parseInt(id) > 128 || !ids.add(id)) {
+                    throw new IOException("ID livre Digistar inválido.");
+                }
             }
         }
 
+        return ids;
+    }
+
+    static List<ScannedOnu> onus(String port, String table, String availability) throws IOException {
+        var free = freeOnuIds(port, availability);
+        var allocated = new HashSet<String>();
+        for (int i = 1; i <= 128; i++) {
+            String id = Integer.toString(i);
+            if (!free.contains(id)) allocated.add(id);
+        }
         var header = ONU_HEADER.matcher(table);
         boolean hasHeader = header.find();
         if (!hasHeader && !allocated.isEmpty()) throw new IOException("Cabeçalho da lista de ONUs Digistar ausente.");

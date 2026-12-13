@@ -364,6 +364,7 @@ public class FiberController {
                                                             @RequestParam(required = false) String pon,
                                                             @RequestParam(required = false) Integer vlan,
                                                             @RequestParam(required = false) Integer servicePort,
+                                                            @RequestParam(required = false) Integer gemPort,
                                                             HttpServletRequest request) {
         String success = switch (action) {
             case "authorize" -> "ONU autorizada na OLT.";
@@ -378,7 +379,7 @@ public class FiberController {
                 "Operação cancelada. Confira na OLT o resultado dos comandos já enviados.", check -> {
                     java.util.function.Consumer<String> report = message -> { check.run(); progress.accept(message); };
                     if ("authorize".equals(action)) {
-                        inventory.authorizeOnu(id, name, number, mac, pon, vlan, servicePort, report, check);
+                        inventory.authorizeOnu(id, name, number, mac, pon, vlan, servicePort, gemPort, report, check);
                     } else {
                         inventory.changeProvisioning(id, "description".equals(action), report);
                     }

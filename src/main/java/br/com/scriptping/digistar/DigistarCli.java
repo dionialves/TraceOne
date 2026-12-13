@@ -26,6 +26,8 @@ public final class DigistarCli {
 
     private DigistarCli() {}
 
+    static final Pattern BRIDGE_NAME = Pattern.compile("gpon-[0-9]{1,3}-[0-9]{1,3}-[0-9]+-[0-9]+");
+
     private static final Pattern OLT_QUERY = Pattern.compile(
         "port status|bridge show|olt show all|show version|onu show(?:all)? [0-9]{1,3}|onu status [0-9]{1,3}/[0-9]{1,3}");
 
@@ -66,7 +68,30 @@ public final class DigistarCli {
 
         void deleteOnu(String address, String password) throws Exception {
             if (!address.matches("[0-9]{1,3}/[0-9]{1,3}")) throw new IOException("Posição GPON inválida.");
+            enable(password);
+            write("onu delete " + address, "remoção da ONU");
+        }
+
+        void deleteBridge(String name, String password) throws Exception {
+            if (!BRIDGE_NAME.matcher(name).matches()) throw new IOException("Nome de bridge Digistar inválido.");
+            enable(password);
+            write("bridge delete " + name, "remoção da bridge " + name);
+        }
+
+        void setOnu(String address, String serial, String password) throws Exception {
+            enable(password);
+            write("onu set " + address + " " + serial + " us-fec", "autorização da ONU");
+        }
+
+        void addBridge(String port, int number, int gemPort, int vlan, String password) throws Exception {
+            enable(password);
+            write("bridge add gpon-" + port + " onu " + number + " gem " + gemPort
+                + " gtp 1 vlan " + vlan + " br_mode eth 1-2", "configuração da bridge");
+        }
+
+        private void enable(String password) throws Exception {
             if (label.endsWith(">")) {
+                if (progress != null) progress.accept("# enable");
                 send(output, "enable");
                 receive(channel, input, PASSWORD, 5);
                 if (password == null || password.chars().anyMatch(Character::isISOControl)) {
@@ -77,9 +102,12 @@ public final class DigistarCli {
                 label = greeting.substring(greeting.lastIndexOf('\n') + 1).strip();
                 prompt = Pattern.compile("(?s)(?:.*\\n)?\\h*" + Pattern.quote(label) + "\\s*$");
             }
-            String reply = query("onu delete " + address);
+        }
+
+        private void write(String command, String operation) throws Exception {
+            String reply = query(command);
             if (Pattern.compile("(?im)^\\h*(?:%|error[: ]|failed|invalid|unknown|permission denied)").matcher(reply).find()) {
-                throw new IOException("A Digistar rejeitou a remoção da ONU.");
+                throw new IOException("A Digistar rejeitou a " + operation + ".");
             }
         }
 

@@ -310,13 +310,11 @@ public class FiberInventory {
     }
 
     public void authorizeOnu(long id, String name, Integer number, String mac, String pon, Integer vlan,
-                             Integer servicePort, java.util.function.Consumer<String> progress, Runnable checkCancellation) {
+                             Integer servicePort, Integer gemPort, java.util.function.Consumer<String> progress,
+                             Runnable checkCancellation) {
         String serial = normalizeIdentifier(mac);
-        if (name == null || !name.matches("[a-zA-Z0-9@._+-]{1,64}") || (number != null && (number < 0 || number > 9999))
-            || serial == null || !serial.matches("[A-Z0-9]{12}") || pon == null || !pon.matches("[0-9]{1,3}(?:/[0-9]{1,3}){1,2}")
-            || vlan == null || vlan < 1 || vlan > 4094 || (servicePort != null && servicePort < 1)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "Informe nome, serial GPON ou MAC, PON e VLAN de 1 a 4094. Confira os IDs caso estejam preenchidos.");
+        if (vlan == null || vlan < 1 || vlan > 4094 || pon == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe a PON e uma VLAN de 1 a 4094.");
         }
 
         String hostId = findById(id).hostId();
@@ -328,22 +326,40 @@ public class FiberInventory {
             var credentials = hosts.credentials(hostId);
             String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
             boolean epon = "V-Solution".equalsIgnoreCase(manufacturer);
-            if (!epon && !"Datacom".equalsIgnoreCase(manufacturer)) {
+            boolean digistarOlt = "Digistar".equalsIgnoreCase(manufacturer);
+            if (!epon && !digistarOlt && !"Datacom".equalsIgnoreCase(manufacturer)) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "A autorização está disponível para OLTs Datacom e V-Solution.");
+                    "A autorização está disponível para OLTs Datacom, Digistar e V-Solution.");
             }
-            if (ponParts(pon).length != (epon ? 2 : 3)
-                || (epon && (!serial.matches("[0-9A-F]{12}") || name.length() > VSOLUTION_DESCRIPTION_LIMIT))) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    epon ? "Informe uma porta EPON, um MAC válido e uma descrição de até 16 caracteres."
-                         : "Informe uma porta GPON válida.");
+            String selected;
+            String hardwareMac;
+            if (digistarOlt) {
+                if (!pon.matches("[0-9]{1,3}") || serial == null || !serial.matches("[A-Z0-9]{8,64}")
+                    || (number != null && (number < 1 || number > 128)) || (gemPort != null && gemPort < DigistarOnuDiscovery.MIN_GEM_PORT)) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "Informe PON numérica e MAC ou serial GPON. Se preenchidos, use número da ONU entre 1 e 128 e GEM Port a partir de 501.");
+                }
+                pon = Integer.toString(Integer.parseInt(pon));
+                var result = digistar.authorizeOnu(hostId, credentials, pon, number, serial, gemPort, vlan, progress);
+                if (result.isEmpty()) return;
+                selected = Integer.toString(result.getAsInt());
+                hardwareMac = serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
+                name = onu.description();
+            } else {
+                if (name == null || !name.matches("[a-zA-Z0-9@._+-]{1,64}")
+                    || serial == null || !serial.matches("[A-Z0-9]{12}")
+                    || !pon.matches(epon ? "[0-9]{1,3}/[0-9]{1,3}" : "[0-9]{1,3}/[0-9]{1,3}/[0-9]{1,3}")
+                    || (number != null && (number < 0 || number > 9999)) || (servicePort != null && servicePort < 1)
+                    || (epon && (!serial.matches("[0-9A-F]{12}") || name.length() > VSOLUTION_DESCRIPTION_LIMIT))) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        epon ? "Informe uma porta EPON, um MAC válido e uma descrição de até 16 caracteres."
+                             : "Informe nome, serial GPON ou MAC e uma porta GPON válida. Confira os IDs preenchidos.");
+                }
+                hardwareMac = epon ? HexFormat.ofDelimiter(":").formatHex(HexFormat.of().parseHex(serial))
+                    : serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
+                selected = epon ? vsolution.authorizeOnu(hostId, credentials, pon, hardwareMac, name, vlan, progress, checkCancellation)
+                    : Integer.toString(datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan, servicePort, progress));
             }
-
-            String hardwareMac = epon ? HexFormat.ofDelimiter(":").formatHex(HexFormat.of().parseHex(serial))
-                : serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
-            String selected = epon ? vsolution.authorizeOnu(hostId, credentials, pon, hardwareMac, name, vlan, progress, checkCancellation)
-                : Integer.toString(datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan, servicePort,
-                    progress));
             String index = pon + ":" + selected;
             String gponSerial = epon ? null : serial;
             int changed = jdbc.update("""
@@ -380,6 +396,9 @@ public class FiberInventory {
             var onu = findById(id);
             var credentials = hosts.credentials(hostId);
             String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+            if (rename && "Digistar".equalsIgnoreCase(manufacturer)) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "O ajuste de descrição não é suportado pela Digistar.");
+            }
             if (onu.pon() == null || !onu.index().startsWith(onu.pon() + ":")) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição válida. Atualize a OLT.");
             }
@@ -390,7 +409,7 @@ public class FiberInventory {
             }
             if (!"Datacom".equalsIgnoreCase(manufacturer) && !"V-Solution".equalsIgnoreCase(manufacturer)) {
                 progress.accept(hostName(hosts.require(hostId)) + " · PON " + onu.ponPositionLabel()
-                    + " · " + onu.loginOrMac(true) + ". Conferindo o cadastro na OLT.");
+                    + " · " + onu.loginOrMac(true) + ".");
             }
             if (rename && !"Datacom".equalsIgnoreCase(manufacturer) && !onu.descriptionDiffers(manufacturer)) {
                 progress.accept("A descrição já corresponde ao login.");
@@ -401,11 +420,7 @@ public class FiberInventory {
                     onu.serialNumber(), onu.mac(), description, progress);
                 case "v-solution" -> vsolution.changeOnu(hostId, credentials, onu.pon(), number,
                     onu.serialNumber(), onu.mac(), description, progress);
-                case "digistar" -> {
-                    if (rename) throw new ResponseStatusException(HttpStatus.CONFLICT,
-                        "O ajuste de descrição ainda não está habilitado para Digistar.");
-                    digistar.deleteOnu(hostId, credentials, onu.pon(), number, onu.serialNumber(), onu.mac(), progress);
-                }
+                case "digistar" -> digistar.deleteOnu(hostId, credentials, onu.pon(), number, onu.serialNumber(), onu.mac(), progress);
                 default -> throw new ResponseStatusException(HttpStatus.CONFLICT, "Fabricante da OLT não suportado.");
             }
             if (rename) saveDescription(id, description);
@@ -471,7 +486,8 @@ public class FiberInventory {
         boolean validNumber = number.matches(datacomOlt ? "[0-9]{1,4}" : "[0-9]{1,5}");
         String description = onu.targetDescription(manufacturer);
         String reason = null;
-        if (description == null) reason = "Sem login vinculado.";
+        if ("Digistar".equalsIgnoreCase(manufacturer)) reason = "O ajuste de descrição não é suportado pela Digistar.";
+        else if (description == null) reason = "Sem login vinculado.";
         else if (description.equals(onu.description())) reason = "Descrição já corresponde ao login.";
         else if (!datacomOlt && !eponOlt) reason = "Fabricante sem suporte ao ajuste.";
         else if (!onu.present() || ponSize != (datacomOlt ? 3 : 2) || !validNumber
@@ -690,14 +706,18 @@ public class FiberInventory {
         var credentials = hosts.credentials(onu.hostId());
         String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
         boolean epon = "V-Solution".equalsIgnoreCase(manufacturer);
-        if (!epon && !"Datacom".equalsIgnoreCase(manufacturer)) {
+        boolean digistarOlt = "Digistar".equalsIgnoreCase(manufacturer);
+        if (!epon && !digistarOlt && !"Datacom".equalsIgnoreCase(manufacturer)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "Consulta de potência disponível para OLTs Datacom e V-Solution.");
+                "Consulta de potência disponível para OLTs Datacom, Digistar e V-Solution.");
         }
         if (onu.pon() == null || !onu.index().startsWith(onu.pon() + ":")) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "ONU sem posição válida na PON. Atualize a OLT.");
         }
         String number = onu.index().substring(onu.pon().length() + 1);
+        if (digistarOlt) {
+            return digistar.readOpticalPower(onu.hostId(), credentials, onu.pon(), number, onu.serialNumber(), onu.mac());
+        }
         if (epon) {
             return vsolution.readOpticalPower(onu.hostId(), credentials, onu.pon(), number, onu.serialNumber(), onu.mac());
         }

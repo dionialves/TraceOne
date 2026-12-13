@@ -274,7 +274,7 @@ class FiberPageTests {
         verify(inventory).authorizeOnu(org.mockito.ArgumentMatchers.eq(7L), org.mockito.ArgumentMatchers.eq("cliente.7"),
             org.mockito.ArgumentMatchers.eq(39), org.mockito.ArgumentMatchers.eq("DACMED65DF32"),
             org.mockito.ArgumentMatchers.eq("1/1/1"), org.mockito.ArgumentMatchers.eq(259),
-            org.mockito.ArgumentMatchers.eq(108),
+            org.mockito.ArgumentMatchers.eq(108), org.mockito.ArgumentMatchers.isNull(),
             org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 

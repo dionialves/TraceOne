@@ -81,6 +81,28 @@ class DigistarOnuDiscoveryTests {
         assertThat(onus).extracting(ScannedOnu::operationalState).containsExactly("UP", "DOWN");
     }
 
+    @Test
+    void selectsAllBridgesByExactPonAndOnuInTheName() {
+        var bridges = DigistarOnuDiscovery.onuBridges("""
+            100 - Tg - Downlink gpon-1-12-501-100 gpononu/1/12 1 - - UP
+            200 - Tg - Downlink gpon-1-12-502-200 gpononu/1/12 1 - - DOWN
+            200 - Tg - Downlink gpon-1-127-502-200 gpononu/1/127 1 - - UP
+            200 - Tg - Downlink gpon-2-12-502-200 gpononu/2/12 1 - - UP
+            """, "1", "12");
+        assertThat(bridges).containsExactly("gpon-1-12-501-100", "gpon-1-12-502-200");
+    }
+
+    @Test
+    void picksTheFirstFreeGemPortOnTheTargetPon() throws IOException {
+        assertThat(DigistarOnuDiscovery.freeGemPort("2", """
+            VLAN SLAN XLATE-TO Type BRIDGE Physical GTP TD FLAGS State
+            100 - Tg - Downlink gpon-1-12-501-100 gpononu/1/12 1 - - UP
+            200 - Tg - Downlink gpon-2-12-502-200 gpononu/2/12 1 - - DOWN
+            200 - Tg - Downlink gpon-2-13-504-200 gpononu/2/13 1 - - UP
+            200 - Tg - Uplink uplink xeth-1 - - - UP
+            """)).isEqualTo(501);
+    }
+
     private static String freeIds(int port, int lastFree) {
         return "  === Free ONU IDs for link " + port + " ===\n\n   "
             + IntStream.rangeClosed(1, lastFree).mapToObj(Integer::toString).collect(Collectors.joining(" "));
