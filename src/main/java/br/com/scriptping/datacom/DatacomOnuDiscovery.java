@@ -27,7 +27,7 @@ public class DatacomOnuDiscovery {
     private static final Pattern INTERFACE = Pattern.compile("(?m)^interface gpon (" + PON + ")[ \t]*$");
     private static final Pattern ONU = Pattern.compile("^([ \t]+)onu ([0-9]{1,4})[ \t]*$");
     private static final Pattern SERVICE = Pattern.compile(
-        "^service-port [0-9]+ gpon (" + PON + ") onu ([0-9]{1,4})(?: |$)");
+        "^service-port ([0-9]+) gpon (" + PON + ") onu ([0-9]{1,4})(?: |$)");
     private static final Pattern SERVICE_VLAN = Pattern.compile(
         "\\baction vlan (?:replace|add) vlan-id ([0-9]{1,4})(?: |$)");
     private static final Pattern MAC = Pattern.compile(
@@ -277,11 +277,10 @@ public class DatacomOnuDiscovery {
 
     static List<String> servicePorts(String pon, String number, String output) throws IOException {
         var result = new LinkedHashSet<String>();
-        var entry = Pattern.compile("^service-port ([0-9]+) gpon (" + PON + ") onu ([0-9]{1,4})(?: |$)");
         for (String block : output.split("(?m)(?=^service-port )")) {
             String config = block.strip();
             if (config.isEmpty() || config.equals("!")) continue;
-            var service = entry.matcher(config.replaceAll("\\s+", " "));
+            var service = SERVICE.matcher(config.replaceAll("\\s+", " "));
             if (!service.find()) throw new IOException("Configuração de service-port Datacom não reconhecida.");
             if (pon.equals(service.group(2)) && number.equals(service.group(3))) result.add(service.group(1));
         }
@@ -294,8 +293,9 @@ public class DatacomOnuDiscovery {
         for (String pon : ports) {
             configured.addAll(configuredOnus(pon, required(cli, "show running-config interface gpon " + pon)));
         }
-        var vlans = configured.isEmpty() ? Map.<String, String>of()
-            : vlans(required(cli, "show running-config service-port"));
+        String serviceConfig = configured.isEmpty() ? "" : required(cli, "show running-config service-port");
+        var vlans = vlans(serviceConfig);
+        var servicePorts = inventoryServicePorts(serviceConfig);
         var activePorts = configured.stream().map(ScannedOnu::pon).collect(Collectors.toCollection(HashSet::new));
         boolean detailAvailable = true;
         try {
@@ -332,7 +332,8 @@ public class DatacomOnuDiscovery {
                     detailAvailable = false;
                 }
             }
-            result.add(new ScannedOnu(onu.pon(), onu.number(), onu.description(), mac, rx, vlans.get(onu.index()), state, serial));
+            result.add(new ScannedOnu(onu.pon(), onu.number(), onu.description(), mac, rx, vlans.get(onu.index()),
+                state, serial, null, servicePorts.get(onu.index())));
         }
         String model = null;
         if (detailAvailable) {
@@ -422,12 +423,26 @@ public class DatacomOnuDiscovery {
             while (vlan.find()) {
                 int id = Integer.parseInt(vlan.group(1));
                 if (id > 0 && id < 4095) {
-                    byOnu.computeIfAbsent(service.group(1) + ":" + service.group(2), key -> new TreeSet<>()).add(id);
+                    byOnu.computeIfAbsent(service.group(2) + ":" + service.group(3), key -> new TreeSet<>()).add(id);
                 }
             }
         }
         return byOnu.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
             entry -> entry.getValue().stream().map(String::valueOf).collect(Collectors.joining(", "))));
+    }
+
+    static Map<String, String> inventoryServicePorts(String output) {
+        var byOnu = new HashMap<String, SortedSet<String>>();
+        for (String block : output.split("(?m)(?=^service-port )")) {
+            var service = SERVICE.matcher(block.strip().replaceAll("\\s+", " "));
+            if (!service.find()) continue;
+            String index = service.group(2) + ":" + service.group(3);
+            byOnu.computeIfAbsent(index,
+                ignored -> new TreeSet<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder())))
+                .add(service.group(1));
+        }
+        return byOnu.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey,
+            entry -> String.join(", ", entry.getValue())));
     }
 
     static String mac(String output) {

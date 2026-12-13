@@ -17,7 +17,7 @@
     <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
     <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>
     <section class="card availability-host-section" aria-labelledby="fiber-title"
-             th:style="${erpConfigured ? '--data-table-min-width:1160px' : '--data-table-min-width:1000px'}">
+             th:style="${erpConfigured ? '--data-table-min-width:1406px' : '--data-table-min-width:1246px'}">
       <div th:replace="~{design-system :: tableHeading('fiber-title', 'ONUs', 'network', 'fiber-rows')}"></div>
       <div th:replace="~{design-system :: dataTableRegion('ONUs', ~{fiber-clients :: sections}, 'hosts-table system-data-table-fixed', '', null, false)}"></div>
       <div class="table-selection-footer">
@@ -128,13 +128,14 @@
       <col th:if="${isAdmin}" style="width:42px">
       <col th:if="${erpConfigured}">
       <col th:style="${erpConfigured ? 'width:155px' : null}">
-      <col>
+      <col style="width:190px">
       <col style="width:116px">
-      <col>
+      <col style="width:94px">
+      <col style="width:132px">
+      <col style="width:211px">
       <col style="width:122px">
       <col style="width:84px">
-      <col style="width:147px">
-      <col style="width:145px">
+      <col style="width:100px">
     </colgroup>
     <thead><tr>
       <th th:if="${isAdmin}" scope="col" class="table-selection-cell" data-sort-disabled>
@@ -145,11 +146,12 @@
           th:text="${erpConfigured ? 'MAC' : 'Login/MAC'}"></th>
       <th scope="col">OLT</th>
       <th scope="col">PON / Número</th>
+      <th scope="col">Gemport</th>
+      <th scope="col">Porta de serviço</th>
       <th scope="col">Descrição</th>
       <th scope="col">RX ONU (dBm)</th>
       <th scope="col">VLAN</th>
-      <th scope="col">Estado Operacional</th>
-      <th scope="col">Última leitura</th>
+      <th scope="col">Status</th>
     </tr></thead>
     <tbody id="fiber-rows">
       <tr th:each="onu : ${clients}" th:with="olt=${oltNames[onu.hostId]}"
@@ -176,13 +178,14 @@
                th:attr="data-olt-host-link=${onu.hostId},data-management-ip=${oltNames[onu.hostId].ip},data-olt-panel=@{/olt/{id}(id=${onu.hostId})}"
                th:text="${oltNames[onu.hostId].name}"></a></td>
         <td th:text="${onu.ponPositionLabel()}"></td>
+        <td th:text="${onu.gemPort ?: '—'}" th:title="${onu.gemPort}"></td>
+        <td th:text="${onu.servicePort ?: '—'}" th:title="${onu.servicePort}"></td>
         <td th:text="${onu.description ?: '—'}"></td>
         <td th:attr="data-sort-value=${onu.signal}" th:style="${onu.connectionQuality().textStyle()}"
             th:text="${onu.signal == null ? '—' : #numbers.formatDecimal(onu.signal, 1, 2)}"></td>
         <td th:text="${onu.vlan ?: '—'}" th:title="${onu.vlan}"></td>
-        <td th:text="${onu.operationalLabel()}"
-            th:style="${onu.operationalStyle()}"></td>
-        <td th:attr="data-sort-value=${onu.lastReadAt}" th:text="${onu.lastReadLabel()}"></td>
+        <td th:text="${onu.operationalLabel()}" th:title="${onu.operationalLabel()}"
+            th:style="|padding-inline-end:4px;${onu.operationalStyle()}|"></td>
       </tr>
     </tbody>
   </th:block>

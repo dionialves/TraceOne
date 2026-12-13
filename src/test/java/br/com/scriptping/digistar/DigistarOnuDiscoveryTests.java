@@ -55,8 +55,8 @@ class DigistarOnuDiscoveryTests {
         assertThat(reading.activePons()).isEqualTo(2);
         assertThat(reading.ports()).isEqualTo(List.of("1", "2", "8"));
         assertThat(reading.onus()).containsExactly(
-            new ScannedOnu("1", "127", null, null, new BigDecimal("-20.97"), "61, 102", "UP", "DGST21400004"),
-            new ScannedOnu("1", "128", "Cliente", null, null, "61", "DOWN", "DGST3410d66a"));
+            new ScannedOnu("1", "127", null, null, new BigDecimal("-20.97"), "61, 102", "UP", "DGST21400004", "501, 502, 503", null),
+            new ScannedOnu("1", "128", "Cliente", null, null, "61", "DOWN", "DGST3410d66a", "506", null));
         verify(cli, never()).read("onu status 1/128");
     }
 

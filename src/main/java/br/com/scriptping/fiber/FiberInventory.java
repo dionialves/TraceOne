@@ -32,7 +32,7 @@ public class FiberInventory {
     public static final int VSOLUTION_DESCRIPTION_LIMIT = 16;
     private static final String ONU_COLUMNS = """
         host_id, onu_index, mac, rx_dbm, description, pon, vlan, present,
-        operational_state, serial_number, erp_login, last_read_at, id
+        operational_state, serial_number, erp_login, last_read_at, id, gem_port, service_port
         """;
     private final JdbcTemplate jdbc;
     private final IxcClient ixc;
@@ -89,7 +89,14 @@ public class FiberInventory {
 
     public record Onu(String hostId, String index, String mac, BigDecimal signal, String description,
                       String pon, String vlan, boolean present, String operationalState, String serialNumber, String erpLogin,
-                      Long lastReadAt, Long id) {
+                      Long lastReadAt, Long id, String gemPort, String servicePort) {
+        public Onu(String hostId, String index, String mac, BigDecimal signal, String description,
+                   String pon, String vlan, boolean present, String operationalState, String serialNumber,
+                   String erpLogin, Long lastReadAt, Long id) {
+            this(hostId, index, mac, signal, description, pon, vlan, present, operationalState, serialNumber,
+                erpLogin, lastReadAt, id, null, null);
+        }
+
         public String operationalLabel() {
             return present && operationalState != null ? operationalState : "Desconhecido";
         }
@@ -675,7 +682,8 @@ public class FiberInventory {
     private static Onu mapOnu(ResultSet rs, int row) throws SQLException {
         return new Onu(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4),
             rs.getString(5), rs.getString(6), rs.getString(7), rs.getBoolean(8), rs.getString(9),
-            rs.getString(10), rs.getString(11), rs.getObject(12, Long.class), rs.getLong(13));
+            rs.getString(10), rs.getString(11), rs.getObject(12, Long.class), rs.getLong(13),
+            rs.getString(14), rs.getString(15));
     }
 
     public record OnuCollection(String collectedAt, String pon, String description, String vlan,
@@ -859,7 +867,8 @@ public class FiberInventory {
                 progress.accept(new ScanStep("Consulta ao IXC falhou. Vínculos existentes serão preservados.", true));
             }
             var readings = reading.onus().stream()
-                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu), readAt, null))
+                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu), readAt, null,
+                    onu.gemPort(), onu.servicePort()))
                 .toList();
             try {
                 if (progress != null) progress.accept(new ScanStep("Gravando dados da OLT, posições das ONUs e histórico."));
@@ -949,10 +958,10 @@ public class FiberInventory {
             if (existing == null) {
                 jdbc.update("""
                     INSERT INTO fiber_onu(host_id, onu_index, mac, mac_key, rx_dbm, description, pon, vlan,
-                        present, operational_state, serial_number, serial_key, erp_login, last_read_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?)
+                        present, operational_state, serial_number, serial_key, erp_login, last_read_at, gem_port, service_port)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?, ?, ?, ?, ?, ?)
                     """, id, onu.index(), onu.mac(), macKey, onu.signal(), onu.description(), onu.pon(), onu.vlan(),
-                    onu.operationalState(), onu.serialNumber(), serialKey, onu.erpLogin(), readAt);
+                    onu.operationalState(), onu.serialNumber(), serialKey, onu.erpLogin(), readAt, onu.gemPort(), onu.servicePort());
                 added++;
             } else if (existing.lastReadAt() == null || existing.lastReadAt() <= readAt) {
                 String mac = macKey == null ? existing.mac() : onu.mac();
@@ -964,12 +973,12 @@ public class FiberInventory {
                             WHEN CAST(? AS VARCHAR) IS NULL AND erp_login_manual THEN erp_login ELSE ? END,
                         erp_login_manual = CASE WHEN ? = TRUE AND CAST(? AS VARCHAR) IS NOT NULL
                             THEN FALSE ELSE erp_login_manual END,
-                        last_read_at = ?
+                        last_read_at = ?, gem_port = ?, service_port = ?
                     WHERE id = ?
                     """, mac, normalizeIdentifier(mac), onu.signal(), onu.description(), onu.pon(),
                     onu.vlan(), onu.operationalState(), onu.serialNumber(), serialKey,
                     erpLookupSucceeded, onu.erpLogin(), onu.erpLogin(), erpLookupSucceeded, onu.erpLogin(), readAt,
-                    existing.id());
+                    onu.gemPort(), onu.servicePort(), existing.id());
                 updated++;
             }
         }

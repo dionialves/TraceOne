@@ -186,14 +186,16 @@ public class DigistarOnuDiscovery {
         }
         if (ports.isEmpty()) throw new IOException("A resposta não identificou portas GPON Digistar.");
 
-        var vlans = bridgeVlans(cli.read("bridge show"));
+        String bridgeTable = cli.read("bridge show");
+        var vlans = bridgeVlans(bridgeTable);
+        var gemPorts = bridgeGemPorts(bridgeTable);
         var inventory = new ArrayList<ScannedOnu>();
         for (String port : ports) {
             var onus = onus(port, cli.read("onu showall " + port), cli.read("onu show " + port));
             if (!onus.isEmpty()) active.add(port);
             for (var onu : onus) {
                 inventory.add(new ScannedOnu(onu.pon(), onu.number(), onu.description(), onu.mac(), onu.rx(),
-                    vlans.get(onu.index()), onu.operationalState(), onu.serialNumber()));
+                    vlans.get(onu.index()), onu.operationalState(), onu.serialNumber(), gemPorts.get(onu.index()), null));
             }
         }
         String model = null;
@@ -215,7 +217,7 @@ public class DigistarOnuDiscovery {
                     signal = signal(address, cli.read("onu status " + address));
                 }
                 result.add(new ScannedOnu(onu.pon(), onu.number(), onu.description(), onu.mac(), signal,
-                    onu.vlan(), onu.operationalState(), onu.serialNumber()));
+                    onu.vlan(), onu.operationalState(), onu.serialNumber(), onu.gemPort(), null));
                 enriched++;
             }
         } catch (IOException ex) {
@@ -250,6 +252,24 @@ public class DigistarOnuDiscovery {
         var result = new HashMap<String, String>();
         byOnu.forEach((index, vlans) -> result.put(index, vlans.stream().map(String::valueOf)
             .collect(java.util.stream.Collectors.joining(", "))));
+        return result;
+    }
+
+    static Map<String, String> bridgeGemPorts(String output) {
+        var byOnu = new HashMap<String, SortedSet<String>>();
+        var row = BRIDGE_VLAN.matcher(output);
+        while (row.find()) {
+            String name = row.group(2);
+            String port = row.group(3);
+            String number = row.group(4);
+            if (DigistarCli.BRIDGE_NAME.matcher(name).matches() && name.startsWith("gpon-" + port + "-" + number + "-")) {
+                byOnu.computeIfAbsent(port + ":" + number,
+                    ignored -> new TreeSet<>(Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder())))
+                    .add(name.split("-")[3]);
+            }
+        }
+        var result = new HashMap<String, String>();
+        byOnu.forEach((index, ports) -> result.put(index, String.join(", ", ports)));
         return result;
     }
 

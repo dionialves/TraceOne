@@ -112,9 +112,9 @@ class FiberInventoryTests {
         var inventory = new FiberInventory(jdbc, hosts, discovery, digistar, null,
             new TransactionTemplate(new DataSourceTransactionManager(data)), ixc);
         var first = List.of(
-            new ScannedOnu("1/1/1", "7", null, null, null, null, null, "DACMED8CF2E5"),
+            new ScannedOnu("1/1/1", "7", null, null, null, null, null, "DACMED8CF2E5", null, "108"),
             new ScannedOnu("1/1/1", "8", null, "aa:bb:cc:dd:ee:02", null, null, null, null));
-        var second = List.of(new ScannedOnu("1/1/2", "9", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5"));
+        var second = List.of(new ScannedOnu("1/1/2", "9", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5", null, "109"));
         when(discovery.discover("42")).thenReturn(
             new OltReading(first, 8, "DM4612", 1),
             new OltReading(List.of(), 8, null, 1))
@@ -123,6 +123,7 @@ class FiberInventoryTests {
         assertThat(inventory.register(List.of("42", "42"))).isEqualTo(1);
         assertThat(inventory.register(List.of("42"))).isZero();
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 2, 0));
+        assertThat(inventory.clients().getFirst().servicePort()).isEqualTo("108");
         var firstReadAt = inventory.clients().getLast().lastReadAt();
         assertThat(firstReadAt).isNotNull();
         when(discovery.discover(eq("42"), any())).thenAnswer(call -> {
@@ -162,6 +163,7 @@ class FiberInventoryTests {
         assertThat(clients.getLast().erpLogin()).isNull();
         assertThat(clients.getFirst().serialNumber()).isEqualTo("DACMED8CF2E5");
         assertThat(clients.getFirst().operationalState()).isEqualTo("DOWN");
+        assertThat(clients.getFirst().servicePort()).isEqualTo("109");
         assertThat(clients.getFirst().signal()).isEqualByComparingTo("-19.43");
         var history = inventory.clientDetails("42", clients.getFirst().index(), 1);
         assertThat(history.total()).isEqualTo(1);
@@ -189,12 +191,14 @@ class FiberInventoryTests {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history", Integer.class)).isEqualTo(2);
 
         when(credentials.manufacturer()).thenReturn("Digistar");
-        var digistarOnu = new ScannedOnu("2", "7", "Cliente", null, new BigDecimal("-22.5"), null, "UP", "DGST21400004");
+        var digistarOnu = new ScannedOnu("2", "7", "Cliente", null, new BigDecimal("-22.5"), null, "UP", "DGST21400004", "501", null);
         when(digistar.discover("42", credentials)).thenReturn(new OltReading(List.of(digistarOnu), 2, "DOLT 1048", 1, List.of("1", "2")))
             .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
         assertThat(inventory.oltOnus("42").counts()).isEqualTo(new FiberInventory.OnuCounts(1, 1, 0));
         assertThat(inventory.olts().getFirst().model()).isEqualTo("DOLT 1048");
+        assertThat(inventory.clients().stream().filter(FiberInventory.Onu::present).findFirst())
+            .hasValueSatisfying(onu -> assertThat(onu.gemPort()).isEqualTo("501"));
         assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
         assertThat(inventory.oltOnus("42").counts()).isEqualTo(new FiberInventory.OnuCounts(1, 1, 0));
 

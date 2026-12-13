@@ -548,6 +548,8 @@ ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS erp_login VARCHAR(255);
 ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS erp_login_manual BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS last_read_at BIGINT;
+ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS gem_port TEXT;
+ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS service_port TEXT;
 
 UPDATE fiber_onu
 SET last_read_at = (SELECT olt.last_scan_at FROM fiber_olt olt WHERE olt.host_id = fiber_onu.host_id)

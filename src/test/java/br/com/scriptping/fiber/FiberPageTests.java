@@ -39,7 +39,7 @@ class FiberPageTests {
             .thenReturn(List.of(new FiberInventory.HostOption("43", "OLT <nova>", "192.0.2.43")));
         when(inventory.clients()).thenReturn(List.of(
             new FiberInventory.Onu("42", "1.7", null, new BigDecimal("-23.12"),
-                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null, 0L, 1L),
+                "João", "1/1/1", "300", true, "UP", "DACMED8CF2E5", null, 0L, 1L, null, "108, 109"),
             new FiberInventory.Onu("42", "1.8", null, null, "Maria", "1/1/1", null, false, null, null, null, null, 2L)));
 
         mvc.perform(get("/olt")).andExpect(status().isOk())
@@ -89,9 +89,11 @@ class FiberPageTests {
             .andExpect(status().isOk())
             .andExpect(content().string(containsString(">DACMED8CF2E5</a>")))
             .andExpect(content().string(containsString(">1/1/1</td>")))
+            .andExpect(content().string(containsString(">Gemport</th>")))
+            .andExpect(content().string(containsString(">Porta de serviço</th>")))
+            .andExpect(content().string(containsString(">108, 109</td>")))
             .andExpect(content().string(containsString(">UP</td>")))
-            .andExpect(content().string(containsString(">Última leitura</th>")))
-            .andExpect(content().string(containsString(">31/12/1969 21:00</td>")))
+            .andExpect(content().string(not(containsString(">Última leitura</th>"))))
             .andExpect(content().string(not(containsString(">Serial GPON</th>"))))
             .andExpect(content().string(not(containsString("Maria"))));
     }

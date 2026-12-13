@@ -87,7 +87,9 @@ class DatacomOnuDiscoveryTests {
             service-port 1 gpon 1/1/1 onu 2 gem 1 match vlan vlan-id 50 action vlan replace vlan-id 300
             service-port 2 gpon 1/1/1 onu 2 gem 2 match vlan vlan-id 40
              action vlan add vlan-id 200
-            service-port 3 gpon 1/1/1 onu 2 gem 3 match vlan vlan-id 10 action vlan replace vlan-id 300
+            service-port 3
+             gpon 1/1/1 onu 2 gem 3 match vlan vlan-id 10 action vlan replace vlan-id 300
+            service-port 4 gpon 1/1/2 onu 2 gem 1
             """);
         when(cli.command("show interface gpon 1/1/1 onu 2")).thenReturn("ONU MAC Address : aa-bb-cc-dd-ee-ff\n Operational state : Up");
         when(cli.command("show interface gpon 1/1/1 onu 2 optical-info"))
@@ -110,7 +112,7 @@ class DatacomOnuDiscoveryTests {
         assertThat(reading.model()).isEqualTo("DM4612");
         assertThat(reading.onus()).containsExactly(
             new ScannedOnu("1/1/1", "2", "Cliente exemplo", "AA:BB:CC:DD:EE:FF",
-                new BigDecimal("-22.10"), "200, 300", "UP", "DACM0000115C"),
+                new BigDecimal("-22.10"), "200, 300", "UP", "DACM0000115C", null, "1, 2, 3"),
             new ScannedOnu("1/1/1", "3", null, null, null, null, null, "DACM0000115D"),
             new ScannedOnu("1/1/1", "4", null, null, new BigDecimal("-21.30"), null, "DOWN", "DACM0000115E"));
         verify(cli, never()).command("show interface link");
