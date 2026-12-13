@@ -113,6 +113,7 @@ public class VsolutionTelnet implements EquipmentProvider {
             prompt = readUntil(PROMPT, LOGIN, PASSWORD).prompt();
             if (!PROMPT.matcher(prompt).matches()) throw new IOException("Login Telnet rejeitado pela V-Solution.");
             if (prompt.endsWith(">")) {
+                commandLog.accept("enable");
                 sendLine("enable");
                 prompt = readUntil(PROMPT, PASSWORD).prompt();
                 if (PASSWORD.matcher(prompt).find()) {
@@ -122,7 +123,7 @@ public class VsolutionTelnet implements EquipmentProvider {
             }
             if (!prompt.endsWith("#")) throw new IOException("A V-Solution não concedeu acesso ao modo privilegiado.");
             if (prompt.endsWith("(config)#")) return prompt;
-            commandLog.accept("# configure terminal");
+            commandLog.accept("configure terminal");
             sendLine("configure terminal");
             String configPrompt = readUntil(PROMPT).prompt();
             if (!configPrompt.endsWith("(config)#")) {

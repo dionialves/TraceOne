@@ -116,7 +116,6 @@ class FiberInventoryTests {
         var second = List.of(new ScannedOnu("1/1/2", "9", null, null, new BigDecimal("-19.43"), null, "DOWN", "DACMED8CF2E5"));
         when(discovery.discover("42")).thenReturn(
             new OltReading(first, 8, "DM4612", 1),
-            new OltReading(second, 8, null, 1, List.of("1/1/1", "1/1/2")),
             new OltReading(List.of(), 8, null, 1))
             .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
 
@@ -125,7 +124,26 @@ class FiberInventoryTests {
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 2, 0));
         var firstReadAt = inventory.clients().getLast().lastReadAt();
         assertThat(firstReadAt).isNotNull();
-        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
+        when(discovery.discover(eq("42"), any())).thenAnswer(call -> {
+            java.util.function.Consumer<String> onCommand = call.getArgument(1);
+            onCommand.accept("# show running-config interface gpon 1/1/1 | nomore");
+            onCommand.accept("# show running-config interface gpon 1/1/2 | nomore");
+            onCommand.accept("# show interface gpon 1/1/2 onu 9");
+            return new OltReading(second, 8, null, 1, List.of("1/1/1", "1/1/2"));
+        });
+        var logs = new java.util.ArrayList<String>();
+        assertThatThrownBy(() -> inventory.scan("42", step -> logs.add(step.message()), () -> {}, () -> {
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history", Long.class)).isEqualTo(3);
+            throw new java.util.concurrent.CancellationException();
+        })).isInstanceOf(java.util.concurrent.CancellationException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history", Long.class)).isEqualTo(2);
+        assertThat(inventory.clients()).allMatch(FiberInventory.Onu::present).hasSize(2);
+        assertThat(inventory.olt("42").lastScan()).isEqualTo(firstReadAt);
+        assertThat(logs.stream().filter("Avaliando configurações das interfaces GPON."::equals).count()).isEqualTo(1);
+        assertThat(logs).contains("Consultando informações individuais das ONUs.",
+            "Gravando dados da OLT, posições das ONUs e histórico.");
+        assertThat(inventory.scan("42", step -> logs.add(step.message()), () -> {}, () -> {}))
+            .isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
         var summary = inventory.olts().getFirst();
         assertThat(summary.model()).isEqualTo("DM4612");
         assertThat(summary.ponCount()).isEqualTo(8);
@@ -156,7 +174,7 @@ class FiberInventoryTests {
             new FiberInventory.PonCounts("1/1/1", new FiberInventory.OnuCounts(0, 0, 0)),
             new FiberInventory.PonCounts("1/1/2", new FiberInventory.OnuCounts(1, 0, 1)));
         assertThat(inventory.oltOnus("42")).isEqualTo(snapshot);
-        verify(discovery, times(2)).discover("42");
+        verify(discovery).discover("42");
         assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(0, 0, 0));
         assertThat(inventory.olts().getFirst().onus()).isZero();
         assertThat(inventory.olts().getFirst().activePons()).isEqualTo(1);

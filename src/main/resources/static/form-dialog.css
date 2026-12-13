@@ -122,14 +122,14 @@ dialog.standard-modal.form-dialog.app-modal {
   justify-content:flex-end;
   margin:0 var(--modal-dialog-inset);
   padding:18px 0 24px;
-  gap:14px;
+  gap:7px;
   border-top-color:var(--modal-control-border, var(--border-strong));
   background:var(--modal-bg, var(--equipment-modal-bg));
 }
 .standard-modal .form-dialog-frame > .form-dialog-footer:has(> .modal-footer-actions-compact) {
   flex-wrap:nowrap;
   justify-content:flex-start;
-  gap:4px;
+  gap:2px;
   overflow-x:auto;
 }
 .standard-modal .form-dialog-footer:has(> .modal-footer-actions-compact) > .system-button,
@@ -139,12 +139,12 @@ dialog.standard-modal.form-dialog.app-modal {
 .standard-modal .modal-footer-actions-compact {
   display:flex;
   margin-inline-start:auto;
-  gap:7px;
+  gap:3.5px;
 }
 .standard-modal .modal-footer-actions-compact .system-button {
   --button-padding-inline:9px;
 }
-.standard-modal .form-dialog-footer .system-button { --button-radius:8px; }
+.standard-modal .form-dialog-footer .system-button { --button-radius:8px; --button-gap:4px; }
 .standard-modal .modal-error { margin:0 var(--modal-dialog-inset) 12px; color:var(--error); font-size:13px; overflow-wrap:anywhere; }
 
 .standard-modal .modal-form-sections { display:grid; gap:var(--modal-section-gap); min-width:0; margin:0; padding:0; border:0; }

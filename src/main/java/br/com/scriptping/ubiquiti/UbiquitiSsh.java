@@ -93,6 +93,10 @@ public class UbiquitiSsh {
         public String digistarAddresses() throws Exception {
             return br.com.scriptping.digistar.DigistarCli.interfaces(session);
         }
+        public br.com.scriptping.digistar.DigistarCli.OltShell digistarOlt(
+                java.util.function.Consumer<String> progress) throws Exception {
+            return new br.com.scriptping.digistar.DigistarCli.OltShell(session, progress);
+        }
         public String airOsVlans() throws Exception {
             return readCommand("if [ -e /proc/net/vlan/config ]; then cat /proc/net/vlan/config; fi", 10);
         }

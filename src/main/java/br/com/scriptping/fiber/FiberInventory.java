@@ -777,6 +777,15 @@ public class FiberInventory {
     }
 
     public ScanResult scan(String id) {
+        return scan(id, null, () -> {}, () -> {});
+    }
+
+    record ScanStep(String message, boolean warning) {
+        ScanStep(String message) { this(message, false); }
+    }
+
+    ScanResult scan(String id, java.util.function.Consumer<ScanStep> progress, Runnable check, Runnable beginCommit) {
+        check.run();
         olt(id);
         if (!scanning.add(id)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Já existe um escaneamento em andamento nesta OLT.");
@@ -784,20 +793,43 @@ public class FiberInventory {
         try {
             var credentials = hosts.credentials(id);
             String manufacturer = credentials == null ? "" : Objects.toString(credentials.manufacturer(), "");
+            var stages = new HashSet<String>();
+            java.util.function.Consumer<String> commandProgress = command -> {
+                check.run();
+                String stage = scanStage(command);
+                if (stage != null && stages.add(stage)) progress.accept(new ScanStep(stage));
+            };
             var reading = switch (manufacturer.toLowerCase(Locale.ROOT)) {
-                case "datacom" -> datacom.discover(id);
-                case "digistar" -> digistar.discover(id, credentials);
-                case "v-solution" -> vsolution.discover(id, credentials);
+                case "datacom" -> progress == null ? datacom.discover(id) : datacom.discover(id, commandProgress);
+                case "digistar" -> progress == null ? digistar.discover(id, credentials) : digistar.discover(id, credentials, commandProgress);
+                case "v-solution" -> progress == null ? vsolution.discover(id, credentials) : vsolution.discover(id, credentials, commandProgress);
                 default -> throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Configure Datacom, Digistar ou V-Solution e valide o acesso nas configurações do host.");
             };
+            check.run();
             long readAt = System.currentTimeMillis();
+            if (progress != null) {
+                progress.accept(new ScanStep("Coleta concluída: %d PONs e %d ONUs em memória."
+                    .formatted(reading.ponCount(), reading.onus().size())));
+                if (erpConfigured() && !reading.onus().isEmpty()) {
+                    progress.accept(new ScanStep("Consultando vínculos de login no IXC."));
+                }
+            }
             var logins = fiberLogins(id, reading.onus());
+            check.run();
+            if (progress != null && logins == null) {
+                progress.accept(new ScanStep("Consulta ao IXC falhou. Vínculos existentes serão preservados.", true));
+            }
             var readings = reading.onus().stream()
                 .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu), readAt, null))
                 .toList();
             try {
-                return transaction.execute(status -> save(id, readings, reading, logins != null, readAt));
+                if (progress != null) progress.accept(new ScanStep("Gravando dados da OLT, posições das ONUs e histórico."));
+                return transaction.execute(status -> {
+                    var result = save(id, readings, reading, logins != null, readAt, check);
+                    beginCommit.run();
+                    return result;
+                });
             } catch (DataAccessException | TransactionException ex) {
                 throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
                     "A consulta da OLT terminou, mas ocorreu um erro ao salvar as ONUs no banco de dados.", ex);
@@ -805,6 +837,22 @@ public class FiberInventory {
         } finally {
             scanning.remove(id);
         }
+    }
+
+    private static String scanStage(String command) {
+        String query = command.startsWith("# ") ? command.substring(2) : command;
+        if (query.startsWith("show running-config interface gpon ")) return "Avaliando configurações das interfaces GPON.";
+        if (query.startsWith("show interface gpon ") && query.contains(" onu ")
+                || query.startsWith("onu status ") || query.startsWith("show onu ") && query.contains(" ctc opm_diag")) {
+            return "Consultando informações individuais das ONUs.";
+        }
+        if (query.startsWith("onu show") || query.startsWith("show onu auth-info")) return "Consultando ONUs por porta PON.";
+        if (query.startsWith("show running-config service-port") || query.equals("bridge show")) return "Consultando VLANs das ONUs.";
+        if (query.startsWith("show interface transceivers") || query.equals("olt show all")) return "Consultando módulos ópticos.";
+        if (query.startsWith("show platform") || query.startsWith("show version")) return "Identificando o modelo da OLT.";
+        if (query.equals("show running-config")) return "Lendo configurações da OLT.";
+        if (query.startsWith("show interface") || query.equals("port status")) return "Identificando portas PON.";
+        return null;
     }
 
     private Map<String, String> fiberLogins(String id, List<ScannedOnu> onus) {
@@ -834,7 +882,7 @@ public class FiberInventory {
         return macLogin != null ? macLogin : serialLogin;
     }
 
-    private ScanResult save(String id, List<Onu> readings, OltReading reading, boolean erpLookupSucceeded, long readAt) {
+    private ScanResult save(String id, List<Onu> readings, OltReading reading, boolean erpLookupSucceeded, long readAt, Runnable check) {
         var positions = new HashSet<String>();
         for (var onu : readings) {
             if (!positions.add(onu.index())) {
@@ -849,12 +897,14 @@ public class FiberInventory {
             """, readAt, reading.model(), reading.ponCount(), reading.activePons(), String.join(",", reading.ports()), id) == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "OLT não encontrada.");
         }
+        check.run();
         jdbc.update("""
             UPDATE fiber_onu SET present = FALSE, operational_state = NULL WHERE host_id = ? AND present = TRUE
             """, id);
         int added = 0;
         int updated = 0;
         for (var onu : readings) {
+            check.run();
             String macKey = normalizeIdentifier(onu.mac());
             String serialKey = normalizeIdentifier(onu.serialNumber());
             Onu existing = findOnu(onu, macKey);
@@ -885,6 +935,7 @@ public class FiberInventory {
                 updated++;
             }
         }
+        check.run();
         // Recover snapshots consolidated by the previous global MAC identity.
         jdbc.update("""
             UPDATE fiber_onu_history h SET onu_id = (

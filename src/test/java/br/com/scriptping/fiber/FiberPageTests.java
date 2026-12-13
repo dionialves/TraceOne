@@ -78,7 +78,8 @@ class FiberPageTests {
             .andExpect(content().string(containsString("Última coleta de ONUs: Leitura")))
             .andExpect(content().string(not(containsString("10 ONUs com pior sinal RX"))))
             .andExpect(content().string(not(containsString("/clientes/fibra?oltId=42"))))
-            .andExpect(content().string(containsString("/olt/42/escanear")))
+            .andExpect(content().string(containsString("id=\"olt-refresh-dialog\"")))
+            .andExpect(content().string(containsString("data-scan-url=\"/olt/42/escanear/logs\"")))
             .andExpect(content().string(containsString("/olt/42/excluir")));
         when(inventory.hasLinkedOnus("42")).thenReturn(true);
         mvc.perform(get("/olt/42")).andExpect(status().isOk())
@@ -284,6 +285,50 @@ class FiberPageTests {
             .andExpect(redirectedUrl("/clientes/fibra"))
             .andExpect(flash().attribute("notice", "ONUs excluídas: 1."));
         verify(inventory).deleteOnus(List.of("42/1/1/1:7"));
+    }
+
+    @Test void streamsStagesAndReportsConfirmedScanResults() throws Exception {
+        org.mockito.Mockito.doAnswer(call -> {
+            java.util.function.Consumer<FiberInventory.ScanStep> progress = call.getArgument(1);
+            progress.accept(new FiberInventory.ScanStep("Identificando portas PON."));
+            progress.accept(new FiberInventory.ScanStep("Gravando inventário."));
+            return new FiberInventory.ScanResult(1, 0, 1);
+        }).when(inventory).scan(org.mockito.ArgumentMatchers.eq("42"), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        var scan = mvc.perform(post("/olt/42/escanear/logs").with(csrf())
+            .param("token", "00000000-0000-0000-0000-000000000001"))
+            .andExpect(request().asyncStarted()).andReturn();
+        mvc.perform(asyncDispatch(scan)).andExpect(status().isOk())
+            .andExpect(content().contentTypeCompatibleWith("application/x-ndjson"))
+            .andExpect(content().string(matchesPattern("(?s).*Identificando portas PON"
+                + ".*Gravando.*\"state\":\"success\".*gravado.*")));
+    }
+
+    @Test void cancelsTheActiveScanAndConfirmsCancellationInTheStream() throws Exception {
+        var scanning = new java.util.concurrent.CountDownLatch(1);
+        var proceed = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.doAnswer(call -> {
+            scanning.countDown();
+            if (!proceed.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new IllegalStateException("Timeout");
+            call.<Runnable>getArgument(2).run();
+            return new FiberInventory.ScanResult(0, 0, 0);
+        }).when(inventory).scan(org.mockito.ArgumentMatchers.eq("42"), org.mockito.ArgumentMatchers.any(),
+            org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+
+        String token = java.util.UUID.randomUUID().toString();
+        var scan = mvc.perform(post("/olt/42/escanear/logs").with(csrf()).param("token", token))
+            .andExpect(request().asyncStarted()).andReturn();
+        try {
+            org.assertj.core.api.Assertions.assertThat(scanning.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            mvc.perform(post("/olt/42/escanear/logs/cancel").with(csrf()).param("token", token))
+                .andExpect(status().isNoContent());
+        } finally {
+            proceed.countDown();
+        }
+        mvc.perform(asyncDispatch(scan)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("\"state\":\"cancelled\"")))
+            .andExpect(content().string(not(containsString("\"state\":\"success\""))));
     }
 
     @Test void reportsScanResultsOnTheOltPanel() throws Exception {

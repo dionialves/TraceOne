@@ -12,7 +12,7 @@ button.system-button {
   align-items:center !important;
   justify-content:center !important;
   flex-direction:row !important;
-  gap:8px !important;
+  gap:var(--button-gap, 8px) !important;
   box-sizing:border-box;
   width:auto !important;
   min-width:0 !important;

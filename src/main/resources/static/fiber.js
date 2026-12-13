@@ -377,7 +377,7 @@
 
   const oltActions = document.getElementById('olt-actions');
   if (oltActions) {
-    const scan = document.getElementById('olt-scan-form');
+    const refreshDialog = document.getElementById('olt-refresh-dialog');
     const deleteForm = document.getElementById('olt-delete-form');
     const { hostId, managementIp } = oltActions.parentElement.dataset;
     window.HostMenu.attach(oltActions, oltActions.parentElement, {
@@ -385,7 +385,7 @@
       ip: managementIp,
       availabilityUrl: '/disponibilidade?hostId=' + encodeURIComponent(hostId),
       canConfigure: Boolean(document.getElementById('host-dialog')),
-      onOltRefresh: scan ? () => scan.requestSubmit() : undefined,
+      onOltRefresh: refreshDialog ? () => refreshDialog.showModal() : undefined,
       onOltDelete: deleteForm ? () => {
         const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
         if (deleteBlockedMessage) {
@@ -394,12 +394,6 @@
         }
         if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
       } : undefined,
-    });
-    scan?.addEventListener('submit', () => {
-      oltActions.disabled = true;
-      oltActions.setAttribute('aria-busy', 'true');
-      oltActions.classList.add('system-button-loading');
-      oltActions.querySelector('span').textContent = 'Atualizando…';
     });
   }
 })();

@@ -116,6 +116,7 @@
   overflow: auto;
 }
 
+.client-dialog-summary-card,
 #fiber-operation-targets > li {
   padding: 10px 12px;
   border: 1px solid var(--modal-control-border, var(--border));
@@ -123,10 +124,12 @@
   background: var(--panel-bg);
 }
 
+.client-dialog-summary-card dl,
 #fiber-operation-targets dl {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
 }
 
+.client-dialog-summary-card dt,
 #fiber-operation-targets :is(dt, small) {
   color: var(--muted);
 }

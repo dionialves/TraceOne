@@ -33,10 +33,16 @@ public final class DigistarCli {
         private final ChannelShell channel;
         private final java.io.InputStream input;
         private final java.io.OutputStream output;
+        private final java.util.function.Consumer<String> progress;
         private Pattern prompt;
         private String label;
 
         public OltShell(Session session) throws Exception {
+            this(session, null);
+        }
+
+        public OltShell(Session session, java.util.function.Consumer<String> progress) throws Exception {
+            this.progress = progress;
             channel = (ChannelShell) session.openChannel("shell");
             try {
                 channel.setPtyType("vt100", 200, 1000, 0, 0);
@@ -78,6 +84,7 @@ public final class DigistarCli {
         }
 
         private String query(String command) throws Exception {
+            if (progress != null) progress.accept("# " + command);
             send(output, command);
             boolean bridgeTable = command.equals("bridge show");
             String response = receive(channel, input, prompt, bridgeTable ? 30 : 15,

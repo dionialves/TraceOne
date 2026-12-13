@@ -286,3 +286,5 @@
 .olt-metric-total { --donut-series-color: var(--olt-track); }
 .olt-metric-free { --donut-series-color: var(--olt-free-color); }
 .olt-metric-used { --donut-series-color: var(--olt-used-color); }
+
+.olt-refresh-instruction { margin:0; color:var(--muted); font-size:13px; }

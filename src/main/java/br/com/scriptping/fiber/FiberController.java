@@ -104,6 +104,78 @@ public class FiberController {
         }
     }
 
+    private record ScanKey(String user, String olt, UUID token) {}
+    private final Map<ScanKey, ScanCancellation> scanRequests = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final class ScanCancellation {
+        private enum State { RUNNING, CANCELLED, COMMITTING }
+        private State state = State.RUNNING;
+
+        synchronized boolean cancel() {
+            if (state == State.COMMITTING) return false;
+            state = State.CANCELLED;
+            return true;
+        }
+
+        synchronized void check() {
+            if (state == State.CANCELLED) throw new java.util.concurrent.CancellationException();
+        }
+
+        synchronized void beginCommit() {
+            check();
+            state = State.COMMITTING;
+        }
+    }
+
+    @PostMapping("/olt/{id}/escanear/logs/cancel")
+    @ResponseBody
+    ResponseEntity<Void> cancelScan(@PathVariable String id, @RequestParam UUID token, HttpServletRequest request) {
+        var operation = scanRequests.get(new ScanKey(request.getUserPrincipal().getName(), id, token));
+        if (operation == null) return ResponseEntity.notFound().build();
+        if (!operation.cancel()) return ResponseEntity.status(409).build();
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping(value = "/olt/{id}/escanear/logs", produces = "application/x-ndjson")
+    @ResponseBody
+    ResponseEntity<StreamingResponseBody> scanWithLogs(@PathVariable String id, @RequestParam UUID token,
+                                                       HttpServletRequest request) {
+        WebAsyncUtils.getAsyncManager(request).getAsyncWebRequest().setTimeout(Duration.ofHours(2).toMillis());
+        var key = new ScanKey(request.getUserPrincipal().getName(), id, token);
+        return LoginLinkProgress.events(json, send -> {
+            var operation = new ScanCancellation();
+            if (scanRequests.putIfAbsent(key, operation) != null) {
+                send.accept(new ScanEvent("error", "A operação já está em andamento."));
+                return;
+            }
+            try {
+                send.accept(new ScanEvent("running", "Iniciando coleta na OLT."));
+                var result = inventory.scan(id, step -> send.accept(new ScanEvent(step.warning() ? "warning" : "running", step.message())),
+                    operation::check, operation::beginCommit);
+                send.accept(new ScanEvent("success", "%d ONUs encontradas, %d incluídas e %d atualizadas. Histórico gravado."
+                    .formatted(result.found(), result.added(), result.updated())));
+            } catch (java.util.concurrent.CancellationException ex) {
+                send.accept(new ScanEvent("cancelled", "Atualização cancelada. Os dados anteriores foram preservados."));
+            } catch (ResponseStatusException ex) {
+                if (ex.getCause() != null) LOG.warn("Falha no escaneamento da OLT {}", id, ex);
+                send.accept(new ScanEvent("error", ex.getReason()));
+            } catch (java.io.UncheckedIOException ex) {
+                throw ex;
+            } catch (RuntimeException ex) {
+                LOG.error("Erro inesperado no escaneamento da OLT {}", id, ex);
+                send.accept(new ScanEvent("error", "Ocorreu um erro inesperado ao atualizar a OLT."));
+            } finally {
+                scanRequests.remove(key, operation);
+            }
+        });
+    }
+
+    private record ScanEvent(String state, String message, String timestamp) {
+        ScanEvent(String state, String message) {
+            this(state, message, java.time.Instant.now().toString());
+        }
+    }
+
     @PostMapping("/olt/{id}/escanear")
     String scan(@PathVariable String id, RedirectAttributes redirect) {
         try {

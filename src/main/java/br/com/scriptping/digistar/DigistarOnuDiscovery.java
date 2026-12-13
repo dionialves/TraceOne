@@ -42,6 +42,10 @@ public class DigistarOnuDiscovery {
     }
 
     public OltReading discover(String id, HostRepository.Credentials credentials) {
+        return discover(id, credentials, null);
+    }
+
+    public OltReading discover(String id, HostRepository.Credentials credentials, java.util.function.Consumer<String> progress) {
         var host = hosts.target(id);
         Connection connection;
         try {
@@ -52,8 +56,10 @@ public class DigistarOnuDiscovery {
         if (!slots.tryAcquire()) {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Há outras OLTs Digistar em escaneamento. Tente novamente.");
         }
-        try (var link = ssh.connect(host.ip(), connection); var cli = link.digistarOlt()) {
+        try (var link = ssh.connect(host.ip(), connection); var cli = progress == null ? link.digistarOlt() : link.digistarOlt(progress)) {
             return collect(cli);
+        } catch (java.io.UncheckedIOException | java.util.concurrent.CancellationException ex) {
+            throw ex;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw failed(ex);

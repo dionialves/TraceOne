@@ -29,7 +29,6 @@
           <form th:if="${isAdmin}" id="olt-delete-form" th:action="@{/olt/{id}/excluir(id=${olt.id})}" method="post" hidden
                 th:data-confirm-message="|Deseja excluir a OLT ${olt.name} da Rede de Fibra?|"
                 th:data-delete-blocked-message="${deleteBlockedMessage}"></form>
-          <form th:if="${isAdmin}" id="olt-scan-form" th:action="@{/olt/{id}/escanear(id=${olt.id})}" method="post" hidden></form>
         </div>
       </aside>
     </div>
@@ -155,7 +154,28 @@
     <div id="olt-chart-tooltip" class="olt-chart-tooltip olt-floating-tooltip" role="tooltip" hidden></div>
   </main>
 </div>
+<th:block th:if="${isAdmin}">
+  <dialog th:replace="~{design-system :: standardModal('olt-refresh-dialog', 'olt-refresh-form', 'Atualizar OLT',
+      null, 'olt-refresh-close', null, ~{}, null, ~{fiber-olt :: refreshBody},
+      null, ~{fiber-olt :: refreshActions})}"></dialog>
+</th:block>
 <template th:remove="all">
+  <div th:fragment="refreshBody" class="modal-form-sections modal-content-inset"
+       th:data-scan-url="@{/olt/{id}/escanear/logs(id=${olt.id})}">
+    <div class="client-dialog-summary-card">
+      <dl class="client-dialog-summary" aria-label="Resumo da OLT">
+        <div><dt>Nome da OLT</dt><dd th:text="${olt.name}"></dd></div>
+        <div><dt>Número de ONUs</dt><dd th:text="${onuData != null ? onuData.counts.total : 0}"></dd></div>
+        <div><dt>Última atualização</dt><dd th:text="${olt.scanLabel}"></dd></div>
+      </dl>
+    </div>
+    <p id="olt-refresh-instruction" class="olt-refresh-instruction">Para atualizar a OLT, clique no botão <strong>Atualizar</strong>.</p>
+    <section th:replace="~{design-system :: modalProgress('olt-refresh', 'Logs da operação')}"></section>
+  </div>
+  <th:block th:fragment="refreshActions">
+    <button th:replace="~{design-system :: modalButton('olt-refresh-done', null, 'Fechar', 'close', false, false)}"></button>
+    <button th:replace="~{design-system :: modalButton('olt-refresh-submit', null, 'Atualizar', 'refresh', true, false)}"></button>
+  </th:block>
   <ul th:fragment="rxDistributionLegend(signal)" class="system-donut-legend" th:with="total=${signal.total()}">
     <li th:replace="~{design-system :: donutCount('olt-rx-green', '0,00 a −16,99', ${signal.green}, ${total})}"></li>
     <li th:replace="~{design-system :: donutCount('olt-rx-blue', '−17,00 a −24,99', ${signal.blue}, ${total})}"></li>

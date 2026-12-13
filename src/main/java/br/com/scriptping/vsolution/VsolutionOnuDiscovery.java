@@ -44,9 +44,14 @@ public class VsolutionOnuDiscovery {
     }
 
     public OltReading discover(String id, HostRepository.Credentials credentials) {
+        return discover(id, credentials, null);
+    }
+
+    public OltReading discover(String id, HostRepository.Credentials credentials, java.util.function.Consumer<String> progress) {
         var host = hosts.target(id);
         var connection = connections.require(host, credentials);
         try (var cli = telnet.open(host.ip(), connection, 30)) {
+            if (progress != null) cli.logCommands(progress);
             String prompt = cli.enterConfiguration(connection);
             var config = parseConfiguration(VsolutionTelnet.configuration(cli.command("show running-config", prompt)));
             String model = model(cli.command("show version", prompt));

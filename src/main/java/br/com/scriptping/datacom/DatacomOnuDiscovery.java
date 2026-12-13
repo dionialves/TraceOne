@@ -51,6 +51,10 @@ public class DatacomOnuDiscovery {
     }
 
     public OltReading discover(String hostId) {
+        return discover(hostId, null);
+    }
+
+    public OltReading discover(String hostId, java.util.function.Consumer<String> progress) {
         var host = hosts.target(hostId);
         var credentials = hosts.credentials(hostId);
         if (credentials == null || !"Datacom".equalsIgnoreCase(credentials.manufacturer())) {
@@ -68,12 +72,15 @@ public class DatacomOnuDiscovery {
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Há outras OLTs em escaneamento. Tente novamente.");
         }
         try (var link = ssh.connect(host.ip(), connection); var cli = link.datacomCli()) {
+            cli.logProvisioning(progress);
             return collect(cli);
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (DatacomCli.CommandTimeoutException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                 ex.getMessage() + " Os dados anteriores foram preservados.", ex);
+        } catch (java.io.UncheckedIOException | java.util.concurrent.CancellationException ex) {
+            throw ex;
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Escaneamento SSH interrompido.", ex);
