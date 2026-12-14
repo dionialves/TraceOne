@@ -51,6 +51,24 @@ class VsolutionOnuDiscoveryTests {
     }
 
     @Test
+    void includesOfflineUnauthenticatedOnuWhenItsMacIsConfiguredAtThatPosition() throws Exception {
+        var config = VsolutionOnuDiscovery.parseConfiguration("""
+            interface epon 0/2
+            confirm onu mac 70:CD:91:82:BE:60 onuid 3 auth-mode mac
+            """);
+        var onus = VsolutionOnuDiscovery.merge(config, "0/2", HEADER + """
+            EPON0/2:3   -1     offline   70:cd:91:82:be:60    0       211             N/A    Unauth    Idle    MAC
+            EPON0/2:7   -1     offline   70:cd:91:82:be:60    0       N/A             N/A    Unauth    Idle    MAC
+            """);
+
+        assertThat(onus).singleElement().satisfies(onu -> {
+            assertThat(onu.index()).isEqualTo("0/2:3");
+            assertThat(onu.mac()).isEqualTo("70:cd:91:82:be:60");
+            assertThat(onu.operationalState()).isEqualTo("DOWN");
+        });
+    }
+
+    @Test
     void usesTheAuthorizedOnuIdForTheMacInsteadOfItsLlid() throws Exception {
         String output = HEADER + """
             EPON0/1:1   12     online    e0:67:b3:01:77:60    2679    5477            1GE+1FE    Auth      Idle    MAC

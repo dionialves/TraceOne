@@ -403,7 +403,8 @@ public class VsolutionOnuDiscovery {
             if (!row.matches() || !port.equals(row.group(1))) throw new IOException("Linha de ONU incompatível na PON " + port + ".");
             String number = row.group(2);
             String index = port + ":" + number;
-            if (!"Auth".equalsIgnoreCase(row.group(7))) continue;
+            String mac = row.group(4).toLowerCase(Locale.ROOT);
+            if (!"Auth".equalsIgnoreCase(row.group(7)) && !mac.equals(config.macs().get(index))) continue;
             String state = switch (row.group(3).toLowerCase(Locale.ROOT)) {
                 case "online" -> "UP";
                 case "offline" -> "DOWN";
@@ -411,7 +412,7 @@ public class VsolutionOnuDiscovery {
             };
             String description = row.group(5);
             if (description == null || description.equalsIgnoreCase("N/A")) description = config.descriptions().get(index);
-            var onu = new ScannedOnu(port, number, description, row.group(4).toLowerCase(Locale.ROOT),
+            var onu = new ScannedOnu(port, number, description, mac,
                 null, config.vlan(index), state, null);
             if (result.putIfAbsent(index, onu) != null) throw new IOException("ID de ONU duplicado na PON " + port + ".");
         }
