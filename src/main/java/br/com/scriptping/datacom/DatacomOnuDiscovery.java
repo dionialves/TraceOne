@@ -291,7 +291,11 @@ public class DatacomOnuDiscovery {
         var ports = gponPorts(cli);
         var configured = new ArrayList<ScannedOnu>();
         for (String pon : ports) {
-            configured.addAll(configuredOnus(pon, required(cli, "show running-config interface gpon " + pon)));
+            String config = required(cli, "show running-config interface gpon " + pon);
+            if (!config.stripTrailing().endsWith("\n!")) {
+                throw new IOException("Configuração incompleta da interface GPON " + pon + ".");
+            }
+            configured.addAll(configuredOnus(pon, config));
         }
         String serviceConfig = configured.isEmpty() ? "" : required(cli, "show running-config service-port");
         var vlans = vlans(serviceConfig);
@@ -320,7 +324,9 @@ public class DatacomOnuDiscovery {
                     String detail = optional(cli, command);
                     mac = mac(detail);
                     var reportedSerial = SERIAL.matcher(detail);
-                    if (reportedSerial.find()) serial = reportedSerial.group(1);
+                    if (reportedSerial.find() && serial != null && !serial.equalsIgnoreCase(reportedSerial.group(1))) {
+                        throw new IOException("O serial da ONU mudou durante a coleta.");
+                    }
                     var operational = OPER_STATE.matcher(detail);
                     if (operational.find()) state = operational.group(1).toUpperCase(Locale.ROOT);
                     rx = rx(detail);

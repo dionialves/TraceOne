@@ -403,6 +403,7 @@ public class VsolutionOnuDiscovery {
             if (!row.matches() || !port.equals(row.group(1))) throw new IOException("Linha de ONU incompatível na PON " + port + ".");
             String number = row.group(2);
             String index = port + ":" + number;
+            if (!"Auth".equalsIgnoreCase(row.group(7))) continue;
             String state = switch (row.group(3).toLowerCase(Locale.ROOT)) {
                 case "online" -> "UP";
                 case "offline" -> "DOWN";

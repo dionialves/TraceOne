@@ -98,7 +98,7 @@ public class FiberInventory {
         }
 
         public String operationalLabel() {
-            return present && operationalState != null ? operationalState : "Desconhecido";
+            return present && operationalState != null ? operationalState : "—";
         }
 
         public String operationalStyle() {
@@ -861,6 +861,7 @@ public class FiberInventory {
                     progress.accept(new ScanStep("Consultando vínculos de login no IXC."));
                 }
             }
+            var identifiers = validateReading(reading);
             var logins = fiberLogins(id, reading.onus());
             check.run();
             if (progress != null && logins == null) {
@@ -873,7 +874,7 @@ public class FiberInventory {
             try {
                 if (progress != null) progress.accept(new ScanStep("Gravando dados da OLT, posições das ONUs e histórico."));
                 return transaction.execute(status -> {
-                    var result = save(id, readings, reading, logins != null, readAt, check);
+                    var result = save(id, readings, reading, identifiers, readAt, check);
                     beginCommit.run();
                     return result;
                 });
@@ -926,35 +927,109 @@ public class FiberInventory {
         String serial = IxcClient.normalizeFiberIdentifier(onu.serialNumber());
         String macLogin = mac == null ? null : logins.get(mac);
         String serialLogin = serial == null ? null : logins.get(serial);
-        return macLogin != null ? macLogin : serialLogin;
+        String login = macLogin != null && !macLogin.isBlank() ? macLogin : serialLogin;
+        return login == null || login.isBlank() ? null : login;
     }
 
-    private ScanResult save(String id, List<Onu> readings, OltReading reading, boolean erpLookupSucceeded, long readAt, Runnable check) {
-        var positions = new HashSet<String>();
-        for (var onu : readings) {
-            if (!positions.add(onu.index())) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "A OLT retornou mais de uma ONU para a mesma posição: " + onu.index() + ".");
-            }
+    private static Map<String, String> validateReading(OltReading reading) {
+        var ports = new HashSet<>(reading.ports());
+        if (ports.isEmpty() || ports.size() != reading.ponCount() || ports.size() != reading.ports().size()) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "A coleta não confirmou todas as portas PON.");
         }
-        lockInventory();
-        if (jdbc.update("""
-            UPDATE fiber_olt SET last_scan_at = ?, model = COALESCE(?, model), pon_count = ?, active_pon_count = ?, pon_ports = ?
-            WHERE host_id = ?
-            """, readAt, reading.model(), reading.ponCount(), reading.activePons(), String.join(",", reading.ports()), id) == 0) {
+        var positions = new HashSet<String>();
+        var identifiers = new HashMap<String, String>();
+        for (var onu : reading.onus()) {
+            if (!ports.contains(onu.pon()) || !positions.add(onu.index())) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "Posição de ONU inválida ou duplicada na coleta: " + onu.index() + ".");
+            }
+            if (!"UP".equals(onu.operationalState()) && !"DOWN".equals(onu.operationalState())) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "A coleta não confirmou o estado da ONU na posição " + onu.index() + ".");
+            }
+            String mac = normalizeIdentifier(onu.mac());
+            String serial = normalizeIdentifier(onu.serialNumber());
+            if (mac == null && serial == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "ONU sem MAC ou serial na posição " + onu.index() + ".");
+            }
+            validateIdentifier(identifiers, mac, onu.index());
+            validateIdentifier(identifiers, serial, onu.index());
+        }
+        return identifiers;
+    }
+
+    private static void validateIdentifier(Map<String, String> identifiers, String identifier, String position) {
+        if (identifier == null) return;
+        String previous = identifiers.putIfAbsent(identifier, position);
+        if (previous != null && !previous.equals(position)) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "A OLT retornou o mesmo MAC ou serial nas posições " + previous + " e " + position + ".");
+        }
+    }
+
+    private ScanResult save(String id, List<Onu> readings, OltReading reading, Map<String, String> identifiers,
+                            long readAt, Runnable check) {
+        var previousPorts = jdbc.query("SELECT pon_ports FROM fiber_olt WHERE host_id = ? FOR UPDATE",
+            (rs, row) -> rs.getString(1), id);
+        if (previousPorts.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "OLT não encontrada.");
         }
-        check.run();
+        String ports = previousPorts.getFirst();
+        if (ports != null && !ports.isBlank()
+                && !new HashSet<>(reading.ports()).containsAll(Arrays.asList(ports.split(",")))) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                "A coleta não confirmou todas as portas PON conhecidas da OLT.");
+        }
         jdbc.update("""
-            UPDATE fiber_onu SET present = FALSE, operational_state = NULL WHERE host_id = ? AND present = TRUE
-            """, id);
+            UPDATE fiber_olt SET last_scan_at = ?, model = COALESCE(?, model), pon_count = ?, active_pon_count = ?, pon_ports = ?
+            WHERE host_id = ?
+            """, readAt, reading.model(), reading.ponCount(), reading.activePons(), String.join(",", reading.ports()), id);
+        check.run();
+        var previous = jdbc.query("SELECT " + ONU_COLUMNS + """
+            FROM fiber_onu WHERE host_id = ?
+            ORDER BY present DESC, last_read_at DESC NULLS LAST, id DESC
+            """, FiberInventory::mapOnu, id);
+        var serials = new HashMap<String, Onu>();
+        var macs = new HashMap<String, List<Onu>>();
+        for (var onu : previous) {
+            serials.putIfAbsent(normalizeIdentifier(onu.serialNumber()), onu);
+            macs.computeIfAbsent(normalizeIdentifier(onu.mac()), key -> new ArrayList<>()).add(onu);
+        }
+        var matches = new HashMap<String, Onu>();
+        var identified = new HashSet<Long>();
+        var retained = new HashSet<Long>();
+        for (var onu : readings) {
+            check.run();
+            String serial = normalizeIdentifier(onu.serialNumber());
+            String mac = normalizeIdentifier(onu.mac());
+            Onu existing = serial == null ? null : serials.get(serial);
+            if (existing == null && mac != null) {
+                existing = macs.getOrDefault(mac, List.of()).stream()
+                    .filter(candidate -> serial == null || normalizeIdentifier(candidate.serialNumber()) == null)
+                    .findFirst().orElse(null);
+            }
+            if (existing == null) continue;
+            if (!identified.add(existing.id())) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                    "A coleta identificou a mesma ONU existente em mais de uma posição.");
+            }
+            if (loginChanged(existing, onu)) continue;
+            retained.add(existing.id());
+            matches.put(onu.index(), existing);
+        }
+        for (var onu : previous) {
+            check.run();
+            if (!retained.contains(onu.id())) deleteOnu(onu.id());
+        }
+
         int added = 0;
         int updated = 0;
         for (var onu : readings) {
             check.run();
             String macKey = normalizeIdentifier(onu.mac());
             String serialKey = normalizeIdentifier(onu.serialNumber());
-            Onu existing = findOnu(onu, macKey);
+            Onu existing = matches.get(onu.index());
             if (existing == null) {
                 jdbc.update("""
                     INSERT INTO fiber_onu(host_id, onu_index, mac, mac_key, rx_dbm, description, pon, vlan,
@@ -963,41 +1038,27 @@ public class FiberInventory {
                     """, id, onu.index(), onu.mac(), macKey, onu.signal(), onu.description(), onu.pon(), onu.vlan(),
                     onu.operationalState(), onu.serialNumber(), serialKey, onu.erpLogin(), readAt, onu.gemPort(), onu.servicePort());
                 added++;
-            } else if (existing.lastReadAt() == null || existing.lastReadAt() <= readAt) {
-                String mac = macKey == null ? existing.mac() : onu.mac();
+            } else {
+                String mac = macKey == null ? retainIdentifier(identifiers, onu.index(), existing.mac()) : onu.mac();
+                String serial = serialKey == null
+                    ? retainIdentifier(identifiers, onu.index(), existing.serialNumber()) : onu.serialNumber();
                 jdbc.update("""
-                    UPDATE fiber_onu SET mac = ?, mac_key = ?, rx_dbm = ?,
+                    UPDATE fiber_onu SET onu_index = ?, mac = ?, mac_key = ?, rx_dbm = ?,
                         description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?,
-                        serial_number = COALESCE(?, serial_number), serial_key = COALESCE(?, serial_key),
-                        erp_login = CASE WHEN ? = FALSE THEN erp_login
-                            WHEN CAST(? AS VARCHAR) IS NULL AND erp_login_manual THEN erp_login ELSE ? END,
-                        erp_login_manual = CASE WHEN ? = TRUE AND CAST(? AS VARCHAR) IS NOT NULL
+                        serial_number = ?, serial_key = ?,
+                        erp_login = COALESCE(?, erp_login),
+                        erp_login_manual = CASE WHEN CAST(? AS VARCHAR) IS NOT NULL
                             THEN FALSE ELSE erp_login_manual END,
                         last_read_at = ?, gem_port = ?, service_port = ?
                     WHERE id = ?
-                    """, mac, normalizeIdentifier(mac), onu.signal(), onu.description(), onu.pon(),
-                    onu.vlan(), onu.operationalState(), onu.serialNumber(), serialKey,
-                    erpLookupSucceeded, onu.erpLogin(), onu.erpLogin(), erpLookupSucceeded, onu.erpLogin(), readAt,
+                    """, onu.index(), mac, normalizeIdentifier(mac), onu.signal(), onu.description(), onu.pon(),
+                    onu.vlan(), onu.operationalState(), serial, normalizeIdentifier(serial),
+                    onu.erpLogin(), onu.erpLogin(), readAt,
                     onu.gemPort(), onu.servicePort(), existing.id());
                 updated++;
             }
         }
         check.run();
-        // Recover snapshots consolidated by the previous global MAC identity.
-        jdbc.update("""
-            UPDATE fiber_onu_history h SET onu_id = (
-                SELECT o.id FROM fiber_onu o
-                WHERE o.host_id = h.host_id AND o.onu_index = h.onu_index AND o.present = TRUE
-            )
-            WHERE h.host_id = ? AND h.onu_id IS NULL AND EXISTS (
-                SELECT 1 FROM fiber_onu o
-                WHERE o.host_id = h.host_id AND o.onu_index = h.onu_index AND o.present = TRUE
-                    AND CASE WHEN h.serial_number IS NOT NULL AND o.serial_key IS NOT NULL
-                             THEN h.serial_number = o.serial_key
-                             ELSE h.mac = o.mac_key
-                        END
-            )
-            """, id);
         jdbc.update("""
             INSERT INTO fiber_onu_history(onu_id, host_id, onu_index, collected_at, mac, serial_number, description,
                 pon, vlan, rx_dbm, operational_state)
@@ -1008,16 +1069,16 @@ public class FiberInventory {
         return new ScanResult(readings.size(), added, updated);
     }
 
-    private Onu findOnu(Onu reading, String macKey) {
-        String serial = normalizeIdentifier(reading.serialNumber());
-        return position(reading.hostId(), reading.index()).stream()
-            .filter(existing -> {
-                String previousSerial = normalizeIdentifier(existing.serialNumber());
-                String previousMac = normalizeIdentifier(existing.mac());
-                if (serial != null && previousSerial != null) return serial.equals(previousSerial);
-                if (macKey != null && previousMac != null) return macKey.equals(previousMac);
-                return (serial == null && macKey == null) || (previousSerial == null && previousMac == null);
-            })
-            .findFirst().orElse(null);
+    private static String retainIdentifier(Map<String, String> identifiers, String position, String value) {
+        String key = normalizeIdentifier(value);
+        if (key == null) return null;
+        String owner = identifiers.putIfAbsent(key, position);
+        return owner == null || owner.equals(position) ? value : null;
+    }
+
+    private static boolean loginChanged(Onu existing, Onu reading) {
+        return existing.erpLogin() != null && !existing.erpLogin().isBlank()
+            && reading.erpLogin() != null && !reading.erpLogin().isBlank()
+            && !existing.erpLogin().equals(reading.erpLogin());
     }
 }

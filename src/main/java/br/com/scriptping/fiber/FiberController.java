@@ -249,7 +249,6 @@ public class FiberController {
             .filter(onu -> switch (onuStatus) {
                 case "online" -> onu.present() && "UP".equals(onu.operationalState());
                 case "offline" -> onu.present() && "DOWN".equals(onu.operationalState());
-                case "unknown" -> !onu.present() || onu.operationalState() == null;
                 default -> true;
             })
             .filter(onu -> switch (loginFilter) {
@@ -265,7 +264,7 @@ public class FiberController {
             .sorted(Comparator.comparing(onu -> onu.loginOrMac(erpConfigured), String.CASE_INSENSITIVE_ORDER))
             .toList();
         filterOptions(model, olts, selectedGroups, selectedHosts);
-        model.addAttribute("onuStatus", Set.of("online", "offline", "unknown").contains(onuStatus) ? onuStatus : "all");
+        model.addAttribute("onuStatus", Set.of("online", "offline").contains(onuStatus) ? onuStatus : "all");
         model.addAttribute("loginStatus", loginFilter);
         model.addAttribute("incorrectDescription", incorrectDescription);
         model.addAttribute("connectionOptions", connectionOptions);

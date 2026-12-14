@@ -57,6 +57,9 @@ class VsolutionOnuDiscoveryTests {
             EPON0/1:23  -1     offline   e0:67:b3:01:77:61    0       N/A             N/A        Unauth    Idle    None
             EPON0/1:24  16     online    78:5c:72:13:eb:6f    1779    ari.camillo.58331GE        Auth      Idle    MAC
             """;
+        var config = VsolutionOnuDiscovery.parseConfiguration("interface epon 0/1");
+        assertThat(VsolutionOnuDiscovery.merge(config, "0/1", output))
+            .extracting(br.com.scriptping.fiber.ScannedOnu::number).containsExactly("1", "24");
         assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "E0:67:B3:01:77:60", output)).isEqualTo("1");
         assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "e0:67:b3:01:77:61", output)).isNull();
         assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "78:5c:72:13:eb:6f", output)).isEqualTo("24");

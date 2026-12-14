@@ -73,7 +73,6 @@
         <option value="all" th:selected="${onuStatus == 'all'}">Todas</option>
         <option value="online" th:selected="${onuStatus == 'online'}">Online</option>
         <option value="offline" th:selected="${onuStatus == 'offline'}">Offline</option>
-        <option value="unknown" th:selected="${onuStatus == 'unknown'}">Desconhecido</option>
       </select>
       <div id="fiber-onu-status" data-fiber-filter="onuStatus" data-fiber-toggle class="system-button-group" role="group" aria-label="Status das ONUs">
         <button type="button" class="system-button system-button-icon-only" value="online"
@@ -83,11 +82,6 @@
         <button type="button" class="system-button system-button-icon-only" value="offline"
                 title="ONUs offline" aria-label="ONUs offline" th:attr="aria-pressed=${onuStatus == 'offline'}">
           <svg th:replace="~{shell :: icon('plug-off')}"></svg>
-        </button>
-        <button type="button" class="system-button system-button-icon-only" value="unknown"
-                title="ONUs com estado desconhecido" aria-label="ONUs com estado desconhecido"
-                th:attr="aria-pressed=${onuStatus == 'unknown'}">
-          <svg th:replace="~{shell :: icon('help')}"></svg>
         </button>
       </div>
       <th:block th:if="${erpConfigured}">

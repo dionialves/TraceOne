@@ -158,7 +158,7 @@
         ['Descrição', onu.description],
         ['RX ONU (dBm)', signal(onu.signal)],
         ['VLAN', onu.vlan],
-        ['Estado Operacional', onu.present && onu.operationalState ? onu.operationalState : 'Desconhecido', true],
+        ['Estado Operacional', onu.present && onu.operationalState ? onu.operationalState : '—', true],
       ];
       summary.replaceChildren(...fields.map(([label, value, isStatus]) => {
         const field = document.createElement('div');
@@ -168,7 +168,7 @@
         detail.textContent = display(value);
         if (isStatus) {
           colorStatus(detail, value);
-          if (value === 'Desconhecido') detail.style.color = 'var(--muted)';
+          if (value === '—') detail.style.color = 'var(--muted)';
         }
         field.append(term, detail);
         return field;

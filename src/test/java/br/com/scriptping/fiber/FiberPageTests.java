@@ -177,7 +177,7 @@ class FiberPageTests {
             .andExpect(jsonPath("$.total").value(1));
     }
 
-    @Test void filtersUnknownStatesLoginLinksAndIncorrectDescriptionsOnTheClientsPage() throws Exception {
+    @Test void filtersOperationalStatesLoginLinksAndIncorrectDescriptionsOnTheClientsPage() throws Exception {
         var olt = new FiberInventory.Olt("42", "OLT principal", null, null, "", List.of(),
             "Datacom", null, 2, 1, 0, 1, 1);
         var incorrect = new FiberInventory.Onu("42", "1:1", "aa:bb:cc:dd:ee:01", new BigDecimal("-28"),
@@ -200,9 +200,9 @@ class FiberPageTests {
             .andExpect(content().string(containsString("aria-label=\"Sem vínculo de login\" aria-pressed=\"true\"")));
         mvc.perform(get("/clientes/fibra").param("loginStatus", "linked"))
             .andExpect(model().attribute("clients", List.of(incorrect, correct)));
-        mvc.perform(get("/clientes/fibra").param("onuStatus", "unknown"))
-            .andExpect(model().attribute("clients", List.of(missing, correct)))
-            .andExpect(content().string(containsString(">Desconhecido</td>")));
+        mvc.perform(get("/clientes/fibra").param("onuStatus", "online"))
+            .andExpect(model().attribute("clients", List.of(incorrect)))
+            .andExpect(content().string(not(containsString("ONUs com estado desconhecido"))));
         mvc.perform(get("/clientes/fibra").param("descriptionStatus", "incorrect").param("connection", "CRITICAL"))
             .andExpect(model().attribute("clients", List.of(incorrect)))
             .andExpect(content().string(containsString("aria-label=\"Descrição diferente do login\" aria-pressed=\"true\"")));

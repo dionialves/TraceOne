@@ -588,7 +588,7 @@ UPDATE fiber_onu
 SET serial_key = NULLIF(UPPER(REPLACE(REPLACE(REPLACE(TRIM(serial_number), ':', ''), '-', ''), '.', '')), '')
 WHERE serial_key IS NULL AND serial_number IS NOT NULL;
 
--- Position identifies the provisioning record. The same MAC may occur on several ports.
+-- The inventory scan reconciles ONU identities within each OLT.
 DROP INDEX IF EXISTS idx_fiber_onu_mac_key;
 
 UPDATE fiber_onu_history h
@@ -603,10 +603,7 @@ SET onu_id = (
     ORDER BY o.last_read_at DESC NULLS LAST, o.present DESC, o.id DESC
     LIMIT 1
 )
-WHERE h.onu_id IS NULL OR EXISTS (
-    SELECT 1 FROM fiber_onu previous WHERE previous.id = h.onu_id
-        AND (previous.host_id <> h.host_id OR previous.onu_index <> h.onu_index)
-);
+WHERE h.onu_id IS NULL;
 
 UPDATE fiber_onu SET operational_state = NULL WHERE present = FALSE AND operational_state IS NOT NULL;
 
