@@ -246,9 +246,12 @@ public class VsolutionOnuDiscovery {
                 }
                 String ponPrompt = prefix + "(config-pon-" + port + ")#";
                 String index = port + ":" + number;
+                var config = description == null
+                    ? parseConfiguration(VsolutionTelnet.configuration(cli.command("show running-config", prompt)))
+                    : EMPTY_CONFIGURATION;
                 cli.command("interface epon " + port, ponPrompt);
                 String authInfo = cli.command(AUTH_INFO_COMMAND, ponPrompt);
-                var current = merge(EMPTY_CONFIGURATION, port, authInfo).stream()
+                var current = merge(config, port, authInfo).stream()
                     .filter(onu -> index.equals(onu.index())).findFirst();
                 try {
                     current.orElseThrow(() -> new OnuChangeSession.SafeFailure(
@@ -261,14 +264,27 @@ public class VsolutionOnuDiscovery {
                 try {
                     if (description == null) {
                         String currentMac = current.orElseThrow().mac();
-                        if (!number.equals(authorizedNumber(port, currentMac, authInfo))) {
-                            throw new OnuChangeSession.SafeFailure("A ONU já está desautorizada na PON.");
+                        String configuredMac = config.macs().get(index);
+                        if ((configuredMac != null && !currentMac.equals(configuredMac))
+                            || authInfo.lines().map(String::strip).map(ROW::matcher).anyMatch(row ->
+                                row.matches() && number.equals(row.group(2))
+                                    && !currentMac.equalsIgnoreCase(row.group(4)))) {
+                            throw new OnuChangeSession.SafeFailure("A posição da ONU contém MACs divergentes. Atualize a OLT.");
                         }
                         checked(cli, "no onu auth onuid " + number, ponPrompt);
-                        if (authorizedNumber(port, currentMac, cli.command(AUTH_INFO_COMMAND, ponPrompt)) != null) {
-                            throw new IOException("A ONU continua autorizada na porta EPON.");
+                        String updatedAuthInfo = cli.command(AUTH_INFO_COMMAND, ponPrompt);
+                        cli.command("exit", prompt);
+                        String running = VsolutionTelnet.configuration(cli.command("show running-config", prompt));
+                        var updatedConfig = parseConfiguration(running);
+                        if (merge(updatedConfig, port, updatedAuthInfo).stream().anyMatch(onu -> index.equals(onu.index()))
+                            || updatedConfig.descriptions().containsKey(index)
+                            || updatedConfig.bindings().containsKey(index)
+                            || updatedConfig.pvids().containsKey(index)
+                            || hasPonConfiguration(running.toLowerCase(Locale.ROOT), port,
+                                List.of("onu mac-auth add " + currentMac))) {
+                            throw new IOException("A OLT ainda apresenta configuração da ONU após a desautorização.");
                         }
-                        checked(cli, "write", ponPrompt);
+                        checked(cli, "write", prompt);
                     } else {
                         checked(cli, "onu " + number + " description " + description, ponPrompt);
                         checked(cli, "write", ponPrompt);
