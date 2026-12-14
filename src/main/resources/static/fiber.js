@@ -47,6 +47,13 @@
     }
 
     const filterQuery = () => new URLSearchParams(new FormData(filters)).toString();
+    for (const id of ['fiber-delete-form', 'fiber-client-delete-form']) {
+      document.getElementById(id)?.addEventListener('formdata', ({ formData }) => {
+        for (const [name, value] of new URLSearchParams(filterQuery())) {
+          formData.append(name, value);
+        }
+      });
+    }
     let appliedQuery = filterQuery();
     let pendingQuery;
     const submitChangedFilters = () => {

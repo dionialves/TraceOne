@@ -282,9 +282,10 @@ class FiberPageTests {
 
     @Test void deletesOneOnuFromTheClientDialog() throws Exception {
         when(inventory.deleteOnus(List.of("42/1/1/1:7"))).thenReturn(1);
-        mvc.perform(post("/clientes/fibra/excluir").with(csrf()).param("onu", "42/1/1/1:7"))
+        mvc.perform(post("/clientes/fibra/excluir").with(csrf()).param("onu", "42/1/1/1:7")
+                .param("hostId", "42", "43").param("onuStatus", "offline"))
             .andExpect(status().is3xxRedirection())
-            .andExpect(redirectedUrl("/clientes/fibra"))
+            .andExpect(redirectedUrl("/clientes/fibra?hostId=42&hostId=43&onuStatus=offline"))
             .andExpect(flash().attribute("notice", "ONUs excluídas: 1."));
         verify(inventory).deleteOnus(List.of("42/1/1/1:7"));
     }

@@ -203,7 +203,14 @@ public class FiberController {
         } catch (ResponseStatusException ex) {
             redirect.addFlashAttribute("error", ex.getReason());
         }
-        return "redirect:/clientes/fibra";
+        var query = new java.util.StringJoiner("&", "?", "").setEmptyValue("");
+        for (String filter : List.of("oltId", "groupId", "hostId", "onuStatus", "loginStatus",
+                "descriptionStatus", "connection", "mac", "client", "pon", "search")) {
+            for (String value : form.getOrDefault(filter, List.of())) {
+                query.add(filter + "=" + org.springframework.web.util.UriUtils.encode(value, java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        return "redirect:/clientes/fibra" + query;
     }
 
     @GetMapping("/clientes/fibra")
@@ -237,8 +244,10 @@ public class FiberController {
         boolean erpConfigured = inventory.erpConfigured();
         String loginFilter = erpConfigured && Set.of("linked", "unlinked").contains(loginStatus) ? loginStatus : "all";
         boolean incorrectDescription = erpConfigured && "incorrect".equals(descriptionStatus);
-        var clientOptions = clients.stream().map(onu -> onu.loginOrMac(erpConfigured))
+        var clientOptions = java.util.stream.Stream.concat(
+                clients.stream().map(onu -> onu.loginOrMac(erpConfigured)), client.stream())
             .distinct().sorted(String.CASE_INSENSITIVE_ORDER).toList();
+        selectedMacs.forEach(macValue -> macOptions.putIfAbsent(macValue, macValue));
         var selectedClients = Set.copyOf(client);
         var filtered = clients.stream()
             .filter(onu -> selectedClients.isEmpty() || selectedClients.contains(onu.loginOrMac(erpConfigured)))
