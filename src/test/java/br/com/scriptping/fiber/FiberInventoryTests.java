@@ -235,12 +235,16 @@ class FiberInventoryTests {
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu_history WHERE onu_id = ?", Integer.class, originalId))
             .isZero();
         inventory.scan("42");
-        assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isEqualTo("automatico-2");
+        var unlinked = inventory.clientDetails(onuId, 1).onu();
+        assertThat(unlinked.erpLogin()).isNull();
+        assertThat(unlinked.loginOrMac(true)).isEqualTo(unlinked.mac());
 
         inventory.linkLogin(onuId, " manual ", ignored -> {});
         verify(ixc).validateActiveContractLogin(eq("manual"), any());
         inventory.scan("42");
-        assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isEqualTo("manual");
+        assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isNull();
+        assertThat(jdbc.queryForObject("SELECT erp_login_manual FROM fiber_onu WHERE id = ?", Boolean.class, onuId))
+            .isFalse();
 
         var samePon = new ScannedOnu("2", "10", null, "aa:bb:cc:dd:ee:02", null, null, "DOWN", null);
         var ports = List.of("1/1/1", "1", "2");
