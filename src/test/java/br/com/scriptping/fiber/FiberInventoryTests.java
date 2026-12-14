@@ -243,10 +243,20 @@ class FiberInventoryTests {
         assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isEqualTo("manual");
 
         var samePon = new ScannedOnu("2", "10", null, "aa:bb:cc:dd:ee:02", null, null, "DOWN", null);
-        doReturn(new OltReading(List.of(moved, samePon, replacement), 3, null, 2, List.of("1/1/1", "1", "2")))
+        var ports = List.of("1/1/1", "1", "2");
+        var duplicateMacReading = new OltReading(List.of(samePon, moved, replacement), 3, null, 2, ports);
+        doReturn(duplicateMacReading, duplicateMacReading, new OltReading(List.of(moved, replacement), 3, null, 2, ports))
             .when(discovery).discover("42");
-        assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);
-        assertThat(inventory.clients()).hasSize(2);
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(3, 1, 2));
+        var duplicate = inventory.clientDetails("42", "2:10", 1).onu();
+        assertThat(duplicate.id()).isNotEqualTo(onuId);
+        assertThat(duplicate.operationalState()).isEqualTo("DOWN");
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(3, 0, 3));
+        assertThat(inventory.clientDetails(duplicate.id(), 1).total()).isEqualTo(2);
+        assertThat(inventory.clientDetails(onuId, 1).onu().index()).isEqualTo("2:9");
+        assertThat(inventory.scan("42")).isEqualTo(new FiberInventory.ScanResult(2, 0, 2));
+        assertThat(inventory.clientDetails(onuId, 1).onu().index()).isEqualTo("2:9");
+        assertThatThrownBy(() -> inventory.clientDetails(duplicate.id(), 1)).isInstanceOf(ResponseStatusException.class);
         jdbc.update("INSERT INTO app_host(host_id, payload, synced_at) VALUES ('43', '{}', 0)");
         jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('43')");
         var otherHost = mock(ManagedHost.class);
@@ -271,7 +281,6 @@ class FiberInventoryTests {
             new ScannedOnu("1/1/1", "8", null, moved.mac(), null, null, "DOWN", null),
             new ScannedOnu("2", "9", null, replacement.mac(), null, null, "UP", null));
         var incomplete = List.of(new ScannedOnu("1/1/1", "8", null, moved.mac(), null, null, null, null));
-        var ports = List.of("1/1/1", "1", "2");
         doReturn(new OltReading(incomplete, 3, null, 1, ports), new OltReading(swapped, 3, null, 2, ports))
             .when(discovery).discover("42");
         assertThatThrownBy(() -> inventory.scan("42")).isInstanceOf(ResponseStatusException.class);

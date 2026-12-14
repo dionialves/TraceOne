@@ -953,19 +953,21 @@ public class FiberInventory {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "ONU sem MAC ou serial na posição " + onu.index() + ".");
             }
-            validateIdentifier(identifiers, mac, onu.index());
-            validateIdentifier(identifiers, serial, onu.index());
+            registerIdentifier(identifiers, mac, onu.index());
+            registerIdentifier(identifiers, serial, onu.index());
         }
         return identifiers;
     }
 
-    private static void validateIdentifier(Map<String, String> identifiers, String identifier, String position) {
-        if (identifier == null) return;
-        String previous = identifiers.putIfAbsent(identifier, position);
-        if (previous != null && !previous.equals(position)) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "A OLT retornou o mesmo MAC ou serial nas posições " + previous + " e " + position + ".");
+    private static void registerIdentifier(Map<String, String> identifiers, String identifier, String position) {
+        if (identifier != null) {
+            identifiers.merge(identifier, position, (first, second) -> first.equals(second) ? first : "");
         }
+    }
+
+    private static Onu matchIdentity(List<Onu> candidates, String position, boolean uniqueInReading) {
+        if (candidates.size() == 1 && uniqueInReading) return candidates.getFirst();
+        return candidates.stream().filter(candidate -> position.equals(candidate.index())).findFirst().orElse(null);
     }
 
     private ScanResult save(String id, List<Onu> readings, OltReading reading, Map<String, String> identifiers,
@@ -990,33 +992,41 @@ public class FiberInventory {
             FROM fiber_onu WHERE host_id = ?
             ORDER BY present DESC, last_read_at DESC NULLS LAST, id DESC
             """, FiberInventory::mapOnu, id);
-        var serials = new HashMap<String, Onu>();
+        var serials = new HashMap<String, List<Onu>>();
         var macs = new HashMap<String, List<Onu>>();
         for (var onu : previous) {
-            serials.putIfAbsent(normalizeIdentifier(onu.serialNumber()), onu);
+            serials.computeIfAbsent(normalizeIdentifier(onu.serialNumber()), key -> new ArrayList<>()).add(onu);
             macs.computeIfAbsent(normalizeIdentifier(onu.mac()), key -> new ArrayList<>()).add(onu);
         }
-        var matches = new HashMap<String, Onu>();
-        var identified = new HashSet<Long>();
-        var retained = new HashSet<Long>();
+        var candidatesByOwner = new HashMap<Onu, List<Onu>>();
         for (var onu : readings) {
             check.run();
             String serial = normalizeIdentifier(onu.serialNumber());
             String mac = normalizeIdentifier(onu.mac());
-            Onu existing = serial == null ? null : serials.get(serial);
+            Onu existing = serial == null ? null : matchIdentity(serials.getOrDefault(serial, List.of()),
+                onu.index(), onu.index().equals(identifiers.get(serial)));
             if (existing == null && mac != null) {
-                existing = macs.getOrDefault(mac, List.of()).stream()
+                var candidates = macs.getOrDefault(mac, List.of());
+                var compatible = candidates.stream()
                     .filter(candidate -> serial == null || normalizeIdentifier(candidate.serialNumber()) == null)
-                    .findFirst().orElse(null);
+                    .toList();
+                existing = matchIdentity(compatible, onu.index(),
+                    candidates.size() == 1 && onu.index().equals(identifiers.get(mac)));
             }
-            if (existing == null) continue;
-            if (!identified.add(existing.id())) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "A coleta identificou a mesma ONU existente em mais de uma posição.");
+            if (existing != null) {
+                candidatesByOwner.computeIfAbsent(existing, key -> new ArrayList<>()).add(onu);
             }
-            if (loginChanged(existing, onu)) continue;
-            retained.add(existing.id());
-            matches.put(onu.index(), existing);
+        }
+
+        var matches = new HashMap<String, Onu>();
+        var retained = new HashSet<Long>();
+        for (var entry : candidatesByOwner.entrySet()) {
+            var existing = entry.getKey();
+            var readingOnu = matchIdentity(entry.getValue(), existing.index(), true);
+            if (readingOnu != null && !loginChanged(existing, readingOnu)) {
+                retained.add(existing.id());
+                matches.put(readingOnu.index(), existing);
+            }
         }
         for (var onu : previous) {
             check.run();
