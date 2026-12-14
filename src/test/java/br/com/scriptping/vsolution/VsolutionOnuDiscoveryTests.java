@@ -87,6 +87,22 @@ class VsolutionOnuDiscoveryTests {
     }
 
     @Test
+    void separatesDescriptionsThatFillTheFixedWidthColumn() throws IOException {
+        String output = """
+            ONU-ID      LLID   Status    MAC  Address         RTT(TQ) Description     Type                Authflag  Exchange    Auth Mode    Loid/Pwd
+            EPON0/1:1   3      online    02:00:00:00:00:01    316     1271            1GE+2POTS           Auth      Idle        MAC
+            EPON0/1:3   17     online    02:00:00:00:00:03    473     cliente.rede.1231GE                 Auth      Idle        MAC
+            EPON0/1:10  24     online    02:00:00:00:00:10    293     Cliente Fibra 101GE                 Auth      Idle        MAC
+            """;
+        var config = VsolutionOnuDiscovery.parseConfiguration("interface epon 0/1");
+
+        assertThat(VsolutionOnuDiscovery.merge(config, "0/1", output))
+            .extracting(br.com.scriptping.fiber.ScannedOnu::description)
+            .containsExactly("1271", "cliente.rede.123", "Cliente Fibra 10");
+        assertThat(VsolutionOnuDiscovery.authorizedNumber("0/1", "02:00:00:00:00:10", output)).isEqualTo("10");
+    }
+
+    @Test
     void confirmsDescriptionAndBothVlanCommandsOnlyOnTheSelectedPonAndOnu() {
         var expected = List.of("onu 15 description 47", "onu 15 ctc eth 1 vlan mode tag",
             "onu 15 ctc eth 1 vlan pvid 230 pri 0");

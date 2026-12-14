@@ -35,6 +35,7 @@ public class VsolutionOnuDiscovery {
     private static final Pattern HEADER = Pattern.compile("(?i)^ONU-ID\\h+LLID\\h+Status\\h+MAC\\h+Address\\b.*");
     private static final Pattern ROW = Pattern.compile("(?i)^EPON(\\d+/\\d+):(\\d{1,5})\\h+\\S+\\h+(\\S+)\\h+("
         + MAC + ")\\h+\\S+\\h+(?:(.*?)\\h{2,})?(\\S+)\\h+(Auth|Unauth)\\h+.*$");
+    private static final Pattern AUTH_COLUMNS = Pattern.compile("(?i)\\bDescription\\h+(Type)\\h+(Authflag)\\b");
     private static final Pattern RX = Pattern.compile("(?im)^\\h*RX Power\\h*:.*?\\((-?\\d+(?:\\.\\d+)?)\\h*dBm\\)");
     private static final Pattern MODEL = Pattern.compile("(?im)^\\h*Hardware Version\\h*:\\h*(.+)$");
 
@@ -195,8 +196,8 @@ public class VsolutionOnuDiscovery {
         merge(EMPTY_CONFIGURATION, port, output);
         String number = null;
         boolean authorized = false;
-        for (String line : output.lines().toList()) {
-            var row = ROW.matcher(line.strip());
+        for (String line : authRows(output)) {
+            var row = ROW.matcher(line);
             if (!row.matches() || !mac.equalsIgnoreCase(row.group(4))) continue;
             if (number != null) throw new IOException("O MAC aparece mais de uma vez na PON.");
             number = row.group(2);
@@ -401,11 +402,33 @@ public class VsolutionOnuDiscovery {
         if (vlan >= 1 && vlan <= 4094) target.computeIfAbsent(key, ignored -> new TreeSet<>()).add(vlan);
     }
 
+    private static List<String> authRows(String output) {
+        var lines = output.lines().map(String::strip).toList();
+        for (String line : lines) {
+            if (!HEADER.matcher(line).matches()) continue;
+            var columns = AUTH_COLUMNS.matcher(line);
+            if (!columns.find()) break;
+            int typeColumn = columns.start(1);
+            int authColumn = columns.start(2);
+            return lines.stream().map(row -> {
+                // Fixed-width firmware can fill Description up to the first character of Type.
+                if (row.length() > authColumn
+                    && (row.regionMatches(true, authColumn, "Auth ", 0, 5)
+                        || row.regionMatches(true, authColumn, "Unauth ", 0, 7))) {
+                    String separated = row.substring(0, typeColumn) + "  " + row.substring(typeColumn);
+                    if (ROW.matcher(separated).matches()) return separated;
+                }
+                return row;
+            }).toList();
+        }
+        return lines;
+    }
+
     static List<ScannedOnu> merge(Configuration config, String port, String output) throws IOException {
         var result = new LinkedHashMap<String, ScannedOnu>();
         boolean header = false;
         boolean empty = false;
-        for (String line : output.lines().map(String::strip).toList()) {
+        for (String line : authRows(output)) {
             if (EMPTY.matcher(line).matches()) {
                 empty = true;
                 continue;
