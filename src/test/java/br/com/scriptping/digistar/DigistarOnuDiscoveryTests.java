@@ -93,6 +93,25 @@ class DigistarOnuDiscoveryTests {
     }
 
     @Test
+    void showsOnlyTheSelectedOnuBridgeConfigurationWithAllGemPorts() throws IOException {
+        String table = """
+            VLAN SLAN XLATE-TO Type BRIDGE Physical GTP TD FLAGS State
+            100 - Tg - Downlink gpon-1-12-501-100 gpononu/1/12 1 - - UP
+            200 - Tg - Downlink gpon-1-12-502-200 gpononu/1/12 1 - - DOWN
+            200 - Tg - Downlink gpon-1-127-502-200 gpononu/1/127 1 - - UP
+            200 - Tg - Downlink gpon-2-12-502-200 gpononu/2/12 1 - - UP
+            """;
+        assertThat(DigistarOnuDiscovery.gemPortConfiguration(table, "1", "12")).isEqualTo("""
+            GEM Port: 501, 502
+            VLAN SLAN XLATE-TO Type BRIDGE Physical GTP TD FLAGS State
+            100 - Tg - Downlink gpon-1-12-501-100 gpononu/1/12 1 - - UP
+            200 - Tg - Downlink gpon-1-12-502-200 gpononu/1/12 1 - - DOWN
+            """.stripTrailing());
+        assertThat(DigistarOnuDiscovery.gemPortConfiguration(table, "1", "13"))
+            .isEqualTo("Nenhuma bridge GPON configurada para a ONU.");
+    }
+
+    @Test
     void picksTheFirstFreeGemPortOnTheTargetPon() throws IOException {
         assertThat(DigistarOnuDiscovery.freeGemPort("2", """
             VLAN SLAN XLATE-TO Type BRIDGE Physical GTP TD FLAGS State

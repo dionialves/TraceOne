@@ -117,7 +117,14 @@ public class DatacomOnuDiscovery {
                         throw new ResponseStatusException(HttpStatus.NOT_FOUND, "ONU não encontrada na posição cadastrada.", ex);
                     }
                 }
-                return protectOnuOutput(output);
+                String configuration;
+                try {
+                    configuration = cli.command(servicePortQuery(pon, number));
+                    if (configuration.isBlank()) configuration = "Nenhum service-port configurado para a ONU.";
+                } catch (IOException ex) {
+                    configuration = "Falha ao consultar a configuração de service-port na OLT.";
+                }
+                return protectOnuOutput(output) + "\n\nConfiguração de service-port\n" + protectOnuOutput(configuration);
             }
         } catch (ResponseStatusException ex) {
             throw ex;
@@ -229,11 +236,14 @@ public class DatacomOnuDiscovery {
         verifyOnu(cli.readOnu(pon, number), pon, number, serial, mac);
         List<String> services = List.of();
         if (description == null) {
-            String serviceQuery = "show running-config service-port gpon " + pon + " | context-match onu." + number + "[^0-9]";
-            services = servicePorts(pon, number, cli.command(serviceQuery));
+            services = servicePorts(pon, number, cli.command(servicePortQuery(pon, number)));
         }
         cli.beginOnuChange();
         cli.changeOnu(pon, number, description, services);
+    }
+
+    private static String servicePortQuery(String pon, String number) {
+        return "show running-config service-port gpon " + pon + " | context-match onu." + number + "[^0-9]";
     }
 
     private static String verifyOnu(Optional<String> reading, String pon, String number, String serial, String mac)
@@ -245,7 +255,9 @@ public class DatacomOnuDiscovery {
         return detail;
     }
 
-    public int authorizeOnu(String hostId, HostRepository.Credentials credentials, String pon, Integer number,
+    public record Authorization(int number, String servicePort) {}
+
+    public Authorization authorizeOnu(String hostId, HostRepository.Credentials credentials, String pon, Integer number,
                             String name, String serial, int vlan, Integer servicePort,
                             java.util.function.Consumer<String> progress) throws Exception {
         var host = hosts.target(hostId);
@@ -263,7 +275,20 @@ public class DatacomOnuDiscovery {
             }
             int selected = number == null ? freeOnuNumber(configured) : number;
             cli.authorizeOnu(pon, selected, name, serial, vlan, servicePort);
-            return selected;
+            if (servicePort != null) return new Authorization(selected, servicePort.toString());
+
+            cli.logProvisioning(null);
+            try {
+                cli.topConfiguration();
+                String onuNumber = Integer.toString(selected);
+                var ports = servicePorts(pon, onuNumber, cli.readDuringOnuChange(servicePortQuery(pon, onuNumber)));
+                if (!ports.isEmpty()) return new Authorization(selected, String.join(", ", ports));
+            } catch (InterruptedException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                // The commit already succeeded. Keep the confirmed ONU position and VLAN.
+            }
+            return new Authorization(selected, null);
         }
     }
 

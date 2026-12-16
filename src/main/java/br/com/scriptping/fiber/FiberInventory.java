@@ -323,6 +323,9 @@ public class FiberInventory {
             }
             String selected;
             String hardwareMac;
+            String configuredGemPort = null;
+            String configuredServicePort = null;
+            boolean resetOpticalReading = true;
             if (digistarOlt) {
                 if (!pon.matches("[0-9]{1,3}") || serial == null || !serial.matches("[A-Z0-9]{8,64}")
                     || (number != null && (number < 1 || number > 128)) || (gemPort != null && gemPort < DigistarOnuDiscovery.MIN_GEM_PORT)) {
@@ -331,8 +334,10 @@ public class FiberInventory {
                 }
                 pon = Integer.toString(Integer.parseInt(pon));
                 var result = digistar.authorizeOnu(hostId, credentials, pon, number, serial, gemPort, vlan, progress);
-                if (result.isEmpty()) return;
-                selected = Integer.toString(result.getAsInt());
+                selected = Integer.toString(result.number());
+                configuredGemPort = result.gemPort();
+                resetOpticalReading = result.changed() || !onu.index().equals(pon + ":" + selected)
+                    || !serial.equals(normalizeIdentifier(onu.serialNumber()));
                 hardwareMac = serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
                 name = onu.description();
             } else {
@@ -347,20 +352,31 @@ public class FiberInventory {
                 }
                 hardwareMac = epon ? HexFormat.ofDelimiter(":").formatHex(HexFormat.of().parseHex(serial))
                     : serial.equals(normalizeIdentifier(onu.serialNumber())) ? onu.mac() : null;
-                selected = epon ? vsolution.authorizeOnu(hostId, credentials, pon, hardwareMac, name, vlan, progress, checkCancellation)
-                    : Integer.toString(datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan, servicePort, progress));
+                if (epon) {
+                    selected = vsolution.authorizeOnu(hostId, credentials, pon, hardwareMac, name, vlan, progress, checkCancellation);
+                } else {
+                    var result = datacom.authorizeOnu(hostId, credentials, pon, number, name, serial, vlan, servicePort, progress);
+                    selected = Integer.toString(result.number());
+                    configuredServicePort = result.servicePort();
+                }
             }
             String index = pon + ":" + selected;
             String gponSerial = epon ? null : serial;
             int changed = jdbc.update("""
                 UPDATE fiber_onu
-                SET onu_index = ?, pon = ?, description = ?, vlan = ?,
-                    operational_state = NULL, rx_dbm = NULL, serial_number = ?, serial_key = ?, mac = ?, mac_key = ?
+                SET onu_index = ?, pon = ?, description = ?, vlan = ?, gem_port = ?, service_port = ?,
+                    operational_state = CASE WHEN ? THEN NULL ELSE operational_state END,
+                    rx_dbm = CASE WHEN ? THEN NULL ELSE rx_dbm END,
+                    serial_number = ?, serial_key = ?, mac = ?, mac_key = ?
                 WHERE id = ?
-                """, index, pon, name, vlan.toString(), gponSerial, gponSerial, hardwareMac, normalizeIdentifier(hardwareMac), id);
+                """, index, pon, name, vlan.toString(), configuredGemPort, configuredServicePort,
+                resetOpticalReading, resetOpticalReading, gponSerial, gponSerial, hardwareMac, normalizeIdentifier(hardwareMac), id);
             if (changed == 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Autorização confirmada na OLT. O registro local foi removido durante a operação. Atualize a OLT.");
+            }
+            if (!epon && !digistarOlt && configuredServicePort == null) {
+                progress.accept("Autorização confirmada. Não foi possível identificar a porta de serviço criada. Atualize a OLT.");
             }
         } catch (ResponseStatusException | java.io.UncheckedIOException ex) {
             throw ex;
