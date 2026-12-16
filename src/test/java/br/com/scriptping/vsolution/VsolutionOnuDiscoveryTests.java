@@ -78,6 +78,26 @@ class VsolutionOnuDiscoveryTests {
     }
 
     @Test
+    void scansOnlyOnusWithExplicitMacModeAtTheSamePosition() throws IOException {
+        var config = VsolutionOnuDiscovery.parseScanConfiguration("""
+            interface epon 0/1
+            confirm onu mac 00:19:46:16:9c:40 onuid 8
+            confirm onu mac e0:67:b3:b7:e4:26 onuid 9 auth-mode mac
+            confirm onu mac 02:00:00:00:00:10 onuid 10 auth-mode mac extra
+            confirm onu mac 02:00:00:00:00:11 onuid 11 auth-mode mac
+            """);
+        var onus = VsolutionOnuDiscovery.scanPort(config, "0/1", HEADER + """
+            EPON0/1:8   8      online    00:19:46:16:9c:40    804     N/A             1GE    Auth      Idle        MAC
+            EPON0/1:9   -      offline   e0:67:b3:b7:e4:26    0       N/A             1GE    Unauth    Idle        MAC
+            EPON0/1:10  10     online    02:00:00:00:00:10    804     N/A             1GE    Auth      Idle        MAC
+            EPON0/1:11  11     online    02:00:00:00:00:12    804     N/A             1GE    Auth      Idle        MAC
+            """);
+
+        assertThat(onus).extracting(br.com.scriptping.fiber.ScannedOnu::number).containsExactly("9");
+        assertThat(onus.getFirst().operationalState()).isEqualTo("DOWN");
+    }
+
+    @Test
     void usesTheAuthorizedOnuIdForTheMacInsteadOfItsLlid() throws Exception {
         String output = HEADER + """
             EPON0/1:1   12     online    e0:67:b3:01:77:60    2679    5477            1GE+1FE    Auth      Idle    MAC

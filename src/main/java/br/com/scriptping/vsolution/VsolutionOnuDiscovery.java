@@ -25,6 +25,7 @@ public class VsolutionOnuDiscovery {
     private static final Duration AUTH_CONFIRMATION_INTERVAL = Duration.ofSeconds(5);
     private static final Pattern PORT = Pattern.compile("interface epon (\\d{1,3}/\\d{1,3})");
     private static final String MAC = "(?:[0-9a-f]{2}:){5}[0-9a-f]{2}";
+    private static final Pattern CONFIRMED_MAC_MODE = Pattern.compile("(?i)confirm onu mac (" + MAC + ") onuid (\\d{1,5})\\h+auth-mode\\h+mac");
     private static final Pattern CONFIRMED = Pattern.compile("(?i)confirm onu mac (" + MAC + ") onuid (\\d{1,5})(?: .*)?");
     private static final Pattern DESCRIPTION = Pattern.compile("onu (\\d{1,5}) description (.+)");
     private static final Pattern BINDING = Pattern.compile("onu (\\d{1,5}) profile srv id (\\d+)");
@@ -59,7 +60,7 @@ public class VsolutionOnuDiscovery {
         try (var cli = telnet.open(host.ip(), connection, 30)) {
             if (progress != null) cli.logCommands(progress);
             String prompt = cli.enterConfiguration(connection);
-            var config = parseConfiguration(VsolutionTelnet.configuration(cli.command("show running-config", prompt)));
+            var config = parseScanConfiguration(VsolutionTelnet.configuration(cli.command("show running-config", prompt)));
             String model = model(cli.command("show version", prompt));
             String prefix = prompt.substring(0, prompt.length() - "(config)#".length());
             var inventory = new LinkedHashMap<String, ScannedOnu>();
@@ -68,7 +69,7 @@ public class VsolutionOnuDiscovery {
             for (String port : config.ports()) {
                 String ponPrompt = prefix + "(config-pon-" + port + ")#";
                 cli.command("interface epon " + port, ponPrompt);
-                var onus = merge(config, port, cli.command("show onu auth-info", ponPrompt));
+                var onus = scanPort(config, port, cli.command(AUTH_INFO_COMMAND, ponPrompt));
                 cli.command("exit", prompt);
                 if (!onus.isEmpty()) active++;
                 for (var onu : onus) inventory.put(onu.index(), onu);
@@ -357,6 +358,14 @@ public class VsolutionOnuDiscovery {
     }
 
     static Configuration parseConfiguration(String configuration) throws IOException {
+        return parseConfiguration(configuration, CONFIRMED);
+    }
+
+    static Configuration parseScanConfiguration(String configuration) throws IOException {
+        return parseConfiguration(configuration, CONFIRMED_MAC_MODE);
+    }
+
+    private static Configuration parseConfiguration(String configuration, Pattern confirmation) throws IOException {
         var ports = new LinkedHashSet<String>();
         var macs = new LinkedHashMap<String, String>();
         var descriptions = new HashMap<String, String>();
@@ -379,7 +388,7 @@ public class VsolutionOnuDiscovery {
                 port = null;
                 profile = null;
             } else if (port != null) {
-                var mac = CONFIRMED.matcher(line);
+                var mac = confirmation.matcher(line);
                 var description = DESCRIPTION.matcher(line);
                 var binding = BINDING.matcher(line);
                 var pvid = PVID.matcher(line);
@@ -422,6 +431,12 @@ public class VsolutionOnuDiscovery {
             }).toList();
         }
         return lines;
+    }
+
+    static List<ScannedOnu> scanPort(Configuration config, String port, String output) throws IOException {
+        return merge(config, port, output).stream()
+            .filter(onu -> onu.mac().equals(config.macs().get(onu.index())))
+            .toList();
     }
 
     static List<ScannedOnu> merge(Configuration config, String port, String output) throws IOException {
