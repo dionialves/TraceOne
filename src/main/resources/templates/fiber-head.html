@@ -27,10 +27,8 @@
   <script src="/shell.js?v=20261204-olt-active" defer></script>
   <link th:if="${clients != null}" rel="stylesheet" href="/table-selection.css?v=1">
   <link th:if="${clients != null or (olt != null and isAdmin)}" rel="stylesheet" href="/client-dialog.css?v=15">
-  <th:block th:if="${clients != null and erpConfigured}">
-  </th:block>
   <th:block th:if="${clients != null and isAdmin}">
-    <th:block th:unless="${erpConfigured}"><link th:replace="~{design-system :: progressStyles}"></th:block>
+    <link th:replace="~{design-system :: progressStyles}">
     <script src="/fiber-operation.js?v=28" defer></script>
   </th:block>
   <th:block th:if="${olt != null and isAdmin}">

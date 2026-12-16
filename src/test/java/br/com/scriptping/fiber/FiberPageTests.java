@@ -148,6 +148,7 @@ class FiberPageTests {
         mvc.perform(get("/clientes/fibra")).andExpect(status().isOk())
             .andExpect(content().string(containsString("aria-controls=\"fiber-client-dialog\"")))
             .andExpect(content().string(containsString(">fibra-7</a>")))
+            .andExpect(content().string(containsString("href=\"/modal-progress.css?")))
             .andExpect(content().string(not(containsString(">Add Login</span>"))))
             .andExpect(content().string(not(containsString("id=\"fiber-login-dialog\""))))
             .andExpect(content().string(containsString(">PON / Número</th>")))

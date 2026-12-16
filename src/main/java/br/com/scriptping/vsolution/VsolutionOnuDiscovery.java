@@ -448,13 +448,15 @@ public class VsolutionOnuDiscovery {
             String number = row.group(2);
             String index = port + ":" + number;
             String mac = row.group(4).toLowerCase(Locale.ROOT);
-            if (!"Auth".equalsIgnoreCase(row.group(7))
-                && !(includeConfiguredOnus && mac.equals(config.macs().get(index)))) continue;
             String state = switch (row.group(3).toLowerCase(Locale.ROOT)) {
                 case "online" -> "UP";
                 case "offline" -> "DOWN";
                 default -> null;
             };
+            // Some firmware reports provisioned ONUs as Unauth while offline.
+            boolean confirmedInConfig = mac.equals(config.macs().get(index));
+            if (!"Auth".equalsIgnoreCase(row.group(7))
+                && !(confirmedInConfig && ("DOWN".equals(state) || includeConfiguredOnus))) continue;
             String description = row.group(5);
             if (description == null || description.equalsIgnoreCase("N/A")) description = config.descriptions().get(index);
             var onu = new ScannedOnu(port, number, description, mac,

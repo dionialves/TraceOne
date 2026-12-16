@@ -48,17 +48,33 @@ class VsolutionOnuDiscoveryTests {
     }
 
     @Test
-    void skipsUnauthenticatedOnuEvenWhenItsMacIsConfiguredAtThatPosition() throws Exception {
+    void retainsOfflineUnauthOnuOnlyWhenItsMacIsConfirmedAtThatPosition() throws Exception {
         var config = VsolutionOnuDiscovery.parseConfiguration("""
-            interface epon 0/2
-            confirm onu mac 70:CD:91:82:BE:60 onuid 3 auth-mode mac
+            interface epon 0/1
+            confirm onu mac 70:CD:91:82:B1:E4 onuid 32 auth-mode mac
+            confirm onu mac 02:00:00:00:00:35 onuid 35 auth-mode mac
+            interface epon 0/1
+            onu 32 description mauro.menin.5816
+            onu 32 profile srv id 233
+            onu mac-auth add 02:00:00:00:00:34
+            exit
+            profile srv id 233
+            modify ctc eth all vlan default 233 tpid 8100
             """);
-        var onus = VsolutionOnuDiscovery.merge(config, "0/2", HEADER + """
-            EPON0/2:3   -1     offline   70:cd:91:82:be:60    0       211             N/A    Unauth    Idle    MAC
-            EPON0/2:7   -1     offline   70:cd:91:82:be:60    0       N/A             N/A    Unauth    Idle    MAC
+        var onus = VsolutionOnuDiscovery.merge(config, "0/1", """
+            ONU-ID      LLID   Status    MAC  Address         RTT(TQ) Description     Type                Authflag  Exchange    Auth Mode    Loid/Pwd
+            EPON0/1:32  -1     offline   70:cd:91:82:b1:e4    529     mauro.menin.58161GE                 Unauth    Idle        MAC
+            EPON0/1:33  -1     offline   70:cd:91:82:b1:e4    0       N/A             N/A                 Unauth    Idle        MAC
+            EPON0/1:34  -1     offline   02:00:00:00:00:34    0       N/A             N/A                 Unauth    Idle        MAC
+            EPON0/1:35  -1     offline   02:00:00:00:00:36    0       N/A             N/A                 Unauth    Idle        MAC
             """);
 
-        assertThat(onus).isEmpty();
+        assertThat(onus).hasSize(1);
+        var onu = onus.getFirst();
+        assertThat(onu.index()).isEqualTo("0/1:32");
+        assertThat(onu.operationalState()).isEqualTo("DOWN");
+        assertThat(onu.description()).isEqualTo("mauro.menin.5816");
+        assertThat(onu.vlan()).isEqualTo("233");
     }
 
     @Test
