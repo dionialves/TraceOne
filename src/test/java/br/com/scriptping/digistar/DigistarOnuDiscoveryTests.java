@@ -112,6 +112,19 @@ class DigistarOnuDiscoveryTests {
     }
 
     @Test
+    void confirmsTheManualGemPortOnlyForTheRequestedPositionAndVlan() {
+        String table = """
+            333 - Tg - Downlink gpon-2-17-527-333 gpononu/2/17 1 - - UP
+            333 - Tg - Downlink gpon-2-17-528-333 gpononu/2/18 1 - - UP
+            334 - Tg - Downlink gpon-2-17-529-333 gpononu/2/17 1 - - UP
+            """;
+        assertThat(DigistarOnuDiscovery.hasBridge(table, "2", 17, 333, 527)).isTrue();
+        assertThat(DigistarOnuDiscovery.hasBridge(table, "2", 17, 333, 528)).isFalse();
+        assertThat(DigistarOnuDiscovery.hasBridge(table, "2", 17, 333, 529)).isFalse();
+        assertThat(DigistarOnuDiscovery.hasBridge(table, "2", 17, 333, 52)).isFalse();
+    }
+
+    @Test
     void picksTheFirstFreeGemPortOnTheTargetPon() throws IOException {
         assertThat(DigistarOnuDiscovery.freeGemPort("2", """
             VLAN SLAN XLATE-TO Type BRIDGE Physical GTP TD FLAGS State

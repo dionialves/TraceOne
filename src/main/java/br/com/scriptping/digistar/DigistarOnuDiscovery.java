@@ -125,28 +125,44 @@ public class DigistarOnuDiscovery {
             String bridgeTable = existing.isPresent() || gemPort == null ? cli.read("bridge show") : null;
             if (existing.isPresent()) {
                 validateBridgeTable(bridgeTable);
-                var bridges = onuBridges(bridgeTable, port, Integer.toString(selected));
-                boolean matchingBridge = bridges.stream().anyMatch(name -> {
-                    String[] parts = name.split("-");
-                    return Integer.toString(vlan).equals(parts[4])
-                        && (gemPort == null || Integer.toString(gemPort).equals(parts[3]));
-                });
-                if (matchingBridge) {
+                String configuredGemPorts = bridgeGemPorts(bridgeTable).get(port + ":" + selected);
+                if (hasBridge(bridgeTable, port, selected, vlan, gemPort)) {
                     progress.accept("A ONU já está autorizada na posição " + port + "/" + selected
                         + " com a bridge solicitada.");
-                    String configuredGemPorts = bridgeGemPorts(bridgeTable).get(port + ":" + selected);
                     return new Authorization(selected, configuredGemPorts, false);
                 }
-                if (!bridges.isEmpty()) {
-                    throw new IOException("A ONU já está autorizada com uma bridge diferente da solicitada.");
+                if (configuredGemPorts != null) {
+                    throw new IOException("A ONU já tem bridge na posição " + port + "/" + selected
+                        + " com GEM Port " + configuredGemPorts + ". A configuração difere da VLAN"
+                        + (gemPort == null ? " informada." : " ou da GEM Port " + gemPort + " informada.")
+                        + " Desautorize a ONU antes de autorizar com a nova configuração.");
                 }
             }
 
             int selectedGem = gemPort != null ? gemPort : freeGemPort(port, bridgeTable);
             if (existing.isEmpty()) cli.setOnu(port + "/" + selected, serial, connection.password());
             cli.addBridge(port, selected, selectedGem, vlan, connection.password());
-            return new Authorization(selected, Integer.toString(selectedGem), true);
+            String configuredBridges = cli.read("bridge show");
+            validateBridgeTable(configuredBridges);
+            if (!hasBridge(configuredBridges, port, selected, vlan, selectedGem)) {
+                throw new IOException("A Digistar não confirmou a bridge da ONU " + port + "/" + selected
+                    + " na VLAN " + vlan + " com GEM Port " + selectedGem + ". Confira a OLT antes de tentar novamente.");
+            }
+            return new Authorization(selected, bridgeGemPorts(configuredBridges).get(port + ":" + selected), true);
         }
+    }
+
+    static boolean hasBridge(String output, String port, int number, int vlan, Integer gemPort) {
+        String prefix = "gpon-" + port + "-" + number + "-";
+        var row = BRIDGE_VLAN.matcher(output);
+        while (row.find()) {
+            String name = row.group(2);
+            if (port.equals(row.group(3)) && Integer.toString(number).equals(row.group(4))
+                && Integer.toString(vlan).equals(row.group(1)) && name.startsWith(prefix)
+                && DigistarCli.BRIDGE_NAME.matcher(name).matches()
+                && (gemPort == null || name.startsWith(prefix + gemPort + "-"))) return true;
+        }
+        return false;
     }
 
     public String readOpticalPower(String id, HostRepository.Credentials credentials, String port, String number,

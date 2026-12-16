@@ -44,20 +44,20 @@ class FiberInventoryTests {
         java.util.function.Consumer<String> progress = message -> {};
         when(datacom.authorizeOnu("42", datacomCredentials, "1/1/2", null, "cliente.1", "DACMED65DF32", 259, null, progress))
             .thenReturn(new DatacomOnuDiscovery.Authorization(39, "108"));
-        when(digistar.authorizeOnu("43", digistarCredentials, "2", null, "DGST21520D3B", null, 333, progress))
-            .thenReturn(new DigistarOnuDiscovery.Authorization(17, "502", true));
+        when(digistar.authorizeOnu("43", digistarCredentials, "2", null, "DGST21520D3B", 527, 333, progress))
+            .thenReturn(new DigistarOnuDiscovery.Authorization(17, "527", true));
         var inventory = new FiberInventory(jdbc, hosts, datacom, digistar, null,
             new TransactionTemplate(new DataSourceTransactionManager(data)), mock(IxcClient.class));
         long datacomId = jdbc.queryForObject("SELECT id FROM fiber_onu WHERE host_id = '42'", Long.class);
         long digistarId = jdbc.queryForObject("SELECT id FROM fiber_onu WHERE host_id = '43'", Long.class);
 
         inventory.authorizeOnu(datacomId, "cliente.1", null, "DACMED65DF32", "1/1/2", 259, null, null, progress, () -> {});
-        inventory.authorizeOnu(digistarId, null, null, "DGST21520D3B", "2", 333, null, null, progress, () -> {});
+        inventory.authorizeOnu(digistarId, null, null, "DGST21520D3B", "2", 333, null, 527, progress, () -> {});
 
         assertThat(jdbc.queryForList("SELECT onu_index, pon, vlan, service_port FROM fiber_onu WHERE id = ?", datacomId))
             .containsExactly(java.util.Map.of("ONU_INDEX", "1/1/2:39", "PON", "1/1/2", "VLAN", "259", "SERVICE_PORT", "108"));
         assertThat(jdbc.queryForList("SELECT onu_index, pon, vlan, gem_port FROM fiber_onu WHERE id = ?", digistarId))
-            .containsExactly(java.util.Map.of("ONU_INDEX", "2:17", "PON", "2", "VLAN", "333", "GEM_PORT", "502"));
+            .containsExactly(java.util.Map.of("ONU_INDEX", "2:17", "PON", "2", "VLAN", "333", "GEM_PORT", "527"));
     }
 
     @Test void deletesOnlyOltsWithoutAnyLinkedOnu() {
