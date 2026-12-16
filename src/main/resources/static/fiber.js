@@ -135,7 +135,6 @@
     const summary = document.getElementById('fiber-client-summary');
     const lastRead = document.getElementById('fiber-client-last-read');
     const deleteButton = document.getElementById('fiber-client-delete');
-    const addLogin = document.getElementById('fiber-client-add-login');
     const powerButton = document.getElementById('fiber-client-power');
     const powerDialog = document.getElementById('fiber-power-dialog');
     const powerStatus = document.getElementById('fiber-power-status');
@@ -154,7 +153,6 @@
 
     let trigger;
     let request;
-    let linked = false;
 
     function renderSummary({ onu, oltName, lastReadLabel, ponPositionLabel }) {
       const fields = [
@@ -227,13 +225,6 @@
         const details = await response.json();
         if (current.signal.aborted) return;
         renderSummary(details);
-        if (addLogin) {
-          const login = details.onu.erpLogin?.trim() || '';
-          addLogin.dataset.currentLogin = login;
-          addLogin.querySelector('span').textContent = login ? 'Alterar Login' : 'Add Login';
-          addLogin.hidden = false;
-          addLogin.dataset.loginUrl = `/api/clients/fiber/${encodeURIComponent(url.searchParams.get('id'))}/login`;
-        }
         if (deleteButton) {
           deleteButton.value = new URL(trigger.href).searchParams.get('id');
           deleteButton.disabled = false;
@@ -282,7 +273,6 @@
       trigger = link;
       const id = new URL(link.href).searchParams.get('id');
       powerButton.dataset.powerUrl = `/api/clients/fiber/${encodeURIComponent(id)}/power`;
-      if (addLogin) addLogin.hidden = true;
       if (deleteButton) {
         deleteButton.disabled = true;
         deleteButton.value = '';
@@ -306,18 +296,12 @@
         event.preventDefault();
       }
     });
-    addLogin?.addEventListener('client-login-linked', () => {
-      linked = true;
-      addLogin.hidden = true;
-      load(1);
-    });
     clientDialog.addEventListener('fiber-operation-finished', () => {
       if (clientDialog.open && trigger) load(1);
     });
     clientDialog.addEventListener('close', () => {
       request?.abort();
-      if (linked) window.location.reload();
-      else trigger?.focus();
+      trigger?.focus();
     });
   }
 

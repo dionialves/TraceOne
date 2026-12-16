@@ -252,7 +252,7 @@ public class VsolutionOnuDiscovery {
                     : EMPTY_CONFIGURATION;
                 cli.command("interface epon " + port, ponPrompt);
                 String authInfo = cli.command(AUTH_INFO_COMMAND, ponPrompt);
-                var current = merge(config, port, authInfo).stream()
+                var current = merge(config, port, authInfo, description == null).stream()
                     .filter(onu -> index.equals(onu.index())).findFirst();
                 try {
                     current.orElseThrow(() -> new OnuChangeSession.SafeFailure(
@@ -277,7 +277,7 @@ public class VsolutionOnuDiscovery {
                         cli.command("exit", prompt);
                         String running = VsolutionTelnet.configuration(cli.command("show running-config", prompt));
                         var updatedConfig = parseConfiguration(running);
-                        if (merge(updatedConfig, port, updatedAuthInfo).stream().anyMatch(onu -> index.equals(onu.index()))
+                        if (merge(updatedConfig, port, updatedAuthInfo, true).stream().anyMatch(onu -> index.equals(onu.index()))
                             || updatedConfig.descriptions().containsKey(index)
                             || updatedConfig.bindings().containsKey(index)
                             || updatedConfig.pvids().containsKey(index)
@@ -425,6 +425,11 @@ public class VsolutionOnuDiscovery {
     }
 
     static List<ScannedOnu> merge(Configuration config, String port, String output) throws IOException {
+        return merge(config, port, output, false);
+    }
+
+    private static List<ScannedOnu> merge(Configuration config, String port, String output,
+                                          boolean includeConfiguredOnus) throws IOException {
         var result = new LinkedHashMap<String, ScannedOnu>();
         boolean header = false;
         boolean empty = false;
@@ -443,7 +448,8 @@ public class VsolutionOnuDiscovery {
             String number = row.group(2);
             String index = port + ":" + number;
             String mac = row.group(4).toLowerCase(Locale.ROOT);
-            if (!"Auth".equalsIgnoreCase(row.group(7)) && !mac.equals(config.macs().get(index))) continue;
+            if (!"Auth".equalsIgnoreCase(row.group(7))
+                && !(includeConfiguredOnus && mac.equals(config.macs().get(index)))) continue;
             String state = switch (row.group(3).toLowerCase(Locale.ROOT)) {
                 case "online" -> "UP";
                 case "offline" -> "DOWN";
@@ -456,12 +462,14 @@ public class VsolutionOnuDiscovery {
             if (result.putIfAbsent(index, onu) != null) throw new IOException("ID de ONU duplicado na PON " + port + ".");
         }
         if ((!header && !empty) || (empty && !result.isEmpty())) throw new IOException("Cabeçalho do inventário ausente na PON " + port + ".");
-        config.macs().forEach((index, mac) -> {
-            if (index.startsWith(port + ":")) {
-                result.putIfAbsent(index, new ScannedOnu(port, index.substring(port.length() + 1),
-                    config.descriptions().get(index), mac, null, config.vlan(index), null, null));
-            }
-        });
+        if (includeConfiguredOnus) {
+            config.macs().forEach((index, mac) -> {
+                if (index.startsWith(port + ":")) {
+                    result.putIfAbsent(index, new ScannedOnu(port, index.substring(port.length() + 1),
+                        config.descriptions().get(index), mac, null, config.vlan(index), null, null));
+                }
+            });
+        }
         return List.copyOf(result.values());
     }
 

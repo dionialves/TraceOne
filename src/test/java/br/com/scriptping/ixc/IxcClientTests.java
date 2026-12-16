@@ -71,8 +71,9 @@ class IxcClientTests {
             """);
         when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
             .thenReturn(response);
-        assertEquals(java.util.Map.of("AA:BB:CC:DD:EE:01", "fibra-1", "DACMED1B6E01", "fibra-2"),
-            client.findFiberLogins(java.util.Set.of("AA:BB:CC:DD:EE:01", "DACMED1B6E01", "AA:BB:CC:DD:EE:03")));
+        var result = client.findFiberLogins(java.util.Set.of("AA:BB:CC:DD:EE:01", "DACMED1B6E01", "AA:BB:CC:DD:EE:03"));
+        assertEquals(java.util.Map.of("AA:BB:CC:DD:EE:01", "fibra-1", "DACMED1B6E01", "fibra-2"), result.byIdentifier());
+        assertEquals(java.util.Set.of("fibra-1", "fibra-2", "roteador"), result.activeLogins());
         verify(http).send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any());
     }
 

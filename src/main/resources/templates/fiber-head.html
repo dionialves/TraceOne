@@ -28,7 +28,6 @@
   <link th:if="${clients != null}" rel="stylesheet" href="/table-selection.css?v=1">
   <link th:if="${clients != null or (olt != null and isAdmin)}" rel="stylesheet" href="/client-dialog.css?v=15">
   <th:block th:if="${clients != null and erpConfigured}">
-    <th:block th:replace="~{client-login :: resources}"></th:block>
   </th:block>
   <th:block th:if="${clients != null and isAdmin}">
     <th:block th:unless="${erpConfigured}"><link th:replace="~{design-system :: progressStyles}"></th:block>
@@ -38,5 +37,5 @@
     <link th:replace="~{design-system :: progressStyles}">
     <script th:src="@{/olt-refresh.js(v=4)}" defer></script>
   </th:block>
-  <script src="/fiber.js?v=47" defer></script>
+  <script src="/fiber.js?v=48" defer></script>
 </head>

@@ -145,28 +145,39 @@ public class IxcClient {
         return !url.isBlank() && !token.isBlank();
     }
 
-    public Map<String, String> findFiberLogins(Set<String> identifiers) {
-        if (identifiers.isEmpty()) return Map.of();
+    public record FiberLogins(Map<String, String> byIdentifier, Set<String> activeLogins) {}
+
+    public FiberLogins findFiberLogins(Set<String> identifiers) {
         var logins = new HashMap<String, String>();
+        var activeLogins = new HashSet<String>();
         var ambiguous = new HashSet<String>();
         try {
             int received = 0;
+            int expected = -1;
             for (int page = 1; ; page++) {
                 var root = listPage("radusuarios", Map.of(
                     "qtype", "radusuarios.ativo", "query", "S", "oper", "=",
                     "page", Integer.toString(page), "rp", "1000",
                     "sortname", "radusuarios.id", "sortorder", "asc"));
+                int total = root.path("total").asInt();
+                if (page == 1) expected = total;
+                if (total != expected) throw unavailable();
                 var records = root.path("registros");
                 for (var row : records) {
-                    if (!"S".equalsIgnoreCase(row.path("ativo").asText().strip())) continue;
-                    String identifier = normalizeFiberIdentifier(row.path("onu_mac").asText());
+                    String status = row.path("ativo").asText().strip();
+                    if ("N".equalsIgnoreCase(status)) continue;
+                    if (!"S".equalsIgnoreCase(status)) throw unavailable();
                     String login = row.path("login").asText("").strip();
-                    if (identifier == null || !identifiers.contains(identifier) || login.isEmpty()) continue;
+                    if (login.isEmpty()) throw unavailable();
+                    activeLogins.add(login);
+                    String identifier = normalizeFiberIdentifier(row.path("onu_mac").asText());
+                    if (identifier == null || !identifiers.contains(identifier)) continue;
                     String previous = logins.putIfAbsent(identifier, login);
                     if (previous != null && !previous.equals(login)) ambiguous.add(identifier);
                 }
                 received += records.size();
-                if (received >= root.path("total").asInt()) break;
+                if (received > expected) throw unavailable();
+                if (received == expected) break;
                 if (page >= 100 || records.isEmpty()) throw unavailable();
             }
         } catch (ResponseStatusException ex) {
@@ -178,7 +189,7 @@ public class IxcClient {
             throw unavailable();
         }
         ambiguous.forEach(logins::remove);
-        return Map.copyOf(logins);
+        return new FiberLogins(Map.copyOf(logins), Set.copyOf(activeLogins));
     }
 
     public static String normalizeFiberIdentifier(String value) {

@@ -14,7 +14,7 @@ class VsolutionOnuDiscoveryTests {
         """;
 
     @Test
-    void mergesAuthenticatedRowsWithConfiguredOnusAndRealVlans() throws Exception {
+    void collectsAuthenticatedRowsWithConfiguredVlans() throws Exception {
         var config = VsolutionOnuDiscovery.parseConfiguration("""
             interface epon 0/1
             confirm onu mac 02:00:00:00:00:04 onuid 4 auth-mode mac
@@ -35,23 +35,20 @@ class VsolutionOnuDiscoveryTests {
             EPON0/1:6   -      offline   02:00:00:00:00:06    -       N/A             1GE    Auth      Idle        MAC
             """);
         assertThat(config.ports()).containsExactly("0/1", "0/2");
-        assertThat(onus).hasSize(3);
+        assertThat(onus).hasSize(2);
         assertThat(onus.get(0).index()).isEqualTo("0/1:5");
         assertThat(onus.get(0).description()).isEqualTo("Loja Norte");
         assertThat(onus.get(0).operationalState()).isEqualTo("UP");
         assertThat(onus.get(0).vlan()).isEqualTo("233");
         assertThat(onus.get(1).operationalState()).isEqualTo("DOWN");
         assertThat(onus.get(1).vlan()).isNull();
-        assertThat(onus.get(2).description()).isEqualTo("Cliente sem estado");
-        assertThat(onus.get(2).operationalState()).isNull();
-        assertThat(onus.get(2).vlan()).isEqualTo("777");
         assertThat(VsolutionOnuDiscovery.merge(config, "0/2", HEADER)).isEmpty();
         assertThatThrownBy(() -> VsolutionOnuDiscovery.merge(config, "0/2", "% Unknown command."))
             .isInstanceOf(IOException.class);
     }
 
     @Test
-    void includesOfflineUnauthenticatedOnuWhenItsMacIsConfiguredAtThatPosition() throws Exception {
+    void skipsUnauthenticatedOnuEvenWhenItsMacIsConfiguredAtThatPosition() throws Exception {
         var config = VsolutionOnuDiscovery.parseConfiguration("""
             interface epon 0/2
             confirm onu mac 70:CD:91:82:BE:60 onuid 3 auth-mode mac
@@ -61,11 +58,7 @@ class VsolutionOnuDiscoveryTests {
             EPON0/2:7   -1     offline   70:cd:91:82:be:60    0       N/A             N/A    Unauth    Idle    MAC
             """);
 
-        assertThat(onus).singleElement().satisfies(onu -> {
-            assertThat(onu.index()).isEqualTo("0/2:3");
-            assertThat(onu.mac()).isEqualTo("70:cd:91:82:be:60");
-            assertThat(onu.operationalState()).isEqualTo("DOWN");
-        });
+        assertThat(onus).isEmpty();
     }
 
     @Test

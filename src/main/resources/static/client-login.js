@@ -23,16 +23,12 @@
   const svgNamespace = 'http://www.w3.org/2000/svg';
   let busy = false;
   let linked = false;
-  const canCancel = dialog.id === 'fiber-login-dialog';
-  let activeRequest;
-  let cancelling = false;
   form.method = 'post';
 
   function setBusy(value) {
     busy = value;
     input.disabled = close.disabled = value;
-    cancel.disabled = value && (!canCancel || cancelling);
-    cancel.querySelector('span').textContent = value && canCancel ? 'Cancelar' : 'Fechar';
+    cancel.disabled = value;
     submit.disabled = value || linked;
     submit.classList.toggle('system-button-loading', value);
     if (value) submit.setAttribute('aria-busy', 'true');
@@ -93,30 +89,9 @@
     return token && header ? { [header]: token } : {};
   }
 
-  async function sendCancellation(request) {
-    try {
-      const response = await fetch(request.url + '/cancel', {
-        headers: requestHeaders(),
-        method: 'POST',
-        body: new URLSearchParams({ token: request.token }),
-      });
-      if (!response.ok && response.status !== 404) throw new Error('Não foi possível solicitar o cancelamento.');
-    } catch (error) {
-      if (activeRequest !== request) return;
-      cancelling = false;
-      setBusy(true);
-      render({ state: 'error', message: error.message, timestamp: new Date().toISOString() });
-    }
-  }
-
   close.addEventListener('click', () => dialog.close());
   cancel.addEventListener('click', () => {
     if (!busy) dialog.close();
-    else if (canCancel && !cancelling) {
-      cancelling = true;
-      setBusy(true);
-      if (activeRequest?.ready) void sendCancellation(activeRequest);
-    }
   });
   dialog.addEventListener('cancel', event => {
     if (busy) event.preventDefault();
@@ -141,18 +116,7 @@
     try {
       const body = new URLSearchParams({ login });
       const url = trigger.dataset.loginUrl;
-      if (canCancel) {
-        const bytes = Array.from(crypto.getRandomValues(new Uint8Array(16)), value =>
-          value.toString(16).padStart(2, '0')).join('');
-        const token = bytes.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
-        activeRequest = { url, token };
-        body.set('token', token);
-      }
       const response = await fetch(url, { headers: requestHeaders(), method: 'POST', body });
-      if (activeRequest) {
-        activeRequest.ready = true;
-        if (cancelling) void sendCancellation(activeRequest);
-      }
       if (!response.ok || !response.body) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.message || 'Não foi possível iniciar o vínculo.');
@@ -184,8 +148,6 @@
     } catch (error) {
       render({ state: 'error', message: error.message, timestamp: new Date().toISOString() });
     } finally {
-      activeRequest = undefined;
-      cancelling = false;
       setBusy(false);
     }
   });

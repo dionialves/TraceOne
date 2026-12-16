@@ -42,7 +42,6 @@
     null, 'fiber-power-close', null, ~{}, 'fiber-power-scroll', ~{fiber-clients :: powerBody},
     null, ~{fiber-clients :: powerActions})}"></dialog>
 <th:block th:if="${erpConfigured}">
-  <dialog th:replace="~{client-login :: modal('fiber-login')}"></dialog>
 </th:block>
 <th:block th:if="${isAdmin}">
   <dialog th:replace="~{design-system :: standardModal('fiber-operation-dialog', 'fiber-operation-form', 'Operação na OLT',
@@ -297,12 +296,6 @@
           <span>Ajustar descrição</span>
         </button>
       </th:block>
-      <button th:if="${erpConfigured}" id="fiber-client-add-login" type="button"
-              class="system-button" aria-haspopup="dialog" aria-controls="fiber-login-dialog"
-              data-client-login data-return-focus="fiber-client-done" hidden>
-        <svg th:replace="~{shell :: icon('user')}"></svg>
-        <span>Add Login</span>
-      </button>
       <button th:if="${isAdmin}" type="button" id="fiber-client-authorize" class="system-button"
               data-fiber-operation="authorize" aria-haspopup="dialog" aria-controls="fiber-operation-dialog" hidden>
         <svg th:replace="~{shell :: icon('check')}"></svg>

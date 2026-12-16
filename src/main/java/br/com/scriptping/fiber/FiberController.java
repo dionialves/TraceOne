@@ -314,21 +314,11 @@ public class FiberController {
         }
     }
 
-    @PostMapping(value = "/api/clients/fiber/{id}/login", produces = "application/x-ndjson")
-    @ResponseBody
-    ResponseEntity<StreamingResponseBody> linkLogin(@PathVariable long id, @RequestParam String login,
-                                                     @RequestParam(required = false) UUID token,
-                                                     HttpServletRequest request) {
-        return LoginLinkProgress.stream(json, Long.toString(id), progress ->
-            withCancellation(request, id, token, "Vínculo cancelado.", check ->
-                inventory.linkLogin(id, login, message -> { check.run(); progress.accept(message); })));
-    }
-
     private record ProvisioningRequest(String user, long onuId, UUID token) {}
     private final Map<ProvisioningRequest, java.util.concurrent.atomic.AtomicBoolean> provisioningRequests =
         new java.util.concurrent.ConcurrentHashMap<>();
 
-    @PostMapping({"/api/clients/fiber/{id}/provisioning/cancel", "/api/clients/fiber/{id}/login/cancel",
+    @PostMapping({"/api/clients/fiber/{id}/provisioning/cancel",
         "/api/clients/fiber/description-batch/cancel"})
     @ResponseBody
     ResponseEntity<Void> cancelProvisioning(@PathVariable(required = false) Long id, @RequestParam UUID token,

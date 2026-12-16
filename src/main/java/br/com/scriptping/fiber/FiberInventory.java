@@ -299,23 +299,6 @@ public class FiberInventory {
         jdbc.queryForList("SELECT host_id FROM fiber_olt ORDER BY host_id FOR UPDATE");
     }
 
-    public void linkLogin(long id, String requestedLogin, java.util.function.Consumer<String> progress) {
-        String login = requestedLogin.strip();
-        if (login.isEmpty() || login.length() > 255 || login.codePoints().anyMatch(Character::isISOControl)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe um login válido com até 255 caracteres.");
-        }
-        var onu = findById(id);
-        ixc.validateActiveContractLogin(login, progress);
-        progress.accept("Contrato ativo. Salvando o vínculo no TraceOne.");
-        if (jdbc.update("""
-            UPDATE fiber_onu SET erp_login = ?, erp_login_manual = TRUE
-            WHERE id = ? AND erp_login IS NOT DISTINCT FROM CAST(? AS VARCHAR)
-            """, login, id, onu.erpLogin()) == 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "O cadastro da ONU mudou durante a validação. Atualize os dados e tente novamente.");
-        }
-    }
-
     public void authorizeOnu(long id, String name, Integer number, String mac, String pon, Integer vlan,
                              Integer servicePort, Integer gemPort, java.util.function.Consumer<String> progress,
                              Runnable checkCancellation) {
@@ -864,17 +847,18 @@ public class FiberInventory {
             var identifiers = validateReading(reading);
             var logins = fiberLogins(id, reading.onus());
             check.run();
-            if (progress != null && erpConfigured() && logins == null) {
+            if (progress != null && erpConfigured() && !reading.onus().isEmpty() && logins == null) {
                 progress.accept(new ScanStep("Consulta ao IXC falhou. Vínculos existentes serão preservados.", true));
             }
+            var loginsByIdentifier = logins == null ? Map.<String, String>of() : logins.byIdentifier();
             var readings = reading.onus().stream()
-                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(logins, onu), readAt, null,
+                .map(onu -> new Onu(id, onu.index(), onu.mac(), onu.rx(), onu.description(), onu.pon(), onu.vlan(), true, onu.operationalState(), onu.serialNumber(), erpLogin(loginsByIdentifier, onu), readAt, null,
                     onu.gemPort(), onu.servicePort()))
                 .toList();
             try {
                 if (progress != null) progress.accept(new ScanStep("Gravando dados da OLT, posições das ONUs e histórico."));
                 return transaction.execute(status -> {
-                    var result = save(id, readings, reading, identifiers, logins != null, readAt, check);
+                    var result = save(id, readings, reading, identifiers, logins, readAt, check);
                     beginCommit.run();
                     return result;
                 });
@@ -903,8 +887,8 @@ public class FiberInventory {
         return null;
     }
 
-    private Map<String, String> fiberLogins(String id, List<ScannedOnu> onus) {
-        if (!erpConfigured()) return null;
+    private IxcClient.FiberLogins fiberLogins(String id, List<ScannedOnu> onus) {
+        if (!erpConfigured() || onus.isEmpty()) return null;
         var identifiers = new HashSet<String>();
         for (var onu : onus) {
             String mac = IxcClient.normalizeFiberIdentifier(onu.mac());
@@ -912,7 +896,6 @@ public class FiberInventory {
             if (mac != null) identifiers.add(mac);
             if (serial != null) identifiers.add(serial);
         }
-        if (identifiers.isEmpty()) return Map.of();
         try {
             return ixc.findFiberLogins(identifiers);
         } catch (ResponseStatusException ex) {
@@ -922,7 +905,6 @@ public class FiberInventory {
     }
 
     private static String erpLogin(Map<String, String> logins, ScannedOnu onu) {
-        if (logins == null) return null;
         String mac = IxcClient.normalizeFiberIdentifier(onu.mac());
         String serial = IxcClient.normalizeFiberIdentifier(onu.serialNumber());
         String macLogin = mac == null ? null : logins.get(mac);
@@ -971,7 +953,7 @@ public class FiberInventory {
     }
 
     private ScanResult save(String id, List<Onu> readings, OltReading reading, Map<String, String> identifiers,
-                            boolean loginLookupCompleted, long readAt, Runnable check) {
+                            IxcClient.FiberLogins logins, long readAt, Runnable check) {
         var previousPorts = jdbc.query("SELECT pon_ports FROM fiber_olt WHERE host_id = ? FOR UPDATE",
             (rs, row) -> rs.getString(1), id);
         if (previousPorts.isEmpty()) {
@@ -991,6 +973,7 @@ public class FiberInventory {
         var previous = jdbc.query("SELECT " + ONU_COLUMNS + """
             FROM fiber_onu WHERE host_id = ?
             ORDER BY present DESC, last_read_at DESC NULLS LAST, id DESC
+            FOR UPDATE
             """, FiberInventory::mapOnu, id);
         var serials = new HashMap<String, List<Onu>>();
         var macs = new HashMap<String, List<Onu>>();
@@ -1023,7 +1006,7 @@ public class FiberInventory {
         for (var entry : candidatesByOwner.entrySet()) {
             var existing = entry.getKey();
             var readingOnu = matchIdentity(entry.getValue(), existing.index(), true);
-            if (readingOnu != null && !loginChanged(existing, readingOnu)) {
+            if (readingOnu != null && !loginReassigned(existing, readingOnu, logins)) {
                 retained.add(existing.id());
                 matches.put(readingOnu.index(), existing);
             }
@@ -1052,9 +1035,8 @@ public class FiberInventory {
                 String mac = macKey == null ? retainIdentifier(identifiers, onu.index(), existing.mac()) : onu.mac();
                 String serial = serialKey == null
                     ? retainIdentifier(identifiers, onu.index(), existing.serialNumber()) : onu.serialNumber();
-                boolean refreshLogin = loginLookupCompleted
-                    && (IxcClient.normalizeFiberIdentifier(onu.mac()) != null
-                        || IxcClient.normalizeFiberIdentifier(onu.serialNumber()) != null);
+                boolean refreshLogin = logins != null && (existing.erpLogin() == null
+                    || !logins.activeLogins().contains(existing.erpLogin()));
                 jdbc.update("""
                     UPDATE fiber_onu SET onu_index = ?, mac = ?, mac_key = ?, rx_dbm = ?,
                         description = ?, pon = ?, vlan = ?, present = TRUE, operational_state = ?,
@@ -1088,8 +1070,9 @@ public class FiberInventory {
         return owner == null || owner.equals(position) ? value : null;
     }
 
-    private static boolean loginChanged(Onu existing, Onu reading) {
+    private static boolean loginReassigned(Onu existing, Onu reading, IxcClient.FiberLogins logins) {
         return existing.erpLogin() != null && !existing.erpLogin().isBlank()
+            && logins != null && !logins.activeLogins().contains(existing.erpLogin())
             && reading.erpLogin() != null && !reading.erpLogin().isBlank()
             && !existing.erpLogin().equals(reading.erpLogin());
     }

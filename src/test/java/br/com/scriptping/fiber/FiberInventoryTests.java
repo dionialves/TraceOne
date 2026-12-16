@@ -106,7 +106,8 @@ class FiberInventoryTests {
         var ixc = mock(IxcClient.class);
         when(ixc.configured()).thenReturn(true);
         var identifiers = java.util.Set.of("DACMED8CF2E5", "AA:BB:CC:DD:EE:02");
-        when(ixc.findFiberLogins(identifiers)).thenReturn(java.util.Map.of("DACMED8CF2E5", "fibra-1"));
+        when(ixc.findFiberLogins(identifiers)).thenReturn(new IxcClient.FiberLogins(
+            java.util.Map.of("DACMED8CF2E5", "fibra-1"), java.util.Set.of("fibra-1")));
         when(ixc.findFiberLogins(java.util.Set.of("DACMED8CF2E5")))
             .thenThrow(new ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY));
         var inventory = new FiberInventory(jdbc, hosts, discovery, digistar, null,
@@ -220,12 +221,19 @@ class FiberInventoryTests {
 
         long originalId = movedDetails.onu().id();
         var scanIdentifiers = java.util.Set.of("AA:BB:CC:DD:EE:02", "AA:BB:CC:DD:EE:03");
-        when(ixc.findFiberLogins(scanIdentifiers)).thenReturn(java.util.Map.of(
-            "AA:BB:CC:DD:EE:02", "automatico"), java.util.Map.of(
-            "AA:BB:CC:DD:EE:02", "automatico-2"), java.util.Map.of());
+        var automatic = new IxcClient.FiberLogins(
+            java.util.Map.of("AA:BB:CC:DD:EE:02", "automatico"), java.util.Set.of("automatico"));
+        var replacementLogin = new IxcClient.FiberLogins(
+            java.util.Map.of("AA:BB:CC:DD:EE:02", "automatico-2"), java.util.Set.of("automatico-2"));
+        var bothActive = new IxcClient.FiberLogins(replacementLogin.byIdentifier(),
+            java.util.Set.of("automatico", "automatico-2"));
+        var noActiveLogins = new IxcClient.FiberLogins(java.util.Map.of(), java.util.Set.of());
+        when(ixc.findFiberLogins(scanIdentifiers)).thenReturn(automatic, bothActive, replacementLogin, noActiveLogins);
         inventory.scan("42");
         assertThat(inventory.clientDetails(originalId, 1).onu().erpLogin()).isEqualTo("automatico");
         assertThat(inventory.clientDetails(originalId, 1).total()).isEqualTo(2);
+        inventory.scan("42");
+        assertThat(inventory.clientDetails(originalId, 1).onu().erpLogin()).isEqualTo("automatico");
         inventory.scan("42");
         var newClient = inventory.clientDetails("42", "2:9", 1);
         long onuId = newClient.onu().id();
@@ -239,9 +247,18 @@ class FiberInventoryTests {
         assertThat(unlinked.erpLogin()).isNull();
         assertThat(unlinked.loginOrMac(true)).isEqualTo(unlinked.mac());
 
-        inventory.linkLogin(onuId, " manual ", ignored -> {});
-        verify(ixc).validateActiveContractLogin(eq("manual"), any());
+        long secondOnuId = inventory.clientDetails("42", "1/1/1:8", 1).onu().id();
+        jdbc.update("UPDATE fiber_onu SET erp_login = ?, erp_login_manual = TRUE WHERE id IN (?, ?)",
+            "manual", onuId, secondOnuId);
+        var manualActive = new IxcClient.FiberLogins(
+            replacementLogin.byIdentifier(), java.util.Set.of("manual", "automatico-2"));
+        when(ixc.findFiberLogins(scanIdentifiers)).thenReturn(manualActive, noActiveLogins);
         inventory.scan("42");
+        assertThat(inventory.clients()).extracting(FiberInventory.Onu::erpLogin).containsExactly("manual", "manual");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM fiber_onu WHERE erp_login_manual = TRUE", Integer.class))
+            .isEqualTo(2);
+        inventory.scan("42");
+        assertThat(inventory.clientDetails(secondOnuId, 1).onu().erpLogin()).isNull();
         assertThat(inventory.clientDetails(onuId, 1).onu().erpLogin()).isNull();
         assertThat(jdbc.queryForObject("SELECT erp_login_manual FROM fiber_onu WHERE id = ?", Boolean.class, onuId))
             .isFalse();
@@ -270,7 +287,7 @@ class FiberInventoryTests {
         assertThat(inventory.scan("43")).isEqualTo(new FiberInventory.ScanResult(1, 1, 0));
         assertThat(inventory.clients().stream().filter(FiberInventory.Onu::present)).hasSize(3);
 
-        inventory.linkLogin(onuId, "login.atual", ignored -> {});
+        jdbc.update("UPDATE fiber_onu SET erp_login = ? WHERE id = ?", "login.atual", onuId);
         inventory.changeProvisioning(onuId, true, ignored -> {});
         verify(discovery).changeOnu(eq("42"), eq(credentials), eq("2"), eq("9"),
             isNull(), eq("AABBCCDDEE02"), eq("login.atual"), any());
