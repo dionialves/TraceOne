@@ -1,6 +1,7 @@
 package br.com.scriptping.mikrotik;
 
 import br.com.scriptping.zabbix.Host;
+import br.com.scriptping.equipment.EquipmentConnectionFailure;
 import java.io.IOException;
 import java.util.*;
 import java.util.concurrent.Semaphore;
@@ -50,6 +51,8 @@ public class MikrotikService {
                 var credentials = new br.com.scriptping.equipment.EquipmentProvider.Connection(
                     connection.login(), connection.password(), connection.port(), tls);
                 return mappedSessions.read(host, credentials, api -> mappedInterface(api, selectedInterface, section.equals("connection")));
+            } catch (RouterOsConnection.AuthenticationRejectedException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Autenticação na API MikroTik rejeitada. Verifique usuário e senha.");
             } catch (RouterOsConnection.CommandRejectedException ex) {
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "MikroTik recusou a consulta. Verifique credenciais e permissões.");
             } catch (IOException ex) {
@@ -152,10 +155,14 @@ public class MikrotikService {
             if (section.equals("wireless") && warning.isEmpty() && wirelessQuality != null)
                 rows = wirelessQuality.update(host.id(), rows, measuredAt);
             return new Snapshot(measuredAt, rows, warning);
+        } catch (RouterOsConnection.AuthenticationRejectedException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Autenticação na API MikroTik rejeitada. Verifique usuário e senha.");
         } catch (RouterOsConnection.CommandRejectedException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "MikroTik recusou a consulta. Verifique credenciais, permissões e recursos disponíveis.");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "MikroTik recusou a consulta. Verifique permissões e recursos disponíveis.");
         } catch (IOException ex) {
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Não foi possível consultar o MikroTik. Verifique endereço, porta, API e certificado TLS.");
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+                EquipmentConnectionFailure.describeTransport(ex, tls ? "API-SSL MikroTik" : "API MikroTik", connection.port(),
+                    "Falha na comunicação. Verifique endereço, porta e serviço API."));
         } finally { connections.release(); }
     }
     private Snapshot mappedInterface(RouterOsConnection api, String name, boolean traffic) throws IOException {

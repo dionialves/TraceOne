@@ -139,14 +139,17 @@ class RadioClientServiceTests {
         });
     }
 
-    @Test void disconnectedClientHasOnePartialCollectionWithoutInventedMetrics() {
+    @Test void disconnectedClientHasOneDownCollectionWithoutInventedMetrics() {
         var batch = batch("execution", 100);
         service.persistCollection(new RadioCollection.Batch(batch.id(), batch.host(), batch.hostName(), batch.touchedAt(),
-            batch.discovered(), List.of(), List.of(), new EquipmentProvider.Snapshot(200, List.of(), null), batch.ixcAvailable()));
+            batch.discovered(), batch.samples(), List.of(new RadioCollection.Latency(MAC, 160L, Map.of("loss", 100d))),
+            new EquipmentProvider.Snapshot(1200, List.of(), null), batch.ixcAvailable()));
         var client = service.list().getFirst();
         assertThat(service.history(client.get("id").toString(), 0)).singleElement().satisfies(collection -> {
             assertThat(collection).doesNotContainKey("latency");
-            assertThat(((Map<?, ?>) collection.get("data")).get("sampleCount")).isEqualTo(0);
+            assertThat(collection).containsEntry("status", "DOWN").containsEntry("observed_from", 1200L)
+                .containsEntry("observed_to", 1200L);
+            assertThat(collection.get("data")).isEqualTo(Map.of("apName", host.name()));
         });
     }
 
@@ -182,16 +185,24 @@ class RadioClientServiceTests {
     @Test void emptyWirelessMarksKnownClientDownAndExpiredLoginIsRemovedEvenOffline() throws Exception {
         service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), List.of(login(MAC, "alice"))));
         String id = service.list().getFirst().get("id").toString();
-        service.persistCollection(scan("empty", 200, null, null, null, List.of()));
+        var empty = scan("empty", 200, null, null, null, List.of());
+        service.persistCollection(empty);
+        service.persistCollection(empty);
         assertThat(service.list().getFirst()).containsEntry("login", "alice").containsEntry("status", "DOWN");
         service.persistCollection(scan("expired", 300, null, null, Set.of(), List.of()));
         assertThat(service.list().getFirst()).containsEntry("login", null).containsEntry("status", "DOWN");
-        assertThat(service.historyCount(id)).isEqualTo(1);
+        assertThat(service.historyCount(id)).isEqualTo(3);
+        assertThat(service.history(id, 0)).extracting(row -> row.get("status")).containsExactly("DOWN", "DOWN", "UP");
+        assertThat(service.history(id, 0).getFirst()).containsEntry("observed_to", 300L).doesNotContainKey("latency");
+        assertThat(service.list().getFirst().get("latest")).isEqualTo(service.history(id, 0).getFirst());
         service.persistCollection(scan("back", 400, MAC, null, Set.of(), List.of()));
         assertThat(service.list().getFirst()).containsEntry("status", "UP");
+        assertThat(service.history(id, 0)).extracting(row -> row.get("status")).containsExactly("UP", "DOWN", "DOWN", "UP");
+        assertThat(service.history(id, 0, "operational", false)).extracting(row -> row.get("status"))
+            .containsExactly("DOWN", "DOWN", "UP", "UP");
     }
 
-    @Test void offlineClientCanBecomeLinkedWithoutNewWirelessHistory() throws Exception {
+    @Test void offlineClientCanBecomeLinkedWithDownHistoryWithoutWirelessMetrics() throws Exception {
         service.persistCollection(scan("first", 100, MAC, null, Set.of(), List.of()));
         service.persistCollection(scan("empty", 200, null, null, Set.of("alice"), List.of(login(MAC, "alice"))));
         assertThat(service.list().getFirst()).containsEntry("login", "alice").containsEntry("status", "DOWN");
@@ -223,6 +234,19 @@ class RadioClientServiceTests {
         assertThat(service.historyCount(client.get("id").toString())).isEqualTo(1);
     }
 
+    @Test void inventoryFallbackRecordsDownWhenInitialWirelessIsValidAndClientIsAbsent() {
+        service.persistCollection(scan("first", 100, MAC, null, null, List.of()));
+        var empty = scan("fallback", 200, null, null, null, List.of());
+        service.persistInventory(empty);
+        service.persistInventory(empty);
+        var client = service.list().getFirst();
+        assertThat(client).containsEntry("status", "DOWN");
+        assertThat(service.history(client.get("id").toString(), 0)).extracting(row -> row.get("status"))
+            .containsExactly("DOWN", "UP");
+        service.persistCollection(scan("stale", 150, null, null, null, List.of()));
+        assertThat(service.historyCount(client.get("id").toString())).isEqualTo(2);
+    }
+
     @Test void migrationMergesPreviouslyDuplicatedLoginsWithoutDroppingHistory() throws Exception {
         String replacement = "AA:BB:CC:DD:EE:01";
         service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), List.of(login(MAC, "alice"))));
@@ -234,7 +258,9 @@ class RadioClientServiceTests {
         schema.execute(db.getDataSource());
         assertThat(service.list()).singleElement().satisfies(client -> {
             assertThat(client).containsEntry("provisional_mac", replacement);
-            assertThat(service.historyCount(client.get("id").toString())).isEqualTo(2);
+            assertThat(service.historyCount(client.get("id").toString())).isEqualTo(3);
+            assertThat(service.history(client.get("id").toString(), 0)).extracting(row -> row.get("status"))
+                .containsExactlyInAnyOrder("UP", "UP", "DOWN");
         });
     }
 

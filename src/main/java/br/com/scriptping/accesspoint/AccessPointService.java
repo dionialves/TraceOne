@@ -38,6 +38,10 @@ public class AccessPointService {
         }).toList();
     }
 
+    public AccessPointRepository.RefreshSummary refreshSummary(String id) {
+        return repository.refreshSummary(id);
+    }
+
     public List<Host> candidates() {
         var registered = new HashSet<String>();
         repository.all().forEach(ap -> registered.add(ap.hostId()));

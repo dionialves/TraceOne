@@ -43,6 +43,7 @@ public class SecurityConfiguration {
                 .requestMatchers(HttpMethod.GET, "/*.css", "/*.js", "/*.svg", "/*.png", "/*.webp", "/*.ico", "/*.woff2", "/webjars/**").permitAll()
                 .requestMatchers("/api/ap/*/configuration", "/api/ap/*/configuration/**").hasRole("ADMIN")
                 .requestMatchers(HttpMethod.DELETE, "/api/ap/*").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/ap/*/refresh/**").hasRole("ADMIN")
                 .requestMatchers("/ipam", "/ipam/**", "/api/ipam", "/api/ipam/**").hasRole("ADMIN")
                 .requestMatchers("/relatorios", "/relatorios/**", "/backup", "/api/backups", "/api/backups/**").hasRole("ADMIN")
                 .requestMatchers("/api/host-configurations", "/api/host-configurations/**").hasRole("ADMIN")

@@ -1,5 +1,8 @@
 (() => {
-  const field = name => document.getElementById('olt-refresh-' + name);
+  const configuration = document.querySelector('[data-equipment-refresh]');
+  if (!configuration) return;
+  const { equipmentRefresh: prefix, scanUrl: url, equipmentKind: kind } = configuration.dataset;
+  const field = name => document.getElementById(prefix + '-' + name);
   const dialog = field('dialog');
   if (!dialog) return;
 
@@ -9,8 +12,8 @@
   const progress = field('progress');
   const instruction = field('instruction');
   const events = field('events');
+  const scroll = dialog.querySelector('.form-dialog-content');
   events.tabIndex = 0;
-  const url = dialog.querySelector('[data-scan-url]').dataset.scanUrl;
   const timeFormat = new Intl.DateTimeFormat('pt-BR', { timeStyle: 'medium' });
   const svgNamespace = 'http://www.w3.org/2000/svg';
   const icons = { running: 'refresh', success: 'check-circle', error: 'error', warning: 'error', cancelled: 'close' };
@@ -18,19 +21,24 @@
   let refreshed = false;
   let active;
   let pendingLog;
+  let pendingKey;
 
   function settleLog(state) {
     if (!pendingLog) return;
     pendingLog.dataset.state = state === 'warning' ? 'error' : state;
     pendingLog.querySelector('use').setAttribute('href', '/icons.svg#' + icons[state]);
     pendingLog = null;
+    pendingKey = null;
   }
 
-  function addLog({ state, message, timestamp = new Date().toISOString() }) {
-    const follow = events.scrollHeight - events.scrollTop - events.clientHeight < 16;
+  function addLog({ state, message, timestamp = new Date().toISOString(), progressKey }) {
+    const follow = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 16;
     const row = document.createElement('li');
     row.dataset.state = state === 'warning' ? 'error' : state;
-    if (state === 'running') pendingLog = row;
+    if (state === 'running') {
+      pendingLog = row;
+      pendingKey = progressKey;
+    }
     const time = document.createElement('time');
     time.dateTime = timestamp;
     time.textContent = timeFormat.format(new Date(timestamp));
@@ -45,7 +53,7 @@
     icon.append(use);
     row.append(icon, time, text);
     events.append(row);
-    if (follow) events.scrollTop = events.scrollHeight;
+    if (follow) scroll.scrollTop = scroll.scrollHeight;
   }
 
   function setBusy(value) {
@@ -106,10 +114,14 @@
     if (busy) event.preventDefault();
   });
   dialog.addEventListener('close', () => {
-    if (refreshed) window.location.reload();
+    if (refreshed) {
+      window.location.reload();
+      return;
+    }
     instruction.hidden = false;
     progress.hidden = events.hidden = true;
     events.replaceChildren();
+    scroll.scrollTop = 0;
   });
 
   field('form').addEventListener('submit', async event => {
@@ -117,6 +129,7 @@
     if (busy || refreshed) return;
     events.replaceChildren();
     pendingLog = null;
+    pendingKey = null;
     const bytes = Array.from(crypto.getRandomValues(new Uint8Array(16)), value =>
       value.toString(16).padStart(2, '0')).join('');
     const token = bytes.replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
@@ -124,6 +137,7 @@
     active = operation;
     instruction.hidden = true;
     progress.hidden = events.hidden = false;
+    scroll.scrollTop = 0;
     setBusy(true);
     events.focus({ preventScroll: true });
     try {
@@ -132,7 +146,7 @@
         headers: { ...requestHeaders(), Accept: 'application/x-ndjson' },
       });
       if (!response.ok || !response.headers.get('Content-Type')?.includes('application/x-ndjson') || !response.body) {
-        throw new Error('Não foi possível iniciar a atualização da OLT.');
+        throw new Error('Não foi possível iniciar a atualização ' + (kind === 'OLT' ? 'da OLT.' : 'do AP.'));
       }
       operation.ready = true;
       if (operation.cancelling) void sendCancellation(operation);
@@ -148,7 +162,14 @@
           for (const line of lines) {
             if (!line) continue;
             const log = JSON.parse(line);
-            settleLog(log.state === 'running' ? 'success' : log.state);
+            if (log.state === 'running' && log.progressKey && log.progressKey === pendingKey) {
+              pendingLog.querySelector('span').textContent = log.message;
+              continue;
+            }
+            // Keep a named progress step open across non-terminal warnings.
+            if (log.state !== 'warning' || !pendingKey) {
+              settleLog(log.state === 'running' ? 'success' : log.state);
+            }
             addLog(log);
             if (['success', 'error', 'cancelled'].includes(log.state)) {
               confirmed = true;

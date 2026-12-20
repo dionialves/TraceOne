@@ -25,6 +25,13 @@ public class AccessPointRepository {
                 rs.getString("manufacturer"), rs.getString("model"), (Integer) rs.getObject("connected_clients"),
                 rs.getObject("last_collected_at") == null ? null : rs.getLong("last_collected_at")));
     }
+    public record RefreshSummary(Integer connectedClients, Long lastCollectedAt) {}
+    public RefreshSummary refreshSummary(String id) {
+        return jdbc.query("SELECT connected_clients, last_collected_at FROM access_point WHERE host_id = ?",
+            (rs, n) -> new RefreshSummary((Integer) rs.getObject("connected_clients"),
+                rs.getObject("last_collected_at") == null ? null : rs.getLong("last_collected_at")), id)
+            .stream().findFirst().orElse(new RefreshSummary(null, null));
+    }
     public boolean contains(String id) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM access_point WHERE host_id = ?", Integer.class, id) > 0;
     }

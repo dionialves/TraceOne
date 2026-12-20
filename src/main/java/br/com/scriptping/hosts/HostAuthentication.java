@@ -136,6 +136,9 @@ public class HostAuthentication {
         } catch (RuntimeException ex) {
             if ("Mimosa".equals(manufacturer) && ex instanceof ResponseStatusException response && response.getReason() != null)
                 return new Result(false, response.getReason());
+            if (Set.of("MikroTik", "Ubiquiti").contains(manufacturer) && ex instanceof ResponseStatusException response
+                    && response.getReason() != null && !response.getReason().isBlank())
+                return new Result(false, "Falha na conexão. " + response.getReason());
             return new Result(false, "Falha na conexão. Confira endereço, credenciais e permissões do equipamento.");
         }
     }

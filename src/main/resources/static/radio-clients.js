@@ -10,13 +10,13 @@
   const historyMetric = (n, unit) => n == null ? '—' : format(n, unit);
   function historyValues(c) {
     const v = tableValues({ latest:c });
-    return [date(c.observed_to), c.data?.apName || c.host_id || '—', historyMetric(v.signal, 'dBm'),
+    return [date(c.observed_to), c.status || '—', historyMetric(v.signal, 'dBm'),
       v.statusLabel === '-' ? '—' : v.statusLabel, historyMetric(v.ccq, '%'), historyMetric(v.latency, 'ms'), historyMetric(v.loss, '%')];
   }
   function collectionFields(c) {
     const d = c.data || {}, v = tableValues({ latest:c }), test = c.latency;
     const detailMetric = (n, unit) => n == null ? '-' : format(n, unit);
-    const values = [['AP', d.apName || c.host_id || '-'], ['Data da coleta', date(c.observed_to)],
+    const values = [['AP', d.apName || c.host_id || '-'], ['Data da coleta', date(c.observed_to)], ['Status', c.status || '-'],
       ['Início da observação', date(c.observed_from)], ['Fim da observação', date(c.observed_to)],
       ['MAC', c.mac || '-'], ['IP', d['ip-address'] || '-'], ['Interface', d.interface || '-'],
       ['Login observado', d.observedLogin || '-'], ['Nome do rádio', d['radio-name'] || '-'],
@@ -88,7 +88,8 @@
   if (typeof document === 'undefined') return;
   const $ = id => document.getElementById(id);
   let clients = [], selected, page = 0, generation = 0, trigger;
-  let loginStatus = null;
+  const operationalFilter = $('radio-operational-value');
+  const loginFilter = $('radio-login-value');
   const addLogin = $('radio-client-add-login');
   const macColumn = $('radio-mac-column');
   async function request(path = '', body) {
@@ -118,16 +119,6 @@
     }
     return dl;
   }
-  function addSignalBars(cell, collection) {
-    if (collection?.data.metrics?.signal?.mean == null) return;
-    const level = collection.data.signalSeverity;
-    const bars = document.createElement('span'); bars.className = 'signal-bars signal-bars-trailing'; bars.setAttribute('aria-hidden', 'true');
-    if (level != null) bars.dataset.level = level;
-    for (let i = 0; i < 4; i++) { const bar = document.createElement('i'); bar.dataset.inactive = String(level != null && i >= 4 - level); bars.append(bar); }
-    const value = document.createElement('span'); value.textContent = cell.textContent;
-    const content = document.createElement('span'); content.className = 'signal-value-with-bars';
-    content.append(value, bars); cell.replaceChildren(content);
-  }
   let sortKey = 'client', direction = 1, clientPage = 1;
   const pickers = new Map();
   const marked = kind => new Set([...$('incident-radio-' + kind).selectedOptions].map(option => option.value));
@@ -148,7 +139,6 @@
       const macs = [...new Set(clients.map(client => tableValues(client).mac))].filter(mac => mac !== '-').sort();
       setupPicker('mac', macs.map(mac => [mac, mac]), 'Todos os MACs', 'MACs selecionados');
     }
-    setupPicker('operational', [['UP','UP'], ['DOWN','DOWN']], 'Todos os status', 'status selecionados');
     setupPicker('status', [['normal','Normal'], ['attention','Atenção'], ['critical','Crítico'], ['unknown','Sem informação']], 'Todas as conexões', 'condições selecionadas');
   }
   const tableFormat = (value, unit = '') => value == null ? '-' : format(value, unit);
@@ -206,7 +196,9 @@
   });
   function render() {
     const macs = macColumn ? marked('mac') : new Set();
-    const visible = filterClients(clients, marked('client'), marked('status'), marked('group'), loginStatus, macs, marked('operational'))
+    const operational = operationalFilter.value === 'all' ? new Set() : new Set([operationalFilter.value]);
+    const loginStatus = loginFilter?.value === 'all' ? null : loginFilter?.value;
+    const visible = filterClients(clients, marked('client'), marked('status'), marked('group'), loginStatus, macs, operational)
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
     clientRows.replaceChildren(...pagination.rows.map(client => {
@@ -230,11 +222,7 @@
         cell.textContent = v.mac;
         row.append(cell);
       }
-      const state = document.createElement('td');
-      state.textContent = v.operational || '—';
-      state.dataset.operational = v.operational || '';
-      row.append(state);
-      const values = [v.ap || '-', v.observed == null ? '-' : date(v.observed), v.statusLabel,
+      const values = [v.ap || '-', v.operational || '—',
         tableFormat(v.signal, 'dBm'), tableFormat(v.snr, 'dB'), tableFormat(v.ccq, '%'), tableFormat(v.latency, 'ms'), tableFormat(v.loss, '%')];
       const cells = values.map(value => {
         const cell = document.createElement('td');
@@ -256,8 +244,8 @@
           canConfigure: Boolean($('host-dialog')),
         });
       }
-      addSignalBars(cells[3], client.latest);
-      cells[3].dataset.connection = v.status;
+      cells[1].dataset.operational = v.operational || '';
+      cells[2].dataset.connection = v.status;
       row.append(...cells);
       return row;
     }));
@@ -308,14 +296,14 @@
     try {
       const params = new URLSearchParams({ page });
       if (historyOrder) {
-        params.set('sort', ['observed', 'ap', 'signal', 'status', 'ccq', 'latency', 'loss'][historyOrder.column]);
+        params.set('sort', ['observed', 'operational', 'signal', 'status', 'ccq', 'latency', 'loss'][historyOrder.column]);
         params.set('direction', historyOrder.direction);
       }
       const items = await request('/' + selected.id + '/history?' + params);
       if (own !== generation) return;
       $('radio-history-items').replaceChildren(...items.map(item => {
         const row = document.createElement('tr'), heading = document.createElement('th'), link = document.createElement('a');
-        const [collectedAt, apName, ...metrics] = historyValues(item);
+        const [collectedAt, ...metrics] = historyValues(item);
         heading.scope = 'row'; link.href = '#radio-collection-dialog'; link.className = 'system-table-link'; link.textContent = collectedAt;
         link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'radio-collection-dialog');
         link.onclick = event => {
@@ -330,6 +318,7 @@
           modal.querySelectorAll('[data-collection-field]').forEach(node => {
             const value = values.get(node.dataset.collectionField);
             node.textContent = value == null || value === '-' || value === 'Indisponível' ? '—' : value;
+            if (node.dataset.collectionField === 'Status') node.dataset.operational = item.status || '';
             if (node.dataset.collectionField === 'Período da observação') {
               node.title = `${date(item.observed_from)} – ${date(item.observed_to)}`;
               node.setAttribute('aria-label', node.title);
@@ -357,15 +346,9 @@
           $('radio-collection-details').scrollTop = 0;
         };
         heading.append(link);
-        const apCell = document.createElement('td');
-        const apLabel = document.createElement('span');
-        apLabel.className = 'radio-history-ap-name';
-        apLabel.textContent = apName;
-        apLabel.title = apName;
-        apCell.append(apLabel);
-        row.append(heading, apCell);
+        row.append(heading);
         for (const value of metrics) { const cell = document.createElement('td'); cell.textContent = value; row.append(cell); }
-        addSignalBars(row.children[2], item);
+        row.children[1].dataset.operational = item.status || '';
         row.children[3].dataset.connection = tableValues({ latest:item }).status;
         row.children[3].dataset.severity = item.data.connectionSeverity ?? 'unknown';
         return row;
@@ -389,15 +372,25 @@
     updateLoginAction();
     refreshAfterLink = true;
   });
-  const loginFilters = $('radio-login-filter')?.querySelectorAll('button') || [];
-  for (const button of loginFilters) {
-    button.addEventListener('click', () => {
-      loginStatus = loginStatus === button.value ? null : button.value;
-      for (const filter of loginFilters) filter.setAttribute('aria-pressed', String(filter.value === loginStatus));
+  function bindIconFilter(groupId, control) {
+    const buttons = $(groupId)?.querySelectorAll('button') || [];
+    if (!control) return buttons;
+    const sync = () => {
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button.value === control.value));
       clientPage = 1;
       render();
-    });
+    };
+    control.addEventListener('change', sync);
+    for (const button of buttons) {
+      button.addEventListener('click', () => {
+        control.value = control.value === button.value ? 'all' : button.value;
+        control.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+    }
+    return buttons;
   }
+  bindIconFilter('radio-operational-filter', operationalFilter);
+  const loginFilters = bindIconFilter('radio-login-filter', loginFilter);
   let collectionTrigger;
   $('radio-collection-close-top').onclick = $('radio-collection-cancel').onclick = () => $('radio-collection-dialog').close();
   $('radio-collection-dialog').addEventListener('close', () => collectionTrigger?.focus());

@@ -77,9 +77,9 @@ for (const [type, prefix] of [['AP', 'ap'], ['OLT', 'olt'], ['NONE', null]]) {
     assert.equal(panel.disabled, !prefix);
     panel.listeners.click();
     assert.equal(context.location.href, prefix ? '/' + prefix + '/host%2F42' : undefined);
-    const refresh = host.children[8], latency = host.children[7];
+    const refresh = host.children[7], latency = host.children[8];
     assert.equal(refresh.children[0].textContent, 'Atualizar');
-    assert.equal(refresh.hidden, type !== 'OLT');
+    assert.equal(refresh.hidden, type !== 'OLT' && type !== 'AP');
     assert.equal(latency.children[0].textContent, 'Executar avaliação de latência');
     assert.equal(latency.hidden, type !== 'AP');
     if (type === 'OLT') {
@@ -88,8 +88,10 @@ for (const [type, prefix] of [['AP', 'ap'], ['OLT', 'olt'], ['NONE', null]]) {
       assert.equal(context.location.href, '/olt/host%2F42#atualizar-olt');
     }
     if (type === 'AP') {
-      assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-3),
-        ['Painel', 'Executar avaliação de latência', 'Configurações']);
+      assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-4),
+        ['Painel', 'Atualizar', 'Executar avaliação de latência', 'Configurações']);
+      refresh.listeners.click();
+      assert.equal(context.location.href, '/ap/host%2F42#atualizar-ap');
       latency.listeners.click();
       assert.equal(context.location.href, '/ap/host%2F42#avaliacao-latencia');
     }
@@ -225,9 +227,9 @@ test('users can open an OLT panel but cannot launch its update', async () => {
   await new Promise(setImmediate);
   const host = container.children[0].children[1];
   assert.equal(host.children[6].disabled, false);
-  assert.equal(host.children[8].hidden, false);
-  assert.equal(host.children[8].disabled, true);
-  host.children[8].listeners.click();
+  assert.equal(host.children[7].hidden, false);
+  assert.equal(host.children[7].disabled, true);
+  host.children[7].listeners.click();
   assert.equal(context.location.href, undefined);
 });
 
@@ -241,8 +243,8 @@ test('the equipment panel menu hides Painel and retains its specific action', as
     link.listeners.click({ preventDefault() {} });
     await new Promise(setImmediate);
     assert.equal(host.children[6].disabled, true);
-    assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-3),
-      ['Grupo', label, 'Configurações']);
+    assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(type === 'AP' ? -4 : -3),
+      type === 'AP' ? ['Grupo', 'Atualizar', label, 'Configurações'] : ['Grupo', label, 'Configurações']);
   }
 });
 

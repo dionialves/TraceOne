@@ -79,12 +79,49 @@ class RadioClientAssessmentTaskTests {
         ordered.verify(latency).reserve("two", "task:execution");
         assertThat(details.stream().filter(d -> d.state().equals("COMPLETED"))).hasSize(2);
     }
+    private void manualAp() {
+        when(aps.host("one")).thenReturn(new br.com.scriptping.zabbix.Host("one", "AP one", "192.0.2.1", List.of()));
+        when(aps.configuration("one")).thenReturn(new AccessPointService.ConfigurationView(
+            "one", "AP one", "192.0.2.1", "MikroTik", "reader", 8728, true, true, "ACTIVE", "", false));
+    }
+
+    @Test void manualRefreshReusesTheThirtySamplesAndStreamsEachStage() throws Exception {
+        manualAp();
+        var steps = new ArrayList<RadioClientAssessmentTask.Step>();
+        var committed = new java.util.concurrent.atomic.AtomicBoolean();
+        String result = task.refresh("one", "execution", new RadioClientAssessmentTask.Progress(steps::add,
+            () -> {}, () -> committed.set(true)));
+        assertThat(result).contains("1 clientes identificados");
+        assertThat(committed).isTrue();
+        assertThat(steps.stream().filter(step -> step.message().startsWith("Coletando amostra wireless")).toList())
+            .hasSize(30).allSatisfy(step -> assertThat(step.progressKey()).isEqualTo("wireless-samples"))
+            .last().satisfies(step -> assertThat(step.message()).isEqualTo("Coletando amostra wireless 30 de 30."));
+        verify(clients).persistCollection(argThat(batch -> batch.host().equals("one") && batch.samples().size() == 30));
+        verify(latency, never()).reserve(eq("two"), any());
+        verify(latency).release("one", "task:execution");
+    }
+
+    @Test void manualCancellationStopsProbesAndDoesNotPersist() throws Exception {
+        manualAp();
+        var cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        var progress = new RadioClientAssessmentTask.Progress(step -> {
+            if (step.message().startsWith("Coletando amostra wireless 1 ")) cancelled.set(true);
+        }, () -> {
+            if (cancelled.get()) throw new java.util.concurrent.CancellationException();
+        }, () -> fail("Cancelled operation must not commit"));
+        assertThatThrownBy(() -> task.refresh("one", "execution", progress))
+            .isInstanceOf(java.util.concurrent.CancellationException.class);
+        verify(latency).stop("one", "one", "task:execution");
+        verify(latency).release("one", "task:execution");
+        verifyNoInteractions(clients);
+    }
+
     @Test void failedApDoesNotStopRemainingInventory() throws Exception {
-        when(aps.read("one", "wireless", null, false)).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
+        when(aps.read("one", "wireless", null, false)).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "Tempo limite de comunicação excedido (timeout)."));
         assertThat(task.execute(Map.of(), context).partial()).isTrue();
         verify(clients).persistCollection(argThat(b -> b.host().equals("two")));
         verify(latency).release("one", "task:execution");
-        assertThat(details).anyMatch(d -> d.hostId().equals("one") && d.state().equals("FAILED"));
+        assertThat(details).anyMatch(d -> d.hostId().equals("one") && d.state().equals("FAILED") && d.message().contains("timeout"));
     }
     @Test void unavailableIxcPreservesObservationsButReportsMissingLatency() throws Exception {
         when(aps.list()).thenReturn(List.of(ap("one", true)));

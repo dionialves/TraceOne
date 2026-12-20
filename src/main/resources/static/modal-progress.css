@@ -84,3 +84,5 @@
 @keyframes modal-progress-spin {
   to { transform: rotate(360deg); }
 }
+
+.equipment-refresh-instruction { margin:0; color:var(--muted); font-size:13px; }

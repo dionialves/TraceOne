@@ -63,7 +63,7 @@ window.HostMenu = (() => {
 
   function attach(link, container, {
     ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen,
-    availabilityUrl, groupDetailsUrl, onOltRefresh, onApLatency, onDelete, insidePanel = false
+    availabilityUrl, groupDetailsUrl, onOltRefresh, onApRefresh, onApLatency, onDelete, insidePanel = false
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
@@ -160,18 +160,22 @@ window.HostMenu = (() => {
       panel.hidden = insidePanel;
       panel.disabled = true;
       panel.title = 'Disponível para OLTs e Access Points cadastrados.';
+      let equipmentType;
+      const isAdmin = document.querySelector?.('meta[name="host-menu-can-configure"]')?.content !== 'false';
+      const refresh = action(host, 'Atualizar', null, 'refresh', () => {
+        if (equipmentType === 'AP') {
+          if (onApRefresh) onApRefresh();
+          else window.location.href = '/ap/' + id + '#atualizar-ap';
+        } else if (onOltRefresh) onOltRefresh();
+        else window.location.href = '/olt/' + id + '#atualizar-olt';
+      });
+      refresh.hidden = refresh.disabled = true;
+      if (!isAdmin) refresh.title = 'Apenas administradores podem atualizar equipamentos.';
       const latency = action(host, 'Executar avaliação de latência', null, 'pulse', () => {
         if (onApLatency) onApLatency();
         else window.location.href = '/ap/' + id + '#avaliacao-latencia';
       });
       latency.hidden = latency.disabled = true;
-      const isAdmin = document.querySelector?.('meta[name="host-menu-can-configure"]')?.content !== 'false';
-      const refresh = action(host, 'Atualizar', null, 'refresh', () => {
-        if (onOltRefresh) onOltRefresh();
-        else window.location.href = '/olt/' + id + '#atualizar-olt';
-      });
-      refresh.hidden = refresh.disabled = true;
-      if (!isAdmin) refresh.title = 'Apenas administradores podem atualizar OLTs.';
       const settings = action(host, 'Configurações', null, 'settings', () => window.HostConfiguration.open(hostId, link));
       settings.disabled = !hostId || !canConfigure || !isAdmin;
       if (insidePanel && isAdmin && hostId && typeof onDelete === 'function') {
@@ -181,6 +185,7 @@ window.HostMenu = (() => {
       refreshPanel = () => {
         if (!hostId || pending) return;
         panelUrl = null;
+        equipmentType = null;
         panel.disabled = true;
         refresh.hidden = refresh.disabled = true;
         latency.hidden = latency.disabled = true;
@@ -190,9 +195,10 @@ window.HostMenu = (() => {
             const response = await fetch('/api/hosts/' + id + '/panel');
             if (!response.ok) throw new Error();
             const { type } = await response.json();
+            equipmentType = type;
             panelUrl = type === 'OLT' ? '/olt/' + id : type === 'AP' ? '/ap/' + id : null;
             panel.disabled = insidePanel || !panelUrl;
-            refresh.hidden = type !== 'OLT';
+            refresh.hidden = type !== 'OLT' && type !== 'AP';
             refresh.disabled = refresh.hidden || !isAdmin;
             latency.hidden = latency.disabled = type !== 'AP';
             if (menu.matches?.(':popover-open')) positionMenu();

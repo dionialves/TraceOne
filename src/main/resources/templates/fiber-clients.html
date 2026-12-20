@@ -74,14 +74,7 @@
         <option value="offline" th:selected="${onuStatus == 'offline'}">Offline</option>
       </select>
       <div id="fiber-onu-status" data-fiber-filter="onuStatus" data-fiber-toggle class="system-button-group" role="group" aria-label="Status das ONUs">
-        <button type="button" class="system-button system-button-icon-only" value="online"
-                title="ONUs online" aria-label="ONUs online" th:attr="aria-pressed=${onuStatus == 'online'}">
-          <svg th:replace="~{shell :: icon('plug')}"></svg>
-        </button>
-        <button type="button" class="system-button system-button-icon-only" value="offline"
-                title="ONUs offline" aria-label="ONUs offline" th:attr="aria-pressed=${onuStatus == 'offline'}">
-          <svg th:replace="~{shell :: icon('plug-off')}"></svg>
-        </button>
+        <th:block th:replace="~{design-system :: operationalStatusButtons('ONUs', 'online', 'offline', ${onuStatus})}"></th:block>
       </div>
       <th:block th:if="${erpConfigured}">
         <select name="loginStatus" data-filter-default="all" hidden>

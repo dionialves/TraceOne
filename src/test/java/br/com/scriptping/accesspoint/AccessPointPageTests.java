@@ -41,7 +41,13 @@ class AccessPointPageTests {
         when(service.pageHost("42")).thenReturn(new Host("42", "LiteBeam", "192.0.2.42", List.of()));
         when(service.configuration("42")).thenReturn(new AccessPointService.ConfigurationView(
             "42", "LiteBeam", "192.0.2.42", "Ubiquiti", "reader", 22, true, true, "ACTIVE", "", false));
+        when(service.refreshSummary("42")).thenReturn(new AccessPointRepository.RefreshSummary(18, 0L));
         mvc.perform(get("/ap/42")).andExpect(status().isOk())
+            .andExpect(content().string(containsString("id=\"ap-refresh-dialog\"")))
+            .andExpect(content().string(containsString("data-scan-url=\"/api/ap/42/refresh/logs\"")))
+            .andExpect(content().string(containsString("Clientes conectados")))
+            .andExpect(content().string(containsString("31/12/1969 21:00")))
+            .andExpect(content().string(containsString("/equipment-refresh.js")))
             .andExpect(content().string(containsString("data-manufacturer=\"Ubiquiti\"")))
             .andExpect(content().string(containsString("Ubiquiti · Access Point")))
             .andExpect(content().string(not(containsString("id=\"ap-config-host-link\""))))
@@ -108,6 +114,7 @@ class AccessPointPageTests {
         when(service.pageHost("42")).thenReturn(new Host("42", "AP", "192.0.2.1", List.of()));
         mvc.perform(get("/ap/42")).andExpect(status().isOk())
             .andExpect(content().string(not(containsString("id=\"ap-configure\""))))
-            .andExpect(content().string(not(containsString("id=\"ap-config-dialog\""))));
+            .andExpect(content().string(not(containsString("id=\"ap-config-dialog\""))))
+            .andExpect(content().string(not(containsString("id=\"ap-refresh-dialog\""))));
     }
 }

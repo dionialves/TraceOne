@@ -2,6 +2,7 @@ package br.com.scriptping.ubiquiti;
 
 import br.com.scriptping.hosts.HostConnections;
 import br.com.scriptping.equipment.EquipmentProvider;
+import br.com.scriptping.equipment.EquipmentConnectionFailure;
 import br.com.scriptping.mikrotik.WirelessQuality;
 import br.com.scriptping.zabbix.Host;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -77,7 +78,8 @@ public class UbiquitiEquipmentProvider implements EquipmentProvider {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Consulta SSH interrompida.");
         } catch (Exception ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                "Não foi possível consultar a Ubiquiti. Verifique IP, porta SSH, credenciais e chave do equipamento.");
+                EquipmentConnectionFailure.describeTransport(ex, "SSH Ubiquiti", connection.port(),
+                    "Falha ao consultar o equipamento. Verifique o serviço SSH e a resposta do airOS."));
         } finally { connections.release(); }
     }
 }

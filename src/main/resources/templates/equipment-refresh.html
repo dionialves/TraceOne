@@ -1,0 +1,32 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org"><body>
+<th:block th:fragment="resources">
+  <link th:replace="~{design-system :: progressStyles}">
+  <link rel="stylesheet" href="/client-dialog.css?v=15">
+  <script src="/equipment-refresh.js?v=3" defer></script>
+</th:block>
+<dialog th:fragment="modal(prefix, kind, name, countLabel, count, lastCollected, url)"
+        th:replace="~{design-system :: standardModal(|${prefix}-dialog|, |${prefix}-form|, |Atualizar ${kind}|,
+          null, |${prefix}-close|, null, ~{}, null,
+          ~{equipment-refresh :: refreshBody(${prefix}, ${kind}, ${name}, ${countLabel}, ${count}, ${lastCollected}, ${url})},
+          null, ~{equipment-refresh :: refreshActions(${prefix})})}"></dialog>
+<div th:fragment="refreshBody(prefix, kind, name, countLabel, count, lastCollected, url)"
+     class="modal-form-sections modal-content-inset"
+     th:attr="data-equipment-refresh=${prefix},data-scan-url=${url},data-equipment-kind=${kind}">
+  <div class="client-dialog-summary-card">
+    <dl class="client-dialog-summary" th:attr="aria-label=|Resumo do equipamento ${kind}|">
+      <div><dt th:text="${kind == 'OLT' ? 'Nome da OLT' : 'Nome do AP'}"></dt><dd th:text="${name}"></dd></div>
+      <div><dt th:text="${countLabel}"></dt><dd th:text="${count}"></dd></div>
+      <div><dt>Última atualização</dt><dd th:text="${lastCollected}"></dd></div>
+    </dl>
+  </div>
+  <p th:id="|${prefix}-instruction|" class="equipment-refresh-instruction">
+    Para atualizar <span th:text="${kind == 'OLT' ? 'a OLT' : 'o AP'}"></span>, clique no botão <strong>Atualizar</strong>.
+  </p>
+  <section th:replace="~{design-system :: modalProgress(${prefix}, 'Logs da operação')}"></section>
+</div>
+<th:block th:fragment="refreshActions(prefix)">
+  <button th:replace="~{design-system :: modalButton(|${prefix}-done|, null, 'Fechar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton(|${prefix}-submit|, null, 'Atualizar', 'refresh', true, false)}"></button>
+</th:block>
+</body></html>

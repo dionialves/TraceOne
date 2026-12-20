@@ -30,6 +30,14 @@ class UbiquitiEquipmentProviderTests {
         verifyNoInteractions(settings);
         verify(link).close();
     }
+    @Test void reportsTheActualSshConnectionFailureWithoutRawExceptionDetails() throws Exception {
+        when(ssh.connect(host.ip(), connection)).thenThrow(
+            new com.jcraft.jsch.JSchException("internal detail", new java.net.SocketTimeoutException("Read timed out")));
+        var error = assertThrows(ResponseStatusException.class, () -> provider.read(host, "wireless", null));
+        assertTrue(error.getReason().contains("SSH Ubiquiti na porta 2222"));
+        assertTrue(error.getReason().contains("timeout"));
+        assertFalse(error.getReason().contains("internal detail"));
+    }
     @Test void emptyStationListIsSuccessfulAndTimestampComesFromServer() throws Exception {
         when(link.command("wstalist")).thenReturn("[]");
         long before = System.currentTimeMillis();

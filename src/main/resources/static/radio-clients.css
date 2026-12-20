@@ -1,18 +1,8 @@
-.radio-clients-page { --data-table-min-width:1222px; }
-.radio-clients-page:has(#radio-mac-column) { --data-table-min-width:1372px; }
-#radio-history { --data-table-min-width:760px; }
+.radio-clients-page { --data-table-min-width:1050px; }
+.radio-clients-page:has(#radio-mac-column) { --data-table-min-width:1200px; }
+#radio-history { --data-table-min-width:680px; }
 #radio-history .system-data-table { table-layout:auto; }
 #radio-history .system-data-table :is(th, td) { padding-inline:12px; }
-#radio-history .system-data-table td:nth-child(2) { width:100%; }
-.radio-history-ap-name {
-  display:block;
-  /* Let the column size the label without counting the full AP name in the table width. */
-  width:0;
-  min-width:100%;
-  overflow:hidden;
-  white-space:nowrap;
-  text-overflow:ellipsis;
-}
 #radio-rows tr:focus-visible { outline:2px solid var(--focus); outline-offset:-2px; }
 #radio-history .hosts-table tbody th small { display:block; max-width:360px; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:11px; font-weight:400; margin-top:5px; }
 #radio-dialog-state { color:var(--error); font-size:13px; }
@@ -53,5 +43,5 @@
 #radio-collection-icmp.collection-icmp-empty { display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px; }
 #radio-collection-icmp.collection-icmp-empty > svg { flex:0 0 20px; width:20px; height:20px; color:var(--muted); fill:none; stroke:currentColor; stroke-width:1.75; }
 
-:is(#radio-rows, #radio-dialog) [data-operational="UP"] { color:var(--success); }
-:is(#radio-rows, #radio-dialog) [data-operational="DOWN"] { color:var(--error); }
+:is(#radio-rows, #radio-dialog, #radio-collection-dialog) [data-operational="UP"] { color:var(--success); }
+:is(#radio-rows, #radio-dialog, #radio-collection-dialog) [data-operational="DOWN"] { color:var(--error); }

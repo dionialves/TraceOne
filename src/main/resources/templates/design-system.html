@@ -8,15 +8,15 @@
 <link th:fragment="actions" rel="stylesheet" href="/buttons.css?v=20261213-button-gap">
 <link th:fragment="filters" rel="stylesheet" href="/query-filters.css?v=20261208-tooltips">
 <link th:fragment="layout" rel="stylesheet" href="/page-layout.css?v=20261208-page-spacing">
-<link th:fragment="progressStyles" rel="stylesheet" href="/modal-progress.css?v=1">
-<link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261213-half-footer-gap">
+<link th:fragment="progressStyles" rel="stylesheet" href="/modal-progress.css?v=2">
+<link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261220-nowrap-frame">
 <link th:fragment="picker" rel="stylesheet" href="/multi-picker.css?v=20261206-modal-picker-label">
 <link th:fragment="analysisDialogStyles" rel="stylesheet" href="/analysis-dialog.css?v=20261127-table-review">
 <link th:fragment="donutStyles" rel="stylesheet" href="/donut-chart.css?v=6">
 <th:block th:fragment="hostMenus">
   <meta name="host-menu-can-configure" th:content="${isAdmin == true}">
   <link rel="stylesheet" href="/host-menu.css?v=20261220-scroll-lock">
-  <script src="/host-menu.js?v=20261220-scroll-lock" defer></script>
+  <script src="/host-menu.js?v=20261220-ap-refresh" defer></script>
 </th:block>
 </head>
 <body>
@@ -25,6 +25,16 @@
   <svg th:replace="~{shell :: icon('settings')}"></svg><span>Ações</span>
   <svg th:replace="~{shell :: icon('chevron-down')}"></svg>
 </button>
+<th:block th:fragment="operationalStatusButtons(subject, onlineValue, offlineValue, selectedValue)">
+  <button type="button" class="system-button system-button-icon-only" th:value="${onlineValue}"
+          th:attr="title=|${subject} online|,aria-label=|${subject} online|,aria-pressed=${selectedValue == onlineValue}">
+    <svg th:replace="~{shell :: icon('plug')}"></svg>
+  </button>
+  <button type="button" class="system-button system-button-icon-only" th:value="${offlineValue}"
+          th:attr="title=|${subject} offline|,aria-label=|${subject} offline|,aria-pressed=${selectedValue == offlineValue}">
+    <svg th:replace="~{shell :: icon('plug-off')}"></svg>
+  </button>
+</th:block>
 <a th:fragment="hostMenuLink(id, name, ip, fallbackUrl)" class="system-table-link" aria-haspopup="menu"
    th:href="${fallbackUrl}" th:attr="data-host-menu-id=${id},data-management-ip=${ip}" th:text="${name}"></a>
 <div th:fragment="donutChart(stops, value, subtitle, label, legend)" class="system-donut-chart">

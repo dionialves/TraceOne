@@ -44,7 +44,7 @@ test('overview contains only the requested identity fields', () => {
 test('history presents one row of metrics and keeps total loss distinct from no test', () => {
   const c = { ...collection, latency:{ data:{ latency:null, loss:100 } } };
   const values = historyValues(c);
-  assert.equal(values.length,7); assert.equal(values[2],'-70 dBm');
+  assert.equal(values.length,7); assert.equal(values[1],'—'); assert.equal(values[2],'-70 dBm');
   assert.equal(values[5],'—'); assert.equal(values[6],'100 %');
   assert.equal(historyValues(collection)[6],'—');
 });
@@ -100,4 +100,148 @@ test('operational status is distinct from wireless diagnosis and can be filtered
   assert.equal(tableValues(a).operational, 'UP');
   assert.equal(tableValues(a).status, 'critical');
   assert.deepEqual(filterClients([a,b], new Set(), new Set(), new Set(), null, new Set(), new Set(['DOWN'])), [b]);
+});
+
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+async function radioPageFixture({ admin, erp }) {
+  class Element {
+    constructor(tag = '') {
+      this.tag = tag;
+      this.children = [];
+      this.handlers = {};
+      this.dataset = {};
+      this.attributes = {};
+      this.textContent = '';
+    }
+    showModal() { this.open = true; }
+    get selectedOptions() { return this.children.filter(option => option.selected); }
+    append(...items) { this.children.push(...items); }
+    replaceChildren(...items) { this.children = items; }
+    setAttribute(key, value) { this.attributes[key] = value; }
+    addEventListener(event, fn) { this.handlers[event] = fn; }
+    dispatchEvent(event) { this.handlers[event.type]?.(event); }
+    querySelectorAll(selector) {
+      if (selector === 'button') return this.children.filter(child => child.tag === 'button');
+      if (selector === 'input[type="checkbox"]') return this.children.flatMap(row =>
+        row.children.flatMap(cell => cell.children.filter(child => child.type === 'checkbox')));
+      return [];
+    }
+  }
+  const elements = new Map();
+  const node = id => {
+    if (!elements.has(id)) elements.set(id, new Element());
+    return elements.get(id);
+  };
+  const optional = new Set([
+    ...(!admin ? ['radio-select-all', 'radio-delete', 'radio-client-delete'] : []),
+    ...(!erp ? ['radio-mac-column', 'radio-login-value', 'radio-login-filter', 'radio-client-add-login'] : []),
+  ]);
+  function group(id, values) {
+    const selection = node(id + '-value');
+    selection.value = 'all';
+    const buttons = values.map(value => Object.assign(new Element('button'), { value }));
+    node(id + '-filter').append(...buttons);
+    return { selection, buttons };
+  }
+  const status = group('radio-operational', ['UP', 'DOWN']);
+  const login = erp ? group('radio-login', ['linked', 'unlinked']) : null;
+  const rows = [
+    { ...client('alice', 0, -62), status: 'UP' },
+    { ...client('bob', 3, -85), status: 'DOWN' },
+    { ...client('carol', null, null), status: null },
+  ];
+  const history = [{ ...collection, status: 'UP', data: { ...collection.data, signalSeverity: 2, connectionSeverity: 2 } }];
+  const historyRequests = [];
+  let sortHistory;
+  const context = {
+    URLSearchParams,
+    document: {
+      getElementById: id => optional.has(id) ? null : node(id),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: tag => new Element(tag),
+    },
+    Event: class { constructor(type) { this.type = type; } },
+    fetch: async url => {
+      const isHistory = url.includes('/history?');
+      if (isHistory) historyRequests.push(url);
+      return { ok: true, json: async () => isHistory ? history : rows };
+    },
+    TablePagination: { render() {} },
+    TableSort: { bind(id, callback) { sortHistory = callback; } },
+    TableState: { loading() {}, done() {}, error(id, message) { throw new Error(message); } },
+    setupMultiPicker: () => ({ dispose() {} }),
+    HostMenu: { attach() {} },
+  };
+  context.window = context;
+  vm.runInNewContext(fs.readFileSync('src/main/resources/static/radio-clients.js', 'utf8'), context);
+  await new Promise(resolve => setImmediate(resolve));
+  return { body: node('radio-rows'), status, login, rows, node, historyRequests, sortHistory };
+}
+
+for (const options of [{ admin: false, erp: false }, { admin: true, erp: true }]) {
+  test('compact radio table and online/offline icon filtering (admin=' + options.admin + ', ERP=' + options.erp + ')', async () => {
+    const { body, status, node } = await radioPageFixture(options);
+    assert.equal(body.children.length, 3);
+    const apIndex = 1 + Number(options.admin) + Number(options.erp);
+    assert.equal(body.children[0].children.length, 8 + Number(options.admin) + Number(options.erp));
+    assert.equal(body.children[0].children[apIndex].children[0].textContent, 'ap1');
+    assert.equal(body.children[0].children[apIndex + 1].textContent, 'UP');
+    assert.equal(body.children[0].children[apIndex + 2].textContent, '-62 dBm');
+    assert.equal(body.children[0].children[apIndex + 2].children.length, 0);
+    assert.equal(body.children[0].children[apIndex + 2].dataset.connection, 'normal');
+
+    status.buttons[1].handlers.click();
+    assert.equal(body.children.length, 1);
+    assert.equal(body.children[0].children[apIndex + 1].textContent, 'DOWN');
+    assert.equal(status.buttons[1].attributes['aria-pressed'], 'true');
+
+    status.buttons[0].handlers.click();
+    assert.equal(body.children.length, 1);
+    assert.equal(body.children[0].children[apIndex + 1].textContent, 'UP');
+    assert.equal(status.buttons[1].attributes['aria-pressed'], 'false');
+
+    status.buttons[0].handlers.click();
+    assert.equal(body.children.length, 3);
+    assert.equal(status.buttons[0].attributes['aria-pressed'], 'false');
+
+    status.buttons[1].handlers.click();
+    // Shared "Limpar filtros" resets the hidden select and dispatches change.
+    status.selection.value = 'all';
+    status.selection.dispatchEvent({ type: 'change' });
+    assert.equal(body.children.length, 3);
+    assert.equal(status.buttons[1].attributes['aria-pressed'], 'false');
+    assert.ok(node('incident-radio-status').children.length > 0);
+  });
+}
+
+test('offline history has a recorded DOWN status and no wireless or ICMP indicators', () => {
+  const offline = { observed_from:100, observed_to:100, status:'DOWN', host_id:'ap1', data:{ apName:'AP' } };
+  assert.deepEqual(historyValues(offline).slice(1), ['DOWN', '—', '—', '—', '—', '—']);
+  const details = Object.fromEntries(require('../../main/resources/static/radio-clients.js').collectionFields(offline));
+  assert.equal(details.Status, 'DOWN');
+  assert.equal(details.AP, 'AP');
+  for (const key of ['Sinal', 'SNR', 'TX CCQ', 'Latência', 'Perda de pacote', 'Total de leituras']) assert.equal(details[key], '-');
+  assert.equal(tableValues({ status:'DOWN', latest:offline }).signal, null);
+});
+
+test('client modal history renders seven cells without AP or signal bars and sorts the changed columns', async () => {
+  const { body, node, historyRequests, sortHistory } = await radioPageFixture({ admin:false, erp:false });
+  body.children[0].children[0].children[0].onclick({ preventDefault() {} });
+  await new Promise(resolve => setImmediate(resolve));
+  const row = node('radio-history-items').children[0];
+  assert.equal(row.children.length, 7);
+  assert.equal(row.children[1].textContent, 'UP');
+  assert.equal(row.children[1].dataset.operational, 'UP');
+  assert.equal(row.children[2].textContent, '-70 dBm');
+  assert.equal(row.children[2].children.length, 0);
+  assert.equal(row.children[3].textContent, 'Ruim');
+  assert.equal(row.children[3].dataset.severity, 2);
+  for (const [column, key] of ['observed', 'operational', 'signal', 'status', 'ccq', 'latency', 'loss'].entries()) {
+    sortHistory({ column, direction:'ascending' });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(historyRequests.at(-1), new RegExp('sort=' + key + '&direction=ascending$'));
+  }
 });

@@ -250,6 +250,8 @@ CREATE TABLE IF NOT EXISTS radio_collection (
     icmp_data TEXT,
     UNIQUE(execution_id, host_id, mac)
 );
+-- Historical operational status: NULL for old collections whose status was not recorded.
+ALTER TABLE radio_collection ADD COLUMN IF NOT EXISTS status VARCHAR(4);
 CREATE INDEX IF NOT EXISTS idx_radio_collection_client_observed
     ON radio_collection(client_id, observed_to DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_radio_collection_mac ON radio_collection(mac);

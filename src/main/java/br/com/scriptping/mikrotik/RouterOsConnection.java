@@ -26,9 +26,13 @@ final class RouterOsConnection implements AutoCloseable {
             }
             input = socket.getInputStream();
             output = socket.getOutputStream();
-            command("/login", "=name=" + username, "=password=" + password);
+            try {
+                command("/login", "=name=" + username, "=password=" + password);
+            } catch (CommandRejectedException ex) {
+                throw new AuthenticationRejectedException();
+            }
         } catch (IOException | RuntimeException ex) {
-            socket.close();
+            try { socket.close(); } catch (IOException closeError) { ex.addSuppressed(closeError); }
             throw ex;
         }
     }
@@ -77,6 +81,8 @@ final class RouterOsConnection implements AutoCloseable {
         }
         throw new IOException("Too many API sentences");
     }
+
+    static final class AuthenticationRejectedException extends IOException {}
 
     static class CommandRejectedException extends IOException {
         private final String reason;

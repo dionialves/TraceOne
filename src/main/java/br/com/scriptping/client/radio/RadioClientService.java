@@ -67,6 +67,7 @@ public class RadioClientService {
                 });
                 reconcileDirectory(batch.activeLogins(), byMac);
             }
+            var connected = connectedMacs(batch.snapshot());
             var observedIds = new HashSet<String>();
             for (var discovered : batch.discovered()) {
                 String mac = discovered.mac();
@@ -78,6 +79,9 @@ public class RadioClientService {
                 String observedLogin = names.size() == 1 ? names.getFirst() : null;
                 String clientId = identify(mac, observedLogin, batch.ixcAvailable(), batch.activeLogins(), first.at());
                 observedIds.add(clientId);
+                // The final valid wireless reading determines the operational status.
+                // A disconnected client receives only the DOWN record below, even if earlier samples exist.
+                if (!connected.contains(mac)) continue;
                 if (inventoryOnly && one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", clientId) != null)
                     continue;
                 var data = aggregate(samples);
@@ -87,12 +91,12 @@ public class RadioClientService {
                 var test = testsByMac.get(mac);
                 db.update("""
                     INSERT INTO radio_collection(id, execution_id, client_id, host_id, mac,
-                        observed_from, observed_to, data, tested_at, icmp_data)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        observed_from, observed_to, data, tested_at, icmp_data, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'UP')
                     """, id(), batch.id(), clientId, batch.host(), mac, first.at(), last.at(), encode(data),
                     test == null ? null : test.at(), test == null ? null : encode(test.data()));
             }
-            updateStatus(batch, observedIds);
+            updateStatus(batch, observedIds, connected);
             aps.wirelessObservation(batch.host(), batch.snapshot());
             aps.finishScheduledCollection(batch.host(), batch.touchedAt());
         });
@@ -162,22 +166,34 @@ public class RadioClientService {
         return target;
     }
 
-    private void updateStatus(RadioCollection.Batch batch, Set<String> observedIds) {
+    private static Set<String> connectedMacs(br.com.scriptping.equipment.EquipmentProvider.Snapshot snapshot) {
         var connected = new HashSet<String>();
-        for (var row : batch.snapshot().rows()) {
+        for (var row : snapshot.rows()) {
             if ("disconnected".equals(row.get("connection-status"))) continue;
             try { connected.add(IxcClient.normalizeMac(row.get("mac-address"))); }
             catch (ResponseStatusException ignored) { }
         }
+        return connected;
+    }
+
+    private void updateStatus(RadioCollection.Batch batch, Set<String> observedIds, Set<String> connected) {
         long at = batch.snapshot().measuredAt();
         for (var row : rows("SELECT id, provisional_mac, status_host FROM radio_client")) {
             String id = (String) row.get("id");
             boolean up = connected.contains(row.get("provisional_mac"));
             if (!up && !observedIds.contains(id) && !batch.host().equals(row.get("status_host"))) continue;
-            db.update("""
+            int updated = db.update("""
                 UPDATE radio_client SET status = ?, status_host = ?, status_at = ?
                 WHERE id = ? AND (status_at IS NULL OR status_at <= ?)
                 """, up ? "UP" : "DOWN", batch.host(), at, id, at);
+            if (!up && updated > 0 && row.get("provisional_mac") != null) {
+                db.update("""
+                    INSERT INTO radio_collection(id, execution_id, client_id, host_id, mac,
+                        observed_from, observed_to, data, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'DOWN')
+                    """, id(), batch.id(), id, batch.host(), row.get("provisional_mac"), at, at,
+                    encode(Map.of("apName", batch.hostName())));
+            }
         }
     }
 
@@ -307,7 +323,7 @@ public class RadioClientService {
             return rows(sql + " LIMIT ? OFFSET ?", params.toArray()).stream().map(this::collection).toList();
         }
         var results = rows(sql, params.toArray()).stream().map(this::collection).toList();
-        if (Set.of("mac", "ap").contains(sort)) {
+        if (Set.of("mac", "ap", "operational").contains(sort)) {
             Comparator<String> order = String.CASE_INSENSITIVE_ORDER;
             return historyPage(results, row -> historyText(row, sort), descending ? order.reversed() : order, offset);
         }
@@ -336,7 +352,12 @@ public class RadioClientService {
     }
 
     private String historyText(Map<String, Object> row, String sort) {
-        Object text = "mac".equals(sort) ? row.get("mac") : decode(row.get("data")).getOrDefault("apName", row.get("host_id"));
+        Object text = switch (sort) {
+            case "mac" -> row.get("mac");
+            case "operational" -> row.get("status");
+            default -> (row.get("data") instanceof Map<?, ?> data && data.containsKey("apName"))
+                ? data.get("apName") : row.get("host_id");
+        };
         return text == null || text.toString().isBlank() ? null : text.toString();
     }
 
@@ -371,14 +392,15 @@ public class RadioClientService {
                     ROW_NUMBER() OVER (PARTITION BY c.client_id ORDER BY c.observed_to DESC, c.id DESC) AS rn
                 FROM radio_collection c WHERE c.host_id IN (%s)
             )
-            SELECT c.*, r.first_at, client.login, client.provisional_mac, client.future_login, client.created_at, client.status, client.status_host
+            SELECT c.*, r.first_at, client.login, client.provisional_mac, client.future_login, client.created_at, client.status AS client_status, client.status_host
             FROM ranked r JOIN radio_collection c ON c.id = r.id
             JOIN radio_client client ON client.id = c.client_id
             WHERE r.rn = 1 ORDER BY client.login, client.provisional_mac
             """.formatted(placeholders(hosts.size())), hosts.keySet().toArray()).stream().map(row -> {
                 var client = new LinkedHashMap<String, Object>();
                 client.put("id", row.get("client_id"));
-                for (String key : List.of("login", "provisional_mac", "future_login", "created_at", "status", "status_host")) client.put(key, row.remove(key));
+                for (String key : List.of("login", "provisional_mac", "future_login", "created_at", "status_host")) client.put(key, row.remove(key));
+                client.put("status", row.remove("client_status"));
                 if (!hosts.containsKey(client.get("status_host"))) {
                     client.put("status", null);
                     client.put("status_host", null);

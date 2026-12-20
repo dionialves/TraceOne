@@ -197,6 +197,7 @@ class AccessPointTests {
         assertTrue(saved.enabled());
         assertEquals("other", saved.login());
         assertTrue(saved.message().contains("Falha na conexão"));
+        assertTrue(saved.message().contains("Autenticação recusada."));
         assertThrows(ResponseStatusException.class, () -> service.read("42", "wireless", null));
     }
     @Test void testAloneDoesNotSaveOrActivateAndSavingRetests() {

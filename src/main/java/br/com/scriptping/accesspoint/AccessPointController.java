@@ -34,6 +34,12 @@ public class AccessPointController {
     @GetMapping("/ap/{id}") public String page(@PathVariable String id, Model model) {
         model.addAttribute("host", service.pageHost(id));
         var configuration = service.configuration(id);
+        var summary = service.refreshSummary(id);
+        model.addAttribute("refreshClientCount", summary == null || summary.connectedClients() == null ? "—" : summary.connectedClients().toString());
+        model.addAttribute("refreshLastCollected", summary == null || summary.lastCollectedAt() == null ? "—"
+            : java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+                .withZone(java.time.ZoneId.of("America/Sao_Paulo"))
+                .format(java.time.Instant.ofEpochMilli(summary.lastCollectedAt())));
         model.addAttribute("manufacturer", configuration == null ? null : configuration.manufacturer()); return "host";
     }
     @GetMapping("/ap/{id}/latency/{assessment}")

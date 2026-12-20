@@ -19,13 +19,14 @@ for (const isAdmin of [false, true]) {
     const trigger = new Element();
     trigger.tagName = 'BUTTON';
     trigger.parentElement = new Element();
-    let latencyOpened = false;
+    let latencyOpened = false, refreshOpened = false;
+    const dialog = { showModal() { refreshOpened = true; this.open = true; } };
     let confirmed = false, redirect;
     const requests = [];
     const context = {
       document: {
-        getElementById: id => ({ 'ap-settings': trigger })[id],
-        querySelector: () => ({ dataset:{
+        getElementById: id => ({ 'ap-settings': trigger, 'ap-refresh-dialog': isAdmin ? dialog : null })[id],
+        querySelector: selector => selector.startsWith('meta') ? { content: String(isAdmin) } : ({ dataset:{
           hostId:'42', managementIp:'192.0.2.1', manufacturer:'Ubiquiti', canDeleteAp:String(isAdmin),
         } }),
         createElement: () => new Element(),
@@ -58,10 +59,14 @@ for (const isAdmin of [false, true]) {
     assert.equal(host.children[6].hidden, true);
     assert.equal(host.children[9].children[0].textContent, 'Configurações');
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(host.children[8].hidden, true);
     assert.equal(host.children[7].hidden, false);
-    assert.equal(host.children[7].children[0].textContent, 'Executar avaliação de latência');
+    assert.equal(host.children[7].children[0].textContent, 'Atualizar');
+    assert.equal(host.children[7].disabled, !isAdmin);
     host.children[7].handlers.click();
+    assert.equal(refreshOpened, isAdmin);
+    assert.equal(host.children[8].hidden, false);
+    assert.equal(host.children[8].children[0].textContent, 'Executar avaliação de latência');
+    host.children[8].handlers.click();
     assert.equal(latencyOpened, true);
     const remove = host.children.find(item => item.children[0]?.textContent === 'Excluir');
     if (!isAdmin) {

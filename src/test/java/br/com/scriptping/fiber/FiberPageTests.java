@@ -97,6 +97,10 @@ class FiberPageTests {
             .andExpect(content().string(containsString(">Porta de serviço</th>")))
             .andExpect(content().string(containsString(">108, 109</td>")))
             .andExpect(content().string(containsString(">UP</td>")))
+            .andExpect(content().string(containsString("id=\"fiber-onu-status\"")))
+            .andExpect(content().string(containsString("aria-label=\"ONUs online\"")))
+            .andExpect(content().string(containsString("aria-label=\"ONUs offline\"")))
+            .andExpect(content().string(containsString("/icons.svg#plug-off")))
             .andExpect(content().string(not(containsString(">Última leitura</th>"))))
             .andExpect(content().string(not(containsString(">Serial GPON</th>"))))
             .andExpect(content().string(not(containsString("Maria"))));

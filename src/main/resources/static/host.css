@@ -12,7 +12,7 @@
 .host-page th,.host-page td { padding:12px; text-align:left; border-bottom:1px solid #344458; }
 .host-page label { display:inline-flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .host-page input,.host-page select { max-width:100%; }
-.host-page form { display:flex; gap:12px; flex-wrap:wrap; }
+.host-page form:not(:where(dialog *)) { display:flex; gap:12px; flex-wrap:wrap; }
 .host-page .table-scroll { overflow:auto; }
 .host-chart svg { width:100%; height:170px; display:block; }
 .host-chart { margin-top:20px; background:#122130; padding:15px; border-radius:10px; }

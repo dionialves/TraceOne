@@ -20,7 +20,12 @@ class RadioClientPageTests {
     @Test void rendersSummaryAndHistoryInTheSameModal() throws Exception {
         String html = mvc.perform(get("/clientes/radio")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).containsSubsequence("incident-radio-group-picker", "incident-radio-client-picker",
-            "incident-radio-status-picker").doesNotContain("incident-radio-ap-picker");
+            "incident-radio-status-picker", "id=\"radio-operational-filter\"")
+            .doesNotContain("incident-radio-ap-picker", "incident-radio-operational-picker");
+        assertThat(html).containsSubsequence("data-radio-sort=\"ap\"", "data-radio-sort=\"operational\"", "data-radio-sort=\"signal\"")
+            .doesNotContain("data-radio-sort=\"observed\"", "data-radio-sort=\"status\"");
+        assertThat(html).contains("value=\"UP\"", "value=\"DOWN\"", "Clientes rádio online", "Clientes rádio offline",
+            "/icons.svg#plug", "/icons.svg#plug-off");
         assertThat(html).contains("Clientes Rádio", "hosts-table", "form-dialog")
             .doesNotContain("id=\"radio-login-dialog\"");
         assertThat(html).contains("Informações do cliente", "Histórico de coletas", "Sinal (RSSI)",
@@ -32,6 +37,10 @@ class RadioClientPageTests {
         assertThat(html).containsSubsequence("id=\"radio-dialog\"", "modal-header-divider",
             "Resumo da conexão", "id=\"radio-last-collection\"", "id=\"radio-history\"",
             "id=\"radio-history-items\"", "id=\"radio-history-pagination\"", "id=\"radio-cancel\"");
+        String historyHeader = html.substring(html.indexOf("id=\"radio-history\""), html.indexOf("id=\"radio-history-items\""));
+        assertThat(historyHeader).containsSubsequence("Data da coleta", ">Status</th>", ">Sinal</th>", ">Conexão</th>", ">TX CCQ</th>")
+            .doesNotContain(">AP</th>");
+        assertThat(html).contains("data-collection-field=\"AP\"");
         assertThat(html).doesNotContain("id=\"radio-overview-tab\"", "id=\"radio-history-tab\"");
         assertThat(html.split("id=\"radio-dialog-title\"", -1)).hasSize(2);
         assertThat(html).containsSubsequence("id=\"radio-collection-dialog\"", "form-dialog-frame",
@@ -57,7 +66,7 @@ class RadioClientPageTests {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).containsSubsequence("id=\"radio-client-add-login\"", "id=\"radio-login-dialog\"",
             "id=\"radio-login-value\"", "id=\"radio-login-progress\"", "id=\"radio-login-submit\"")
-            .contains("id=\"radio-mac-column\"", "id=\"radio-login-filter\"", "href=\"/modal-progress.css?v=1\"");
+            .contains("id=\"radio-mac-column\"", "id=\"radio-login-filter\"", "href=\"/modal-progress.css?v=2\"");
 
         var result = mvc.perform(post("/api/clients/radio/client-1/login")
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
