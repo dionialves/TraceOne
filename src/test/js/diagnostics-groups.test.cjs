@@ -49,6 +49,8 @@ test('uses server pagination, preserves filters on refresh and resets page on so
   assert.equal(ui.rows().length, 1);
   assert.equal(ui.rows()[0].children.length, 8);
   assert.equal(ui.rows()[0].children[0].children[0].href, '/diagnostico/grupos/real%2Fid?minutes=1440');
+  assert.equal(ui.rows()[0].children[0].children.length, 1);
+  assert.equal(ui.rows()[0].children[0].children[0].listeners.click, undefined);
   assert.equal(ui.rows()[0].children[2].children[0].children[0].children[0].style.width, '90%');
   ui.elements['groups-next'].emit('click'); await tick();
   assert.equal(ui.requests.at(-1).get('page'), '2');

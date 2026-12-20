@@ -45,14 +45,15 @@ window.HostMenu = (() => {
 
   function attach(link, container, {
     ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen,
-    availabilityUrl, onApConnection, onApLatency, onApDelete, oltPanelUrl, onOltRefresh, onOltDelete, showWinBox = true
+    availabilityUrl, groupDetailsUrl, onOltRefresh, onApLatency, insidePanel = false
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
     menu.setAttribute('popover', 'auto');
     menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', onOltRefresh ? 'Ações da OLT' : groupId ? 'Ações do grupo de hosts' : 'Ações do host');
+    menu.setAttribute('aria-label', groupId ? 'Ações do grupo de hosts' : 'Ações do host');
     const actions = [];
+    let refreshPanel;
     function section(label) {
       const group = document.createElement('div');
       group.setAttribute('role', 'group');
@@ -75,7 +76,6 @@ window.HostMenu = (() => {
       activity: '<use href="/icons.svg#activity"></use>',
       alert: '<use href="/icons.svg#alert"></use>',
       refresh: '<use href="/icons.svg#refresh"></use>',
-      trash: '<use href="/icons.svg#trash"></use>',
       pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>'
     };
     function action(group, label, href, icon, handler) {
@@ -90,7 +90,8 @@ window.HostMenu = (() => {
       item.append(text);
       item.actionGroup = group;
       group.append(item); actions.push(item);
-      item.addEventListener('click', () => {
+      item.addEventListener('click', event => {
+        if (item.disabled) { event?.preventDefault(); return; }
         menu.hidePopover();
         link.focus();
         handler?.();
@@ -98,24 +99,21 @@ window.HostMenu = (() => {
       return item;
     }
     if (groupId) {
-      const group = section(availabilityUrl ? 'Grupo de Host' : 'Grupo de hosts');
-      if (availabilityUrl) action(group, 'Disponibilidade', availabilityUrl, 'activity');
-      action(group, 'Incidentes', `/incidentes?groupId=${encodeURIComponent(groupId)}`, 'alert');
-      action(group, availabilityUrl ? 'Abrir Grupo' : 'Hosts do Grupo',
-        `/diagnostico/grupos/${encodeURIComponent(groupId)}`, 'inventory');
-      if (availabilityUrl) {
-        action(group, 'Configurações', null, 'settings').disabled = true;
-      } else {
-        const submap = action(group, 'Submapa', null, 'map', onSubmap);
-        submap.disabled = !onSubmap;
-        if (!onSubmap) submap.title = 'Nenhum submapa configurado.';
-      }
+      const group = section('Grupo de Host');
+      const id = encodeURIComponent(groupId);
+      action(group, 'Disponibilidade', availabilityUrl || '/disponibilidade?groupId=' + id, 'activity');
+      action(group, 'Incidentes', '/incidentes?groupId=' + id, 'alert');
+      action(group, 'Abrir Grupo', groupDetailsUrl || '/diagnostico/grupos/' + id, 'inventory');
+      const submap = action(group, 'Submapa', null, 'map', onSubmap);
+      submap.disabled = !onSubmap;
+      if (!onSubmap) submap.title = 'Nenhum submapa configurado.';
+      action(group, 'Configurações', null, 'settings').disabled = true;
     } else {
       const access = section('Acesso');
       const url = winboxUrl(ip);
       const browser = action(access, 'Navegador', url?.replace(/^winbox:/, 'http:'), 'browser');
       if (url) { browser.target = '_blank'; browser.rel = 'noopener noreferrer'; }
-      if (showWinBox) action(access, 'WinBox', url, 'window').disabled = !url;
+      action(access, 'WinBox', url, 'window').disabled = !url;
       for (const [label, protocol] of [['SSH', 'ssh'], ['Telnet', 'telnet']]) {
         const item = action(access, label, null, 'terminal', () => openTerminal(protocol, hostId));
         item.disabled = !hostId;
@@ -126,45 +124,64 @@ window.HostMenu = (() => {
         catch { window.notify?.('Não foi possível copiar o IP. Verifique a permissão da área de transferência.', 'error'); }
       });
       for (const item of [browser, copy]) item.disabled = !url;
-      if (hostId) {
-        const host = section('HOST');
-        for (const [label, icon] of [['Inventário', 'inventory'], ['Dados Recentes', 'pulse']]) {
-          const item = action(host, label, null, icon);
-          item.disabled = true;
-          item.title = 'Será implementado em breve.';
-        }
-        if (availabilityUrl) action(host, 'Disponibilidade', availabilityUrl, 'activity');
-        action(host, 'Incidentes', `/incidentes?hostId=${encodeURIComponent(hostId)}`, 'alert');
-        action(host, 'Grupo', groupUrl, 'activity', groupUrl ? undefined : () => openHostGroup(hostId));
-        if (canConfigure) {
-          action(host, 'Configurações', null, 'settings', () => window.HostConfiguration.open(hostId, link));
-        }
+      const host = section('HOST');
+      const id = encodeURIComponent(hostId || '');
+      for (const [label, icon] of [['Inventário', 'inventory'], ['Dados Recentes', 'pulse']]) {
+        const item = action(host, label, null, icon);
+        item.disabled = true;
+        item.title = 'Será implementado em breve.';
       }
-    }
-    if (oltPanelUrl || onOltRefresh || onOltDelete) {
-      const olt = section('OLT');
-      if (oltPanelUrl) action(olt, 'Abrir painel', oltPanelUrl, 'window');
-      if (onOltRefresh) action(olt, 'Atualizar', null, 'refresh', onOltRefresh);
-      if (onOltDelete) {
-        action(olt, 'Excluir', null, 'trash', onOltDelete).classList.add('equipment-action-danger');
-      }
-    }
-    if (!groupId && hostId && onApConnection) {
-      const ap = section('Access Point');
-      action(ap, 'Conectar', null, 'refresh', onApConnection).id = 'ap-menu-connect';
-      action(ap, 'Executar avaliação de latência', null, 'pulse', onApLatency);
-      if (onApDelete) {
-        action(ap, 'Excluir', null, 'trash', onApDelete).classList.add('equipment-action-danger');
-      }
-    } else if (!groupId && hostId && window.AccessPointLinks) {
-      const ap = section('Access Point');
-      ap.hidden = true;
-      const details = action(ap, 'Abrir painel', '#', 'window');
-      const latency = action(ap, 'Executar avaliação de latência', '#', 'pulse');
-      window.AccessPointLinks.attach(details, hostId, href => {
-        latency.href = href + '#avaliacao-latencia';
-        ap.hidden = false;
+      action(host, 'Disponibilidade', hostId ? availabilityUrl || '/disponibilidade?hostId=' + id : null, 'activity').disabled = !hostId;
+      action(host, 'Incidentes', hostId ? '/incidentes?hostId=' + id : null, 'alert').disabled = !hostId;
+      action(host, 'Grupo', groupUrl, 'activity', groupUrl ? undefined : () => openHostGroup(hostId)).disabled = !hostId;
+      let panelUrl;
+      const panel = action(host, 'Painel', null, 'window', () => {
+        if (panelUrl) window.location.href = panelUrl;
       });
+      panel.hidden = insidePanel;
+      panel.disabled = true;
+      panel.title = 'Disponível para OLTs e Access Points cadastrados.';
+      const latency = action(host, 'Executar avaliação de latência', null, 'pulse', () => {
+        if (onApLatency) onApLatency();
+        else window.location.href = '/ap/' + id + '#avaliacao-latencia';
+      });
+      latency.hidden = latency.disabled = true;
+      const isAdmin = document.querySelector?.('meta[name="host-menu-can-configure"]')?.content !== 'false';
+      const refresh = action(host, 'Atualizar', null, 'refresh', () => {
+        if (onOltRefresh) onOltRefresh();
+        else window.location.href = '/olt/' + id + '#atualizar-olt';
+      });
+      refresh.hidden = refresh.disabled = true;
+      if (!isAdmin) refresh.title = 'Apenas administradores podem atualizar OLTs.';
+      const settings = action(host, 'Configurações', null, 'settings', () => window.HostConfiguration.open(hostId, link));
+      settings.disabled = !hostId || !canConfigure || !isAdmin;
+      let pending;
+      refreshPanel = () => {
+        if (!hostId || pending) return;
+        panelUrl = null;
+        panel.disabled = true;
+        refresh.hidden = refresh.disabled = true;
+        latency.hidden = latency.disabled = true;
+        panel.title = 'Consultando cadastro do equipamento…';
+        pending = Promise.resolve().then(async () => {
+          try {
+            const response = await fetch('/api/hosts/' + id + '/panel');
+            if (!response.ok) throw new Error();
+            const { type } = await response.json();
+            panelUrl = type === 'OLT' ? '/olt/' + id : type === 'AP' ? '/ap/' + id : null;
+            panel.disabled = insidePanel || !panelUrl;
+            refresh.hidden = type !== 'OLT';
+            refresh.disabled = refresh.hidden || !isAdmin;
+            latency.hidden = latency.disabled = type !== 'AP';
+            if (menu.matches?.(':popover-open')) positionMenu();
+            panel.title = panelUrl ? '' : 'Disponível para OLTs e Access Points cadastrados.';
+          } catch {
+            panel.title = 'Não foi possível consultar o cadastro do equipamento.';
+          } finally {
+            pending = null;
+          }
+        });
+      };
     }
     const enabled = () => actions.filter(item => !item.disabled && !item.hidden && !item.actionGroup.hidden);
     menu.addEventListener('keydown', event => {
@@ -179,6 +196,15 @@ window.HostMenu = (() => {
       if (event.key === 'End') next = items.length - 1;
       if (next !== undefined) { event.preventDefault(); items[next]?.focus(); }
     });
+    function positionMenu() {
+      const bounds = link.getBoundingClientRect();
+      menu.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - 306))}px`;
+      menu.style.top = `${bounds.bottom + 6}px`;
+      menu.style.maxHeight = `${Math.max(0, window.innerHeight - 16)}px`;
+      if (menu.getBoundingClientRect().bottom > window.innerHeight) {
+        menu.style.top = `${Math.max(8, bounds.top - menu.offsetHeight - 6)}px`;
+      }
+    }
     if (link.tagName !== 'BUTTON') link.href = fallbackUrl || '#';
     link.setAttribute('class', `${link.getAttribute?.('class') || link.className?.baseVal || link.className || ''} host-action-link`);
     link.setAttribute('aria-haspopup', 'menu');
@@ -187,15 +213,10 @@ window.HostMenu = (() => {
       if (fallbackUrl && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) return;
       event.preventDefault();
       if (menu.matches?.(':popover-open')) { menu.hidePopover(); return; }
-      const bounds = link.getBoundingClientRect();
-      menu.style.left = `${Math.max(8, Math.min(bounds.left, window.innerWidth - 306))}px`;
-      menu.style.top = `${bounds.bottom + 6}px`;
-      menu.style.maxHeight = `${Math.max(0, window.innerHeight - 16)}px`;
       onOpen?.();
       menu.showPopover();
-      if (menu.getBoundingClientRect().bottom > window.innerHeight) {
-        menu.style.top = `${Math.max(8, bounds.top - menu.offsetHeight - 6)}px`;
-      }
+      positionMenu();
+      refreshPanel?.();
       enabled()[0]?.focus();
     });
     menu.addEventListener('toggle', event => {
@@ -216,5 +237,17 @@ window.HostMenu = (() => {
     }
   }
 
-  return { attach, attachTableLinks, winboxUrl, openTerminal };
+  function bindLinks(root) {
+    root?.addEventListener('click', event => {
+      const link = event.target.closest('[data-host-menu-id]');
+      if (!link || link.hasAttribute('aria-expanded')) return;
+      attach(link, link.parentElement, {
+        hostId: link.dataset.hostMenuId,
+        ip: link.dataset.managementIp,
+        fallbackUrl: link.href
+      });
+    }, { capture: true });
+  }
+
+  return { attach, attachTableLinks, bindLinks, winboxUrl, openTerminal };
 })();

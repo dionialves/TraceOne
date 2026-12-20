@@ -14,6 +14,11 @@
           <p>IP: <strong th:text="${olt.ip}"></strong></p>
           <p th:text="|Última coleta de ONUs: ${olt.scanLabel}|"></p>
         </div>
+        <div th:if="${isAdmin}">
+          <div th:replace="~{design-system :: equipmentPanelControls(~{fiber-olt :: panelActions})}"><th:block th:fragment="panelActions">
+          <button id="olt-delete" type="button" class="system-button system-button-danger"><svg th:replace="~{shell :: icon('trash')}"></svg>Excluir</button>
+          </th:block></div>
+        </div>
       </div>
       <aside class="card equipment-identity">
         <span class="equipment-icon"><svg th:replace="~{shell :: icon('server')}"></svg></span>

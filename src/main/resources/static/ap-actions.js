@@ -3,7 +3,7 @@
   const trigger = document.getElementById('ap-settings');
   const panel = document.querySelector('.host-page');
   if (!trigger || !panel) return;
-  const { hostId, managementIp, manufacturer, canDeleteAp } = panel.dataset;
+  const { hostId, managementIp, canDeleteAp } = panel.dataset;
   const id = encodeURIComponent(hostId);
   let deleting = false;
 
@@ -24,12 +24,7 @@
   }
 
   window.HostMenu.attach(trigger, trigger.parentElement, {
-    hostId,
-    ip: managementIp,
-    showWinBox: manufacturer === 'MikroTik',
-    onApConnection: () => document.getElementById('ap-monitor-live').click(),
-    availabilityUrl: '/disponibilidade?hostId=' + id,
-    onApLatency: window.ApLatency.open,
-    onApDelete: canDeleteAp === 'true' ? deleteAp : undefined,
+    hostId, ip: managementIp, insidePanel: true, onApLatency: () => window.ApLatency.open()
   });
+  if (canDeleteAp === 'true') document.getElementById('ap-delete')?.addEventListener('click', deleteAp);
 })();

@@ -60,6 +60,10 @@ public class HostController {
     public List<ManagedHost.Choice> groups(@PathVariable String id) {
         return catalog.require(id).groups();
     }
+    @GetMapping("/api/hosts/{id}/panel") @ResponseBody
+    public Map<String, String> panel(@PathVariable String id) {
+        return Map.of("type", catalog.panelType(id));
+    }
     @GetMapping("/api/hosts/{id}/terminal-access") @ResponseBody
     public HostAuthentication.TerminalAccess terminalAccess(@PathVariable String id) {
         return authentication.terminalAccess(id);

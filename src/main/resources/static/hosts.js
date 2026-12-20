@@ -138,7 +138,8 @@
         const link = document.createElement('a');
         link.href = '#host-dialog'; link.className = 'availability-host-name';
         link.textContent = nameOf(host);
-        link.setAttribute('aria-haspopup', 'dialog'); link.setAttribute('aria-controls', 'host-dialog');
+        link.setAttribute('aria-haspopup', 'dialog');
+        link.setAttribute('aria-controls', 'host-dialog');
         link.addEventListener('click', event => { event.preventDefault(); open(host, link); });
         heading.append(link);
       } else {

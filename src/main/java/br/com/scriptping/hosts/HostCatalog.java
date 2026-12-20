@@ -15,6 +15,8 @@ public class HostCatalog {
         this.repository = repository; this.zabbix = zabbix; this.settings = settings;
         this.transactions = new org.springframework.transaction.support.TransactionTemplate(manager);
     }
+    public String panelType(String id) { return repository.panelType(id); }
+
     public Set<String> backupEnabledIds() { return repository.backupEnabledIds(); }
 
     public Set<String> availabilityDisabledIds() { return repository.availabilityDisabledIds(); }

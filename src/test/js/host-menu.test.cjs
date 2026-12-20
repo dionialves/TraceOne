@@ -48,35 +48,65 @@ test('missing and malformed addresses never produce a WinBox action', () => {
   assert.equal(api.winboxUrl(' 10.0.0.1 '), 'winbox://10.0.0.1');
   assert.equal(api.winboxUrl('2001:db8::1'), 'winbox://[2001:db8::1]');
 });
-test('AP actions remain hidden until inventory confirms the host', () => {
-  const { api, link, container } = surface();
-  // The resolver shares the same cached AP inventory used throughout the shell.
-  let resolve;
-  const context = { document: { createElement: () => new link.constructor() } };
-  context.window = context;
-  context.fetch = async () => ({ ok: true, json: async () => [] });
-  context.AccessPointLinks = { attach(_element, id, callback) {
-    assert.equal(id, 'ap/1'); resolve = callback;
-  } };
-  vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
-  context.HostMenu.attach(link, container, { ip: '10.0.0.1', hostId: 'ap/1' });
-  const [, host, ap] = container.children[0].children;
-  assert.equal(host.attributes['aria-label'], 'HOST');
-  assert.equal(ap.attributes['aria-label'], 'Access Point');
-  assert.equal(ap.hidden, true);
-  resolve('/ap/ap%2F1');
-  assert.equal(ap.hidden, false);
-  assert.equal(ap.children[2].href, '/ap/ap%2F1#avaliacao-latencia');
-});
+for (const [type, prefix] of [['AP', 'ap'], ['OLT', 'olt'], ['NONE', null]]) {
+  test(`Painel is resolved from local registration (${type}) on menu open`, async () => {
+    const { context, api, link, container } = surface();
+    let requests = 0;
+    context.fetch = async url => {
+      assert.equal(url, '/api/hosts/host%2F42/panel');
+      requests++;
+      return { ok: true, json: async () => ({ type }) };
+    };
+    api.attach(link, container, { ip: '10.0.0.1', hostId: 'host/42' });
+    const [access, host] = container.children[0].children;
+    assert.equal(container.children[0].children.length, 2);
+    assert.deepEqual(access.children.slice(1).map(item => item.children[0].textContent),
+      ['Navegador', 'WinBox', 'SSH', 'Telnet', 'Copiar IP do equipamento']);
+    assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent),
+      ['Inventário', 'Dados Recentes', 'Disponibilidade', 'Incidentes', 'Grupo', 'Painel', 'Configurações']);
+    const panel = host.children[6];
+    assert.equal(panel.disabled, true);
+    assert.equal(requests, 0);
+    link.listeners.click({ preventDefault() {} });
+    await new Promise(setImmediate);
+    assert.equal(requests, 1);
+    assert.equal(panel.disabled, !prefix);
+    panel.listeners.click();
+    assert.equal(context.location.href, prefix ? '/' + prefix + '/host%2F42' : undefined);
+    const refresh = host.children[8], latency = host.children[7];
+    assert.equal(refresh.children[0].textContent, 'Atualizar');
+    assert.equal(refresh.hidden, type !== 'OLT');
+    assert.equal(latency.children[0].textContent, 'Executar avaliação de latência');
+    assert.equal(latency.hidden, type !== 'AP');
+    if (type === 'OLT') {
+      assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-3), ['Painel', 'Atualizar', 'Configurações']);
+      refresh.listeners.click();
+      assert.equal(context.location.href, '/olt/host%2F42#atualizar-olt');
+    }
+    if (type === 'AP') {
+      assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-3),
+        ['Painel', 'Executar avaliação de latência', 'Configurações']);
+      latency.listeners.click();
+      assert.equal(context.location.href, '/ap/host%2F42#avaliacao-latencia');
+    }
+  });
+}
 
-test('host menu does not offer equipment panels or query manufacturer lists', () => {
-  const { link, container } = surface();
-  const context = { document: { createElement: () => new link.constructor() },
-    fetch: () => { throw new Error('Unexpected panel lookup'); } };
-  context.window = context;
-  vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
-  context.HostMenu.attach(link, container, { ip: '192.0.2.42', hostId: 'olt/42' });
-  assert.equal(container.children[0].children.length, 2);
+test('panel lookup failure does not enable the action; reopening can retry', async () => {
+  const { context, api, link, container } = surface();
+  let fail = true;
+  context.fetch = async () => fail ? { ok: false } : { ok: true, json: async () => ({ type: 'OLT' }) };
+  api.attach(link, container, { hostId: '42', canConfigure: false });
+  const host = container.children[0].children[1];
+  assert.equal(host.children[9].disabled, true);
+  link.listeners.click({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(host.children[6].disabled, true);
+  assert.match(host.children[6].title, /Não foi possível/);
+  fail = false;
+  link.listeners.click({ preventDefault() {} });
+  await new Promise(setImmediate);
+  assert.equal(host.children[6].disabled, false);
 });
 
 test('host section disables future features and offers incidents, group and settings', () => {
@@ -88,11 +118,12 @@ test('host section disables future features and offers incidents, group and sett
   assert.equal(host.children[0].textContent, 'HOST');
   assert.equal(host.children[1].disabled, true);
   assert.equal(host.children[2].disabled, true);
-  assert.equal(host.children[3].href, '/incidentes?hostId=host%2F42');
-  assert.equal(host.children[4].children[0].textContent, 'Grupo');
-  assert.equal(host.children[4].href, '/diagnostico/grupos/12');
-  assert.equal(host.children[5].type, 'button');
-  host.children[5].listeners.click();
+  assert.equal(host.children[3].href, '/disponibilidade?hostId=host%2F42');
+  assert.equal(host.children[4].href, '/incidentes?hostId=host%2F42');
+  assert.equal(host.children[5].children[0].textContent, 'Grupo');
+  assert.equal(host.children[5].href, '/diagnostico/grupos/12');
+  assert.equal(host.children[9].type, 'button');
+  host.children[9].listeners.click();
   assert.equal(opened.id, 'host/42');
   assert.equal(opened.trigger, link);
 });
@@ -107,7 +138,7 @@ test('Grupo looks up the host group on demand when the page has no group link', 
   };
   api.attach(link, container, { hostId: '42' });
   assert.equal(requests, 0);
-  const group = container.children[0].children[1].children[4];
+  const group = container.children[0].children[1].children[5];
   group.listeners.click();
   await new Promise(setImmediate);
   assert.equal(requests, 1);
@@ -163,39 +194,50 @@ test('group menu offers only group actions and opens configured submap explicitl
     assert.equal(menu.children.length, 1);
     const items = menu.children[0].children.slice(1);
     assert.deepEqual(items.map(item => item.children[0].textContent),
-      ['Incidentes', 'Hosts do Grupo', 'Submapa']);
-    assert.equal(items[2].disabled, !configured);
-    assert.equal(items[0].href, '/incidentes?groupId=g%2F42');
-    assert.equal(items[1].href, '/diagnostico/grupos/g%2F42');
+      ['Disponibilidade', 'Incidentes', 'Abrir Grupo', 'Submapa', 'Configurações']);
+    assert.equal(items[3].disabled, !configured);
+    assert.equal(items[4].disabled, true);
+    assert.equal(items[0].href, '/disponibilidade?groupId=g%2F42');
+    assert.equal(items[1].href, '/incidentes?groupId=g%2F42');
+    assert.equal(items[2].href, '/diagnostico/grupos/g%2F42');
     link.listeners.click({ preventDefault() {} });
     assert.equal(opened, 1);
     assert.equal(navigated, 0);
     assert.equal(items[0].focused, true);
     if (configured) {
-      items[2].listeners.click();
+      items[3].listeners.click();
       assert.equal(navigated, 1);
       assert.equal(menu.open, false);
     }
   }
 });
 
-test('OLT actions extend the shared host menu and call the equipment handlers', () => {
-  const { api, link, container } = surface();
-  const invoked = [];
-  api.attach(link, container, {
-    hostId: '42',
-    ip: '192.0.2.42',
-    availabilityUrl: '/disponibilidade?hostId=42',
-    onOltRefresh: () => invoked.push('refresh'),
-    onOltDelete: () => invoked.push('delete'),
-  });
-  const [access, host, olt] = container.children[0].children;
-  assert.deepEqual([access, host, olt].map(group => group.attributes['aria-label']), ['Acesso', 'HOST', 'OLT']);
-  const [, refresh, remove] = olt.children;
-  assert.equal(refresh.children[0].textContent, 'Atualizar');
-  assert.equal(remove.children[0].textContent, 'Excluir');
-  assert.match(remove.className, /equipment-action-danger/);
-  refresh.listeners.click();
-  remove.listeners.click();
-  assert.deepEqual(invoked, ['refresh', 'delete']);
+test('users can open an OLT panel but cannot launch its update', async () => {
+  const { context, api, link, container } = surface();
+  context.document.querySelector = () => ({ content: 'false' });
+  context.fetch = async () => ({ ok: true, json: async () => ({ type: 'OLT' }) });
+  api.attach(link, container, { hostId: '42' });
+  link.listeners.click({ preventDefault() {} });
+  await new Promise(setImmediate);
+  const host = container.children[0].children[1];
+  assert.equal(host.children[6].disabled, false);
+  assert.equal(host.children[8].hidden, false);
+  assert.equal(host.children[8].disabled, true);
+  host.children[8].listeners.click();
+  assert.equal(context.location.href, undefined);
+});
+
+test('the equipment panel menu hides Painel and retains its specific action', async () => {
+  for (const [type, label] of [['OLT', 'Atualizar'], ['AP', 'Executar avaliação de latência']]) {
+    const { context, api, link, container } = surface();
+    context.fetch = async () => ({ ok: true, json: async () => ({ type }) });
+    api.attach(link, container, { hostId: '42', insidePanel: true });
+    const host = container.children[0].children[1];
+    assert.equal(host.children[6].hidden, true);
+    link.listeners.click({ preventDefault() {} });
+    await new Promise(setImmediate);
+    assert.equal(host.children[6].disabled, true);
+    assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-3),
+      ['Grupo', label, 'Configurações']);
+  }
 });

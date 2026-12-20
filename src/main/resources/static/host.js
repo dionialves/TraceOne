@@ -1031,9 +1031,7 @@
   const connectButtons = [$('ap-monitor-live'), $('ap-connect-wireless')];
   function updateConnectButtons() {
     const connected = root.dataset.api === 'online';
-    const menuButton = $('ap-menu-connect');
-    const buttons = menuButton ? [...connectButtons, menuButton] : connectButtons;
-    for (const button of buttons) {
+    for (const button of connectButtons) {
       button.disabled = root.dataset.api === 'connecting';
       button.querySelector('span').textContent = connected ? 'Desconectar' : 'Conectar';
       button.querySelector('use').setAttribute('href', connected ? '/icons.svg#plug-off' : '/icons.svg#refresh');

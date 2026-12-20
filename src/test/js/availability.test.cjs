@@ -294,9 +294,10 @@ test('group table filters rows and links to the same historical period for a sin
   const [title, ...items] = menu.children[0].children;
   assert.equal(title.textContent, 'Grupo de Host');
   assert.deepEqual(items.map(item => item.children[0].textContent),
-    ['Disponibilidade', 'Incidentes', 'Abrir Grupo', 'Configurações']);
+    ['Disponibilidade', 'Incidentes', 'Abrir Grupo', 'Submapa', 'Configurações']);
   assert.match(items[1].innerHTML, /href="\/icons\.svg#alert"/);
   assert.equal(items[3].disabled, true);
+  assert.equal(items[4].disabled, true);
 
   ui.elements['incident-group'].options[0].selected = true;
   ui.changeGroupSelection();

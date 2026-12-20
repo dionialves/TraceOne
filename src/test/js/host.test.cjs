@@ -14,7 +14,7 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
     focus() { this.focused = true; }
   }
   const elements = new Proxy({}, { get(object, key) { return object[key] ||= new Element(); } });
-  for (const id of ['ap-monitor-live', 'ap-connect-wireless', 'ap-menu-connect']) {
+  for (const id of ['ap-monitor-live', 'ap-connect-wireless']) {
     const parts = { span:new Element(), use:new Element() };
     elements[id].querySelector = selector => parts[selector];
   }
@@ -112,7 +112,7 @@ test('the AP shows saved indicators and loads both tables only after connecting'
   assert.equal(ui.elements['interface-rows'].children[0].children.length, 2);
   assert.equal(ui.elements['wireless-clients'].children[0].children.length, 1);
   assert.deepEqual(ui.notifications, [['Conexão com o Access Point estabelecida.']]);
-  for (const id of ['ap-monitor-live', 'ap-connect-wireless', 'ap-menu-connect']) {
+  for (const id of ['ap-monitor-live', 'ap-connect-wireless']) {
     const button = ui.elements[id];
     assert.equal(button.disabled, false);
     assert.equal(button.querySelector('span').textContent, 'Desconectar');
@@ -120,7 +120,6 @@ test('the AP shows saved indicators and loads both tables only after connecting'
   }
   ui.elements['ap-monitor-live'].onclick();
   assert.equal(ui.elements['ap-connect-wireless'].querySelector('span').textContent, 'Conectar');
-  assert.equal(ui.elements['ap-menu-connect'].querySelector('span').textContent, 'Conectar');
   assert.equal(ui.elements['equipment-api'].textContent, 'Desconectado');
   const requests = ui.requests.length;
   ui.tabs[0].onclick();

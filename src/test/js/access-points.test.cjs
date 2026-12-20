@@ -21,7 +21,7 @@ async function surface(initialRows = [], cookie = '') {
   const elements = new Proxy({}, { get: (object, key) => object[key] ||= new Element() });
   const requests = [];
   const context = {
-    window: { HostMenu: { attach(link, container, options) { link.hostMenuOptions = options; } }, setupMultiPicker(kind, select, label, onChange) { select.addEventListener('change', onChange); return () => {}; } },
+    window: { setupMultiPicker(kind, select, label, onChange) { select.addEventListener('change', onChange); return () => {}; } },
     location: { protocol: 'https:' },
     document: { cookie, querySelectorAll: () => [], addEventListener() {}, getElementById: id => elements[id], createElement: () => new Element(), createDocumentFragment: () => new Element() },
     fetch: async (url, options) => {
@@ -39,6 +39,9 @@ test('host selection, numeric sorting and pagination compose without new request
   const ui = await surface(rows), e = ui.elements;
   assert.equal(e['ap-page-count'].textContent, 'Exibindo 1–50 de 55 APs');
   assert.equal(e['ap-rows'].children[0].children.length, 50);
+  const firstLink = e['ap-rows'].children[0].children[0].children[0].children[0];
+  assert.equal(firstLink.href, '/ap/0');
+  assert.equal(firstLink.handlers.click, undefined);
   await ui.click('next');
   assert.equal(e['ap-page-count'].textContent, 'Exibindo 51–55 de 55 APs');
   for (const option of e['incident-host'].children.slice(0, 52)) option.selected = true;

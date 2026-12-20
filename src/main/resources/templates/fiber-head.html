@@ -17,13 +17,12 @@
   <th:block th:if="${olt != null}"><link th:replace="~{design-system :: donutStyles}"></th:block>
   <link th:if="${olt != null}" rel="stylesheet" href="/diagnostics.css?v=20261206-chart-legends">
   <link th:if="${olt != null}" rel="stylesheet" href="/olt-monitoring.css?v=43">
-  <link th:if="${olt != null}" rel="stylesheet" href="/equipment-heading.css?v=1">
-  <link th:if="${olt != null or clients != null}" rel="stylesheet" href="/equipment-action-menu.css?v=20261117">
+  <link th:if="${olt != null}" rel="stylesheet" href="/equipment-heading.css?v=20261220-unified">
   <script th:if="${olt != null}" src="/availability-view.js?v=20261206-equipment-metrics" defer></script>
   <script th:if="${olt != null}" src="/availability-chart.js?v=20261111-host-9" defer></script>
   <script th:if="${olt != null}" src="/host-history.js?v=20261206-wireless-details" defer></script>
   <script th:if="${olt != null}" src="/availability-tooltips.js" defer></script>
-  <script th:if="${olt != null or clients != null}" src="/host-menu.js?v=20261207-olt-panel-option" defer></script>
+  <th:block th:if="${olt != null or clients != null}" th:insert="~{design-system :: hostMenus}"></th:block>
   <script src="/shell.js?v=20261204-olt-active" defer></script>
   <link th:if="${clients != null}" rel="stylesheet" href="/table-selection.css?v=1">
   <link th:if="${clients != null or (olt != null and isAdmin)}" rel="stylesheet" href="/client-dialog.css?v=15">
@@ -35,5 +34,5 @@
     <link th:replace="~{design-system :: progressStyles}">
     <script th:src="@{/olt-refresh.js(v=4)}" defer></script>
   </th:block>
-  <script src="/fiber.js?v=48" defer></script>
+  <script src="/fiber.js?v=20261220-panel-order" defer></script>
 </head>

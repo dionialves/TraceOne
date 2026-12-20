@@ -37,6 +37,18 @@ class HostCatalogTests {
         when(client.managedHosts()).thenReturn(List.of(host("42")));
         catalog = new HostCatalog(hosts, client, settings, new DataSourceTransactionManager(source));
     }
+    @Test void panelTypeUsesOnlyLocalEquipmentRegistration() {
+        hosts.put(host("42"));
+        assertThat(catalog.panelType("42")).isEqualTo("NONE");
+        jdbc.update("INSERT INTO access_point(host_id,host_name,created_at,updated_at) VALUES ('42','AP',1,1)");
+        assertThat(catalog.panelType("42")).isEqualTo("AP");
+        jdbc.update("INSERT INTO fiber_olt(host_id) VALUES ('42')");
+        assertThat(catalog.panelType("42")).isEqualTo("OLT");
+        jdbc.update("DELETE FROM fiber_olt WHERE host_id='42'");
+        jdbc.update("DELETE FROM access_point WHERE host_id='42'");
+        assertThat(catalog.panelType("42")).isEqualTo("NONE");
+        verifyNoInteractions(client);
+    }
     @Test void migrationRestoresLegacyHostsLocallyEvenWhenZabbixIsOffline() {
         var old = new Host("42", "AP", "192.0.2.42", List.of());
         when(settings.current()).thenReturn(new ZabbixSettings.State("https://zabbix.test", "api", "secret", Set.of(), Set.of("42"), List.of(old), 1L));

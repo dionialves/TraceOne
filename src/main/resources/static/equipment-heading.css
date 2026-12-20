@@ -79,3 +79,5 @@ button.equipment-actions-trigger.system-button[aria-expanded=true] { background:
   .equipment-identity .equipment-badges { gap:8px; font-size:11px; }
   .equipment-identity .equipment-status { font-size:11px; }
 }
+
+.equipment-panel-controls { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }

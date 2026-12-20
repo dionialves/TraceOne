@@ -353,39 +353,30 @@
     });
   }
 
-  // Initialize the menu on demand so large ONU lists only create menus for opened rows.
-  document.getElementById('fiber-rows')?.addEventListener('click', event => {
-    const link = event.target.closest('[data-olt-host-link]');
-    if (!link || link.hasAttribute('aria-expanded')) return;
-    window.HostMenu.attach(link, link.parentElement, {
-      hostId: link.dataset.oltHostLink,
-      ip: link.dataset.managementIp,
-      availabilityUrl: link.href,
-      fallbackUrl: link.href,
-      oltPanelUrl: link.dataset.oltPanel,
-      canConfigure: Boolean(document.getElementById('host-dialog')),
-    });
-  }, { capture: true });
-
+  // Initialize menus on demand so large ONU lists only create opened menus.
+  window.HostMenu?.bindLinks(document.getElementById('fiber-rows'));
   const oltActions = document.getElementById('olt-actions');
   if (oltActions) {
     const refreshDialog = document.getElementById('olt-refresh-dialog');
     const deleteForm = document.getElementById('olt-delete-form');
     const { hostId, managementIp } = oltActions.parentElement.dataset;
-    window.HostMenu.attach(oltActions, oltActions.parentElement, {
-      hostId,
-      ip: managementIp,
-      availabilityUrl: '/disponibilidade?hostId=' + encodeURIComponent(hostId),
-      canConfigure: Boolean(document.getElementById('host-dialog')),
-      onOltRefresh: refreshDialog ? () => refreshDialog.showModal() : undefined,
-      onOltDelete: deleteForm ? () => {
-        const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
-        if (deleteBlockedMessage) {
-          window.notify(deleteBlockedMessage, 'error');
-          return;
-        }
-        if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
-      } : undefined,
+    const openRefresh = refreshDialog ? () => {
+      if (!refreshDialog.open) refreshDialog.showModal();
+    } : undefined;
+    window.HostMenu.attach(oltActions, oltActions.parentElement, { hostId, ip: managementIp, insidePanel: true, onOltRefresh: openRefresh });
+    if (openRefresh && window.location.hash === '#atualizar-olt') {
+      // Consume the navigation intent so a reload after the scan does not reopen the dialog.
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      openRefresh();
+    }
+    document.getElementById('olt-delete')?.addEventListener('click', () => {
+      if (!deleteForm) return;
+      const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
+      if (deleteBlockedMessage) {
+        window.notify(deleteBlockedMessage, 'error');
+        return;
+      }
+      if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
     });
   }
 })();

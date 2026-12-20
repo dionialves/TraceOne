@@ -35,6 +35,17 @@ public class HostRepository {
                 + "mas seu conteúdo é incompatível com a versão atual do TraceOne.");
         }
     }
+    /** Panel classification comes only from registered equipment, not host names or manufacturers. */
+    public String panelType(String id) {
+        return jdbc.queryForObject("""
+            SELECT CASE
+                WHEN EXISTS (SELECT 1 FROM fiber_olt WHERE host_id = ?) THEN 'OLT'
+                WHEN EXISTS (SELECT 1 FROM access_point WHERE host_id = ?) THEN 'AP'
+                ELSE 'NONE'
+            END
+            """, String.class, id, id);
+    }
+
     public Set<String> availabilityDisabledIds() {
         return Set.copyOf(jdbc.queryForList("SELECT host_id FROM app_host WHERE availability_enabled=FALSE", String.class));
     }

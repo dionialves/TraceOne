@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 for (const isAdmin of [false, true]) {
-  test(`the shared AP action menu respects delete permission (admin=${isAdmin})`, async () => {
+  test(`the AP uses the unified host menu and separate panel actions (delete permission admin=${isAdmin})`, async () => {
     class Element {
       constructor() { this.children = []; this.handlers = {}; this.style = {}; }
       classList = new Set();
@@ -19,12 +19,13 @@ for (const isAdmin of [false, true]) {
     const trigger = new Element();
     trigger.tagName = 'BUTTON';
     trigger.parentElement = new Element();
-    let latencyOpened = false, connectionToggled = false;
+    const deleteButton = new Element();
+    let latencyOpened = false;
     let confirmed = false, redirect;
     const requests = [];
     const context = {
       document: {
-        getElementById: id => id === 'ap-settings' ? trigger : { click() { connectionToggled = true; } },
+        getElementById: id => ({ 'ap-settings': trigger, 'ap-delete': isAdmin ? deleteButton : null })[id],
         querySelector: () => ({ dataset:{
           hostId:'42', managementIp:'192.0.2.1', manufacturer:'Ubiquiti', canDeleteAp:String(isAdmin),
         } }),
@@ -34,7 +35,10 @@ for (const isAdmin of [false, true]) {
       innerHeight:700,
       ApLatency: { open() { latencyOpened = true; } },
       confirm: () => confirmed,
-      fetch: async (url, { method }) => { requests.push([url, method]); return { ok:true }; },
+      fetch: async (url, options) => {
+        if (url.endsWith('/panel')) return { ok: true, json: async () => ({ type: 'AP' }) };
+        requests.push([url, options?.method]); return { ok:true };
+      },
       location: { assign(url) { redirect = url; } },
     };
     context.window = context;
@@ -43,28 +47,28 @@ for (const isAdmin of [false, true]) {
     }
     trigger.handlers.click({ preventDefault() {} });
     const menu = trigger.parentElement.children[0];
-    const [access, host, ap] = menu.children;
+    const [access, host] = menu.children;
+    assert.equal(menu.children.length, 2);
     assert.equal(menu.className, 'host-action-menu equipment-action-menu');
     assert.equal(access.children[1].href, 'http://192.0.2.1');
     assert.equal(access.children[1].target, '_blank');
-    assert.ok(access.children.slice(1).every(item => item.children[0].textContent !== 'WinBox'));
-    assert.equal(ap.children[1].id, 'ap-menu-connect');
-    assert.equal(ap.children[1].children[0].textContent, 'Conectar');
-    ap.children[1].handlers.click();
-    assert.equal(connectionToggled, true);
+    assert.equal(access.children[2].children[0].textContent, 'WinBox');
     assert.equal(host.children[3].href, '/disponibilidade?hostId=42');
     assert.equal(host.children[4].href, '/incidentes?hostId=42');
-    assert.equal(host.children[6].children[0].textContent, 'Configurações');
-    ap.children[2].handlers.click();
-    assert.equal(menu.open, false);
+    assert.equal(host.children[6].children[0].textContent, 'Painel');
+    assert.equal(host.children[6].hidden, true);
+    assert.equal(host.children[9].children[0].textContent, 'Configurações');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(host.children[8].hidden, true);
+    assert.equal(host.children[7].hidden, false);
+    assert.equal(host.children[7].children[0].textContent, 'Executar avaliação de latência');
+    host.children[7].handlers.click();
     assert.equal(latencyOpened, true);
-    const remove = ap.children[3];
+    const remove = deleteButton;
     if (!isAdmin) {
-      assert.equal(remove, undefined);
+      assert.equal(remove.handlers.click, undefined);
       return;
     }
-    assert.equal(remove.children[0].textContent, 'Excluir');
-    assert.ok(remove.classList.has('equipment-action-danger'));
     remove.handlers.click();
     assert.equal(requests.length, 0);
     confirmed = true;

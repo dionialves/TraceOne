@@ -44,6 +44,8 @@ class FiberPageTests {
 
         mvc.perform(get("/olt")).andExpect(status().isOk())
             .andExpect(content().string(containsString("Add OLT")))
+            .andExpect(content().string(containsString("href=\"/olt/42\"")))
+            .andExpect(content().string(not(containsString("data-host-menu-id=\"42\""))))
             .andExpect(content().string(containsString("id=\"olt-dialog\"")))
             .andExpect(content().string(containsString("OLT &lt;nova&gt;")));
         mvc.perform(get("/olt").param("groupId", "9").param("hostId", "42", "44").param("onuStatus", "offline"))
@@ -60,6 +62,8 @@ class FiberPageTests {
             .andExpect(content().string(containsString(">DM4612</h2>")))
             .andExpect(content().string(containsString("Datacom · OLT")))
             .andExpect(content().string(containsString("id=\"olt-actions\"")))
+            .andExpect(content().string(not(containsString("id=\"olt-refresh-open\""))))
+            .andExpect(content().string(containsString("id=\"olt-delete\"")))
             .andExpect(content().string(not(containsString("Nome do equipamento"))))
             .andExpect(content().string(not(containsString("sysDescr"))))
             .andExpect(content().string(containsString("/api/hosts/42/availability?minutes=1440")))

@@ -20,6 +20,14 @@ class HostPageTests {
     @MockitoBean HostCatalog catalog;
     @MockitoBean HostAuthentication authentication;
     @MockitoBean br.com.scriptping.zabbix.ZabbixService inventory;
+    @Test @WithMockUser(roles = "USER")
+    void equipmentPanelClassificationIsAvailableToAuthenticatedUsers() throws Exception {
+        when(catalog.panelType("42")).thenReturn("OLT");
+        mvc.perform(get("/api/hosts/42/panel")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.type").value("OLT"))
+            .andExpect(header().string("Cache-Control", "no-store"));
+        verifyNoInteractions(inventory, authentication);
+    }
     @Test void deletionRequiresExplicitConfirmation() throws Exception {
         mvc.perform(delete("/api/host-configurations/42").with(csrf()).contentType("application/json")
             .content("{\"revision\":\"version\",\"confirmed\":false}"))
