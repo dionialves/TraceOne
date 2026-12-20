@@ -1,7 +1,13 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const vm = require('node:vm');
 const { install, pager } = require('./support/table-pagination.cjs');
+
+test('standard modal pagination preserves its natural height when the table overflows', () => {
+  const styles = fs.readFileSync('src/main/resources/static/form-dialog.css', 'utf8');
+  assert.match(styles, /\.standard-modal\s+\.form-dialog-content\s*>\s*\.system-pagination\s*\{[^}]*flex-shrink:\s*0\s*;/);
+});
 
 test('numbered pages move as a window and jump to the first or last page', () => {
   const nav = pager();

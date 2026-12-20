@@ -1,14 +1,22 @@
+const offlineReports = {
+  'onus-offline': { prefix: 'offline-onu', endpoint: '/relatorios/onus-offline', equipment: 'olt', position: true,
+    empty: 'Nenhuma ONU offline na última coleta.' },
+  'clientes-radio-offline': { prefix: 'offline-radio', endpoint: '/relatorios/clientes-radio-offline', equipment: 'ap', position: false,
+    empty: 'Nenhum cliente rádio offline na última coleta.' },
+};
+const offlineRequests = new Map();
+
 for (const card of document.querySelectorAll('[data-report-id]')) {
   card.addEventListener('click', () => {
     document.getElementById(card.getAttribute('aria-controls')).showModal();
-    if (card.dataset.reportId === 'onus-offline') loadOfflineOnus();
+    if (offlineReports[card.dataset.reportId]) loadOfflineReport(card.dataset.reportId);
   });
 }
 
 for (const [dialogId, prefix] of [
   ['backup-summary-dialog', 'backup-summary'],
   ['outage-report-dialog', 'outage-report'],
-  ['offline-onu-dialog', 'offline-onu'],
+  ...Object.values(offlineReports).map(({ prefix }) => [`${prefix}-dialog`, prefix]),
 ]) {
   const dialog = document.getElementById(dialogId);
   for (const action of ['close', 'cancel']) {
@@ -165,25 +173,26 @@ if (outageForm) {
   });
 }
 
-let offlineOnuRequest = 0;
-async function loadOfflineOnus() {
-  const body = document.getElementById('offline-onu-rows');
-  const button = document.querySelector('#offline-onu-download button');
+async function loadOfflineReport(id) {
+  const { prefix, endpoint, equipment, position, empty } = offlineReports[id];
+  const body = document.getElementById(`${prefix}-rows`);
+  const button = document.querySelector(`#${prefix}-download button`);
   if (button.getAttribute('aria-busy') === 'true') return;
-  const request = ++offlineOnuRequest;
-  document.getElementById('offline-onu-download-error').textContent = '';
+  const request = (offlineRequests.get(id) ?? 0) + 1;
+  offlineRequests.set(id, request);
+  document.getElementById(`${prefix}-download-error`).textContent = '';
   button.disabled = true;
   TableState.loading(body.id);
   try {
-    const response = await fetch('/relatorios/onus-offline', { headers: { Accept: 'application/json' } });
+    const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
     if (!response.ok) throw new Error('Falha na consulta');
     const result = await response.json();
-    if (request !== offlineOnuRequest) return;
+    if (request !== offlineRequests.get(id)) return;
     const rows = document.createDocumentFragment();
     for (const row of result.rows) {
       const tr = document.createElement('tr');
       for (const [value, sortValue] of [
-        [row.login], [row.olt], [row.position], [row.offlineSinceLabel, row.offlineSince],
+        [row.login], [row[equipment]], ...(position ? [[row.position]] : []), [row.offlineSinceLabel, row.offlineSince],
         [row.days ?? '—', row.days], [row.lastReadLabel, row.lastReadAt],
       ]) {
         const cell = tr.insertCell();
@@ -194,10 +203,10 @@ async function loadOfflineOnus() {
       rows.append(tr);
     }
     body.replaceChildren(rows);
-    TablePagination.reset('offline-onu-pagination');
-    TableState.done(body.id, 'Nenhuma ONU offline na última coleta.');
+    TablePagination.reset(`${prefix}-pagination`);
+    TableState.done(body.id, empty);
     button.disabled = false;
   } catch {
-    if (request === offlineOnuRequest) TableState.error(body.id, 'Não foi possível gerar o relatório. Tente novamente.');
+    if (request === offlineRequests.get(id)) TableState.error(body.id, 'Não foi possível gerar o relatório. Tente novamente.');
   }
 }

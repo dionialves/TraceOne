@@ -84,10 +84,6 @@
   text-align: center;
 }
 
-#backup-summary-pagination {
-  flex-shrink: 0;
-}
-
 @media (max-width: 800px) {
   .backup-summary-table-region { --data-table-min-width: 480px; }
   .backup-summary-table col:nth-child(1) { width: 42%; }
@@ -138,39 +134,11 @@
   font-size: 14px;
 }
 
-.report-category + .report-category {
-  margin-top: 32px;
-}
-
-.report-category-heading {
-  margin-bottom: 16px;
-}
-
-.report-category-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.report-category-title > .ui-icon {
-  color: var(--cyan);
-}
-
-.report-category-heading h2 {
-  margin: 0;
-  font-size: 18px;
-}
-
-.report-category-heading p {
-  margin: 6px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .report-grid {
   display: grid;
-  grid-template-columns: minmax(0, 320px);
+  grid-template-columns: repeat(auto-fill, minmax(0, 320px));
   gap: 12px;
+  max-width: calc(4 * 320px + 3 * 12px);
 }
 
 .reports-catalog .report-card {
@@ -253,18 +221,6 @@
   text-align: center;
 }
 
-@media (min-width: 640px) {
-  .report-grid { grid-template-columns: repeat(2, minmax(0, 320px)); }
-}
-
-@media (min-width: 1000px) {
-  .report-grid { grid-template-columns: repeat(3, minmax(0, 320px)); }
-}
-
-@media (min-width: 1440px) {
-  .report-grid { grid-template-columns: repeat(4, minmax(0, 320px)); }
-}
-
 @media (prefers-color-scheme: light) {
   .reports-catalog {
     color-scheme: light;
@@ -313,21 +269,23 @@
   text-overflow: ellipsis;
 }
 
-.offline-onu-table {
+.offline-report-table {
   --data-table-min-width: 800px;
 }
 
 .offline-onu-table col:nth-child(1) { width: 22%; }
 .offline-onu-table col:nth-child(2) { width: 17%; }
 .offline-onu-table col:nth-child(3) { width: 12%; }
-.offline-onu-table col:nth-child(4) { width: 19%; }
-.offline-onu-table col:nth-child(5) { width: 11%; }
-.offline-onu-table col:nth-child(6) { width: 19%; }
+.offline-radio-table col:nth-child(1) { width: 27%; }
+.offline-radio-table col:nth-child(2) { width: 24%; }
+.offline-report-table col:nth-last-child(3) { width: 19%; }
+.offline-report-table col:nth-last-child(2) { width: 11%; }
+.offline-report-table col:last-child { width: 19%; }
 
-.offline-onu-table :is(th, td) {
+.offline-report-table :is(th, td) {
   padding-inline: 8px;
 }
 
-.offline-onu-table :is(th, td):nth-child(5) {
+.offline-report-table :is(th, td):nth-last-child(2) {
   text-align: center;
 }

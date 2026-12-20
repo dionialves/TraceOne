@@ -82,8 +82,13 @@ public class RadioClientService {
                 // The final valid wireless reading determines the operational status.
                 // A disconnected client receives only the DOWN record below, even if earlier samples exist.
                 if (!connected.contains(mac)) continue;
-                if (inventoryOnly && one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", clientId) != null)
-                    continue;
+                if (inventoryOnly && one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", clientId) != null) {
+                    // Preserve a confirmed recovery boundary even without a full set of measurements.
+                    // Other inventory-only updates must not duplicate existing historical readings.
+                    var current = one("SELECT status, status_at FROM radio_client WHERE id = ?", clientId);
+                    if (!"DOWN".equals(current.get("status")) || (current.get("status_at") instanceof Number at
+                            && at.longValue() > batch.snapshot().measuredAt())) continue;
+                }
                 var data = aggregate(samples);
                 data.put("apName", batch.hostName());
                 data.put("incomplete", samples.size() < 30);

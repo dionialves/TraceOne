@@ -27,6 +27,7 @@ class ReportsPageTests {
     @MockitoBean HostRepository hosts;
     @MockitoBean OutageReport outages;
     @MockitoBean OfflineOnuReport offlineOnus;
+    @MockitoBean OfflineRadioReport offlineRadio;
     @MockitoBean UserRepository users;
     @MockitoBean UserService userService;
 
@@ -39,6 +40,8 @@ class ReportsPageTests {
         mvc.perform(get("/relatorios/indisponibilidade/pdf")).andExpect(status().isForbidden());
         mvc.perform(get("/relatorios/onus-offline")).andExpect(status().isForbidden());
         mvc.perform(get("/relatorios/onus-offline/pdf")).andExpect(status().isForbidden());
+        mvc.perform(get("/relatorios/clientes-radio-offline")).andExpect(status().isForbidden());
+        mvc.perform(get("/relatorios/clientes-radio-offline/pdf")).andExpect(status().isForbidden());
     }
 
     @Test
@@ -58,14 +61,25 @@ class ReportsPageTests {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
 
         assertThat(html).contains("Consulte e exporte informações operacionais e gerenciais da sua rede.",
-                "Acompanhe o armazenamento e a retenção dos backups dos equipamentos.",
                 "data-report-id=\"resumo-backup\"", "aria-controls=\"backup-summary-dialog\"",
                 "Retenção, quantidade de cópias armazenadas e último backup dos hosts.")
             .doesNotContain("Relatórios disponíveis", "id=\"report-rows\"", "reports-pagination",
-                "report-search", "data-report-count");
+                "report-search", "data-report-count", "report-category",
+                "Acompanhe o armazenamento e a retenção dos backups dos equipamentos.",
+                "Investigue a indisponibilidade dos pontos monitorados.",
+                "Acompanhe a situação das ONUs cadastradas nas OLTs.");
+        assertThat(html.split("class=\"report-grid\"", -1)).hasSize(2);
+        String grid = html.substring(html.indexOf("class=\"report-grid\""));
+        grid = grid.substring(0, grid.indexOf("</div>"));
+        assertThat(grid).containsSubsequence("data-report-id=\"resumo-backup\"",
+            "data-report-id=\"indisponibilidade\"", "data-report-id=\"onus-offline\"",
+            "data-report-id=\"clientes-radio-offline\"");
         assertThat(html.split("id=\"backup-summary-dialog\"", -1)).hasSize(2);
         assertThat(html.split("id=\"outage-report-dialog\"", -1)).hasSize(2);
         assertThat(html.split("id=\"offline-onu-dialog\"", -1)).hasSize(2);
+        assertThat(html.split("id=\"offline-radio-dialog\"", -1)).hasSize(2);
+        assertThat(html).contains("id=\"offline-radio-rows\"", "id=\"offline-radio-pagination\"",
+            "Clientes rádio offline", "/relatorios/clientes-radio-offline/pdf");
         assertThat(html).contains("data-report-id=\"onus-offline\"", "Dias offline", "Última leitura",
             "/relatorios/onus-offline/pdf");
     }
@@ -115,6 +129,23 @@ class ReportsPageTests {
         assertThat(response.getHeader("Content-Disposition")).contains("onus-offline_");
         assertThat(new String(response.getContentAsByteArray(), Charset.forName("windows-1252")))
             .startsWith("%PDF-1.4").contains("ONUs offline", "cliente.1", "OLT Centro", "(15)", "Total de ONUs: 1");
+    }
+
+    @Test
+    void listsOfflineRadioClientsAndDownloadsTheReport() throws Exception {
+        when(offlineRadio.generate(org.mockito.ArgumentMatchers.any())).thenReturn(new OfflineRadioReport.Result(List.of(
+            new OfflineRadioReport.Row("cliente.radio", "AP Centro", 0L, "01/01/1970 00:00:00",
+                15L, 0L, "01/01/1970 00:00:00"))));
+        mvc.perform(get("/relatorios/clientes-radio-offline")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.rows[0].login").value("cliente.radio"))
+            .andExpect(jsonPath("$.rows[0].ap").value("AP Centro"))
+            .andExpect(jsonPath("$.rows[0].days").value(15));
+        var response = mvc.perform(get("/relatorios/clientes-radio-offline/pdf")).andExpect(status().isOk())
+            .andExpect(content().contentType("application/pdf")).andReturn().getResponse();
+        assertThat(response.getHeader("Content-Disposition")).contains("clientes-radio-offline_");
+        assertThat(new String(response.getContentAsByteArray(), Charset.forName("windows-1252")))
+            .startsWith("%PDF-1.4").contains("Clientes rádio offline", "cliente.radio", "AP Centro", "(15)", "Total de clientes: 1")
+            .doesNotContain("PON/Número");
     }
 
     @org.junit.jupiter.params.ParameterizedTest

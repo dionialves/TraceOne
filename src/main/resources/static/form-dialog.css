@@ -115,6 +115,9 @@ dialog.standard-modal.form-dialog.app-modal {
   padding:16px var(--modal-dialog-inset) 32px;
   overflow-x:hidden;
 }
+.standard-modal .form-dialog-content > .system-pagination {
+  flex-shrink:0;
+}
 .standard-modal .form-dialog-frame > .form-dialog-footer {
   display:flex;
   flex-wrap:wrap;

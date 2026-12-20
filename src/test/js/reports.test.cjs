@@ -3,10 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-function fixture() {
+function fixture(id = 'onus-offline', prefix = 'offline-onu') {
   const button = { disabled: true, getAttribute: () => null };
   const body = {
-    id: 'offline-onu-rows',
+    id: `${prefix}-rows`,
     rows: [],
     replaceChildren(fragment) { this.rows = fragment.rows; },
   };
@@ -18,7 +18,7 @@ function fixture() {
       querySelectorAll: () => [],
       querySelector: () => button,
       getElementById(id) {
-        return { 'offline-onu-rows': body, 'offline-onu-download-error': error }[id];
+        return { [`${prefix}-rows`]: body, [`${prefix}-download-error`]: error }[id];
       },
       createDocumentFragment() {
         return { rows: [], append(row) { this.rows.push(row); } };
@@ -36,7 +36,7 @@ function fixture() {
     fetch: url => new Promise(resolve => requests.push({ url, resolve })),
   };
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/reports.js', 'utf8'), context);
-  return { load: context.loadOfflineOnus, body, button, calls, requests };
+  return { load: () => context.loadOfflineReport(id), body, button, calls, requests };
 }
 
 test('offline report loads the current data and keeps zero days distinct from an unknown duration', async () => {
@@ -67,4 +67,21 @@ test('offline report ignores a superseded response and prevents downloading afte
   await first;
   assert.equal(button.disabled, true);
   assert.deepEqual(calls, [['loading', body.id], ['loading', body.id], ['error', body.id]]);
+});
+
+
+test('radio offline report uses the same loader without a PON column', async () => {
+  const { load, body, button, calls, requests } = fixture('clientes-radio-offline', 'offline-radio');
+  const loading = load();
+  assert.equal(requests[0].url, '/relatorios/clientes-radio-offline');
+  requests[0].resolve({ ok: true, json: async () => ({ rows: [
+    { login: 'cliente.radio', ap: 'AP Centro', offlineSince: 100, offlineSinceLabel: '20/12/2026',
+      days: 0, lastReadAt: 100, lastReadLabel: '20/12/2026' },
+  ] }) });
+  await loading;
+  assert.equal(body.rows[0].cells.length, 5);
+  assert.equal(body.rows[0].cells[1].textContent, 'AP Centro');
+  assert.equal(body.rows[0].cells[3].dataset.sortValue, 0);
+  assert.equal(button.disabled, false);
+  assert.deepEqual(calls, [['loading', body.id], ['reset', 'offline-radio-pagination'], ['done', body.id]]);
 });

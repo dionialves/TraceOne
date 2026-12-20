@@ -26,7 +26,14 @@ final class ReportCatalog {
         "ONUs offline na última coleta e quantidade de dias desde a primeira leitura DOWN.",
         FIBER, "file", "offline-onu-dialog", "offlineOnuDialog", "ROLE_ADMIN", 30);
 
-    private static final List<Report> REPORTS = List.of(BACKUP_SUMMARY, OUTAGES, OFFLINE_ONUS);
+    private static final Category RADIO = new Category("rede-radio", "Rede de Rádio", "radio-tower",
+        "Acompanhe a situação dos clientes rádio.");
+
+    static final Report OFFLINE_RADIO = new Report("clientes-radio-offline", "Clientes rádio offline",
+        "Clientes rádio offline na última coleta e quantidade de dias desde a primeira leitura DOWN.",
+        RADIO, "file", "offline-radio-dialog", "offlineRadioDialog", "ROLE_ADMIN", 40);
+
+    private static final List<Report> REPORTS = List.of(BACKUP_SUMMARY, OUTAGES, OFFLINE_ONUS, OFFLINE_RADIO);
 
     private ReportCatalog() {}
 

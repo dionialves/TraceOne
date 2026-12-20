@@ -9,9 +9,9 @@
   <th:block th:replace="~{design-system :: layout}"></th:block>
   <th:block th:replace="~{design-system :: actions}"></th:block>
   <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
-  <link rel="stylesheet" href="/reports.css?v=offline-onu-report-1">
+  <link rel="stylesheet" href="/reports.css?v=offline-radio-1">
   <script src="/shell.js" defer></script>
-  <script src="/reports.js?v=offline-onu-report-1" defer></script>
+  <script src="/reports.js?v=offline-radio-1" defer></script>
 </head>
 <body>
 <aside th:replace="~{shell :: sidebar('reports')}"></aside>
@@ -22,22 +22,12 @@
       <h1>Relatórios</h1>
       <p>Consulte e exporte informações operacionais e gerenciais da sua rede.</p>
     </div>
-    <div>
-      <section th:each="group : ${reportGroups}" class="report-category"
-               th:attr="aria-labelledby=|report-category-${group.category().id()}|">
-        <div class="report-category-heading">
-          <div class="report-category-title">
-            <svg th:replace="~{shell :: icon(${group.category().icon()})}"></svg>
-            <h2 th:id="|report-category-${group.category().id()}|" th:text="${group.category().name()}"></h2>
-          </div>
-          <p th:text="${group.category().description()}"></p>
-        </div>
-        <div class="report-grid">
-          <th:block th:each="report : ${group.reports()}">
-            <button th:replace="~{report-card :: card(${report})}"></button>
-          </th:block>
-        </div>
-      </section>
+    <div class="report-grid">
+      <th:block th:each="group : ${reportGroups}">
+        <th:block th:each="report : ${group.reports()}">
+          <button th:replace="~{report-card :: card(${report})}"></button>
+        </th:block>
+      </th:block>
     </div>
     <p class="report-empty" role="status" th:hidden="${!reportGroups.isEmpty()}">Nenhum relatório disponível</p>
   </main>
@@ -131,32 +121,40 @@
   </form>
 </th:block>
 <th:block th:fragment="offlineOnuDialog">
-<dialog th:replace="~{design-system :: standardModal('offline-onu-dialog', null, 'ONUs offline', 'Dias completos desde a primeira leitura DOWN consecutiva. O estado corresponde à última coleta da OLT, não a uma consulta em tempo real.', 'offline-onu-close',
-    null, ~{}, null, ~{reports :: offlineOnuContent}, 'offline-onu-download-error', ~{reports :: offlineOnuActions})}"></dialog>
+  <th:block th:replace="~{reports :: offlineEquipmentDialog('offline-onu', 'ONUs offline', 'OLT', 'network', 'Login/MAC/Serial', true, '/relatorios/onus-offline')}"></th:block>
 </th:block>
-<th:block th:fragment="offlineOnuContent">
-  <div th:replace="~{design-system :: tableHeading('offline-onu-title', 'ONUs offline', 'network', 'offline-onu-rows')}"></div>
-  <div th:replace="~{design-system :: dataTableRegion('ONUs offline', ~{reports :: offlineOnuRows}, 'system-data-table-fixed offline-onu-table', '', null, false)}">
-    <th:block th:fragment="offlineOnuRows">
-      <colgroup><col><col><col><col><col><col></colgroup>
+<th:block th:fragment="offlineRadioDialog">
+  <th:block th:replace="~{reports :: offlineEquipmentDialog('offline-radio', 'Clientes rádio offline', 'Access Point', 'radio-tower', 'Login/MAC', false, '/relatorios/clientes-radio-offline')}"></th:block>
+</th:block>
+<th:block th:fragment="offlineEquipmentDialog(prefix, reportTitle, equipmentLabel, reportIcon, identityLabel, hasPosition, endpoint)">
+  <dialog th:replace="~{design-system :: standardModal(|${prefix}-dialog|, null, ${reportTitle},
+    |Dias completos desde a primeira leitura DOWN consecutiva. O estado corresponde à última coleta do equipamento, não a uma consulta em tempo real.|, |${prefix}-close|,
+    null, ~{}, null, ~{reports :: offlineEquipmentContent}, |${prefix}-download-error|, ~{reports :: offlineEquipmentActions})}"></dialog>
+</th:block>
+<th:block th:fragment="offlineEquipmentContent">
+  <div th:replace="~{design-system :: tableHeading(|${prefix}-title|, ${reportTitle}, ${reportIcon}, |${prefix}-rows|)}"></div>
+  <div th:replace="~{design-system :: dataTableRegion(${reportTitle}, ~{reports :: offlineEquipmentRows},
+      ${hasPosition ? 'system-data-table-fixed offline-report-table offline-onu-table' : 'system-data-table-fixed offline-report-table offline-radio-table'}, '', null, false)}">
+    <th:block th:fragment="offlineEquipmentRows">
+      <colgroup><col><col><col th:if="${hasPosition}"><col><col><col></colgroup>
       <thead>
         <tr>
-          <th scope="col">Login/MAC/Serial</th>
-          <th scope="col">OLT</th>
-          <th scope="col">PON/Número</th>
+          <th scope="col" th:text="${identityLabel}"></th>
+          <th scope="col" th:text="${equipmentLabel}"></th>
+          <th scope="col" th:if="${hasPosition}">PON/Número</th>
           <th scope="col">Offline desde</th>
           <th scope="col" aria-sort="descending">Dias offline</th>
           <th scope="col">Última leitura</th>
         </tr>
       </thead>
-      <tbody id="offline-onu-rows"></tbody>
+      <tbody th:id="|${prefix}-rows|"></tbody>
     </th:block>
   </div>
-  <nav th:replace="~{design-system :: tablePagination('Paginação das ONUs offline', 'offline-onu-pagination', 'registros', 'offline-onu-rows', 10)}"></nav>
+  <nav th:replace="~{design-system :: tablePagination(|Paginação — ${reportTitle}|, |${prefix}-pagination|, 'registros', |${prefix}-rows|, 10)}"></nav>
 </th:block>
-<th:block th:fragment="offlineOnuActions">
-  <button th:replace="~{design-system :: modalButton('offline-onu-cancel', null, 'Fechar', 'close', false, false)}"></button>
-  <form id="offline-onu-download" data-report-download data-error="offline-onu-download-error" method="get" action="/relatorios/onus-offline/pdf">
+<th:block th:fragment="offlineEquipmentActions">
+  <button th:replace="~{design-system :: modalButton(|${prefix}-cancel|, null, 'Fechar', 'close', false, false)}"></button>
+  <form th:id="|${prefix}-download|" data-report-download th:attr="data-error=|${prefix}-download-error|" method="get" th:action="|${endpoint}/pdf|">
     <button type="submit" class="system-button system-button-primary" disabled><svg th:replace="~{shell :: icon('download')}"></svg>Baixar relatório</button>
   </form>
 </th:block>

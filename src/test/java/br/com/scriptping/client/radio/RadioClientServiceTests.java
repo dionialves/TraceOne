@@ -247,6 +247,17 @@ class RadioClientServiceTests {
         assertThat(service.historyCount(client.get("id").toString())).isEqualTo(2);
     }
 
+    @Test void inventoryFallbackRecordsRecoveryOfPreviouslyDownClient() {
+        service.persistCollection(scan("first", 100, MAC, null, null, List.of()));
+        service.persistInventory(scan("down", 200, null, null, null, List.of()));
+        service.persistInventory(scan("recovered", 300, MAC, null, null, List.of()));
+        service.persistInventory(scan("down-again", 400, null, null, null, List.of()));
+        var client = service.list().getFirst();
+        assertThat(client).containsEntry("status", "DOWN");
+        assertThat(service.history(client.get("id").toString(), 0)).extracting(row -> row.get("status"))
+            .containsExactly("DOWN", "UP", "DOWN", "UP");
+    }
+
     @Test void migrationMergesPreviouslyDuplicatedLoginsWithoutDroppingHistory() throws Exception {
         String replacement = "AA:BB:CC:DD:EE:01";
         service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), List.of(login(MAC, "alice"))));

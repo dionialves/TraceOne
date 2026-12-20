@@ -26,11 +26,13 @@ class ReportsController {
     private final ZoneId zone;
     private final OutageReport outages;
     private final OfflineOnuReport offlineOnus;
+    private final OfflineRadioReport offlineRadio;
 
-    ReportsController(HostRepository hosts, OutageReport outages, OfflineOnuReport offlineOnus, @Value("${spring.jackson.time-zone:America/Sao_Paulo}") String zone) {
+    ReportsController(HostRepository hosts, OutageReport outages, OfflineOnuReport offlineOnus, OfflineRadioReport offlineRadio, @Value("${spring.jackson.time-zone:America/Sao_Paulo}") String zone) {
         this.hosts = hosts;
         this.outages = outages;
         this.offlineOnus = offlineOnus;
+        this.offlineRadio = offlineRadio;
         this.zone = ZoneId.of(zone);
     }
 
@@ -85,6 +87,17 @@ class ReportsController {
     ResponseEntity<byte[]> offlineOnuPdf(Authentication authentication) {
         var issuance = issuance(authentication);
         return attachment(OfflineOnuReport.pdf(offlineOnus.generate(issuance.instant()), issuance));
+    }
+
+    @GetMapping(value = "/relatorios/clientes-radio-offline", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<OfflineRadioReport.Result> offlineRadio() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(offlineRadio.generate(Instant.now()));
+    }
+
+    @GetMapping(value = "/relatorios/clientes-radio-offline/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    ResponseEntity<byte[]> offlineRadioPdf(Authentication authentication) {
+        var issuance = issuance(authentication);
+        return attachment(OfflineRadioReport.pdf(offlineRadio.generate(issuance.instant()), issuance));
     }
 
     private ReportPdf.Issuance issuance(Authentication authentication) {
