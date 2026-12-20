@@ -15,7 +15,7 @@
       return Number.isInteger(value) && value >= 0 && value <= 3 ? value : -1;
     };
     const summarize = clients => {
-      const active = clients.filter(c => c['connection-status'] !== 'disconnected');
+      const active = clients.filter(c => !['disconnected', 'unknown'].includes(c['connection-status']));
       const counts = [0, 0, 0, 0]; let missing = 0;
       active.forEach(c => { const index = category(c); if (index < 0) missing++; else counts[index]++; });
       return { total:active.length, valid:active.length - missing, missing, counts };

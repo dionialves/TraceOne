@@ -58,8 +58,8 @@
       lastContent = content;
       const severity = String(client['quality-severity'] ?? -1);
       card.dataset.level = severity; badge.textContent = client.quality || 'Indisponível';
-      summary.textContent = !available ? 'Dados desatualizados · última leitura válida.'
-        : client['connection-status'] === 'disconnected' ? 'Cliente desconectado · últimos valores.'
+      summary.textContent = client['connection-status'] === 'disconnected' ? 'Cliente desconectado.'
+        : !available ? 'Dados registrados · última leitura válida.'
         : client['quality-summary'] || 'Dados insuficientes para avaliação.';
       const fragment = document.createDocumentFragment();
       const traffic = ['tx-traffic-bps', 'rx-traffic-bps'].map(field => {

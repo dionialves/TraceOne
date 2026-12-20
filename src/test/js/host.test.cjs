@@ -15,7 +15,7 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
     focus() { this.focused = true; }
   }
   const elements = new Proxy({}, { get(object, key) { return object[key] ||= new Element(); } });
-  for (const id of ['ap-monitor-live', 'ap-connect-wireless']) {
+  for (const id of ['ap-connect-wireless']) {
     const parts = { span:new Element(), use:new Element() };
     elements[id].querySelector = selector => parts[selector];
   }
@@ -59,7 +59,7 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
       }
       if (url.includes('/ixc/client?')) return { ok:true, json:async () => ixcLogins };
       if (url.includes('/ixc/login?')) return { ok:true, json:async () => ixcLogins };
-      if (url.endsWith('/api/ap/42/latest')) {
+      if (url.endsWith('/api/ap/42/panel/latest')) {
         return { ok:true, json:async () => savedReadings };
       }
       if (url.endsWith('/wireless/latest')) {
@@ -81,67 +81,72 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host.js', 'utf8'), context);
   await flush();
   if (monitorLive) {
-    elements['ap-monitor-live'].onclick();
+    elements['ap-connect-wireless'].onclick();
     await flush();
   }
-  tabs[0].onclick(); await flush();
   return { elements, tabs, panels, notifications, requests, timers, events, document, sortButtons, intervals, advance:ms => { sampleAt += ms; }, historyClearCount:() => historyClearCount, failHistory:() => { failHistory = true; } };
 }
-test('the AP shows saved indicators and loads both tables only after connecting', async () => {
+test('the AP shows registered wireless history before connecting and never requests interfaces', async () => {
   const measuredAt = 123456789;
   const ui = await surface({ monitorLive:false, savedReadings:{
     overview:{ measuredAt, rows:[{ 'board-name':'AP registrado' }] },
-    interfaces:{ measuredAt, rows:[{ '.id':'*1', name:'ether1', type:'ether' }] },
-    wireless:{ measuredAt, rows:[{ 'mac-address':'AA:BB:CC:DD:EE:FF', 'quality-severity':'2', 'recorded-login':'cliente.registrado' }] },
+    wireless:{ measuredAt, rows:[
+      { 'mac-address':'AA:BB:CC:DD:EE:FF', 'quality-severity':'2', 'recorded-login':'cliente.registrado', 'connection-status':'connected' },
+      { 'mac-address':'AA:BB:CC:DD:EE:01', 'recorded-login':'cliente.offline', 'connection-status':'disconnected' },
+    ] },
   } });
   assert.equal(ui.elements['equipment-model'].textContent, 'AP registrado');
-  ui.tabs[1].onclick();
   assert.match(ui.elements['signal-distribution']['aria-label'], /Ruim 1 /);
-  assert.equal(ui.elements['interface-rows'].children.length, 0);
-  assert.equal(ui.elements['wireless-clients'].children.length, 0);
-  ui.intervals.values().next().value();
-  await flush();
+  const rows = ui.elements['wireless-clients'].children[0].children;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].children[1].textContent, 'cliente.registrado');
+  assert.equal(rows[1].children[11].textContent, 'DOWN');
+  assert.equal(ui.timers.size, 0);
   assert.deepEqual(ui.requests.map(request => request.url), [
-    '/api/hosts/42/availability?minutes=1440',
-    '/api/ap/42/latest',
-    '/api/hosts/42/availability?minutes=1440',
+    '/api/hosts/42/availability?minutes=1440', '/api/ap/42/panel/latest',
   ]);
-  assert.equal(ui.timers.size, 0);
+  ui.elements['ap-connect-wireless'].onclick(); await flush();
+  assert.ok(ui.requests.some(request => request.url.endsWith('/api/ap/42/panel/wireless')));
+  assert.ok(!ui.requests.some(request => request.url.includes('/interfaces')));
+  assert.equal(ui.elements['ap-connect-wireless'].querySelector('span').textContent, 'Desconectar');
   ui.elements['ap-connect-wireless'].onclick();
-  await flush();
-  assert.ok(ui.requests.some(request => request.url.endsWith('/api/ap/42/interfaces')));
-  assert.ok(ui.requests.some(request => request.url.endsWith('/api/ap/42/wireless')));
-  assert.equal(ui.elements['interface-rows'].children[0].children.length, 2);
-  assert.equal(ui.elements['wireless-clients'].children[0].children.length, 1);
-  assert.deepEqual(ui.notifications, [['Conexão com o Access Point estabelecida.']]);
-  for (const id of ['ap-monitor-live', 'ap-connect-wireless']) {
-    const button = ui.elements[id];
-    assert.equal(button.disabled, false);
-    assert.equal(button.querySelector('span').textContent, 'Desconectar');
-    assert.equal(button.querySelector('use').href, '/icons.svg#plug-off');
-  }
-  ui.elements['ap-monitor-live'].onclick();
   assert.equal(ui.elements['ap-connect-wireless'].querySelector('span').textContent, 'Conectar');
-  assert.equal(ui.elements['equipment-api'].textContent, 'Desconectado');
-  const requests = ui.requests.length;
-  ui.tabs[0].onclick();
-  await flush();
-  assert.equal(ui.requests.length, requests);
   assert.equal(ui.timers.size, 0);
+  const html = fs.readFileSync('src/main/resources/templates/host.html', 'utf8');
+  assert.doesNotMatch(html, /host-tabs|interface-rows|interface-modal/);
 });
-
+test('wireless live results keep DOWN rows and show recovery without duplicating clients', async () => {
+  const clients = [
+    { 'mac-address':'AA', 'connection-status':'connected', 'avg-signal':'-60' },
+    { 'mac-address':'BB', 'connection-status':'disconnected', 'recorded-login':'offline' },
+  ];
+  const ui = await surface({ wirelessClients:clients });
+  const rows = () => ui.elements['wireless-clients'].children[0].children;
+  const down = () => rows().find(row => row.dataset.clientMac === 'BB');
+  assert.equal(down().children[11].textContent, 'DOWN');
+  assert.equal(down().children[3].children[1].textContent, '—');
+  assert.equal(down().children[1].textContent, 'offline');
+  ui.elements['wireless-summary'].children.at(-1).onclick();
+  assert.equal(rows().length, 1);
+  clients[1] = { ...clients[1], 'connection-status':'connected', 'avg-signal':'-65' };
+  await ui.timers.values().next().value.fn();
+  assert.equal(rows().length, 0);
+  ui.elements['wireless-summary'].children[0].onclick();
+  assert.equal(rows().length, 2);
+  assert.equal(down().children[11].textContent, 'UP');
+  assert.equal(down().children[3].children[1].textContent, '-65 dBm');
+});
 test('management failure preserves independent historical charts and displays its reason', async () => {
   let offline = true;
   const ui = await surface({ failLive:() => offline });
   assert.equal(ui.elements['availability-chart'].report.series.length, 1);
   assert.deepEqual(ui.notifications, [['Falha ao conectar ao Access Point. Credenciais inválidas', 'error']]);
-  assert.equal(ui.elements['ap-monitor-live'].disabled, false);
   assert.equal(ui.elements['ap-connect-wireless'].disabled, false);
   assert.equal(ui.timers.size, 0);
   assert.deepEqual(ui.requests.filter(r => r.url.startsWith('/api/ap/42/')).map(r => r.url),
-    ['/api/ap/42/latest', '/api/ap/42/overview']);
+    ['/api/ap/42/panel/latest', '/api/ap/42/overview']);
   offline = false;
-  ui.elements['ap-monitor-live'].onclick();
+  ui.elements['ap-connect-wireless'].onclick();
   await flush();
   assert.equal(ui.elements['equipment-api'].textContent, 'Conexão estabelecida');
   assert.equal(ui.timers.size, 1);
@@ -158,14 +163,6 @@ test('an offline AP displays the persisted wireless reading without a chart time
   assert.equal(ui.elements['equipment-api'].textContent, 'Conexão indisponível');
 });
 
-test('switching tabs only polls the active section and clears earlier timers', async () => {
-  const ui = await surface();
-  ui.tabs[1].onclick(); await flush();
-  assert.ok(ui.requests.some(r => r.url.endsWith('/api/ap/42/wireless')));
-  assert.equal(ui.panels[0].hidden, true);
-  assert.equal(ui.panels[1].hidden, false);
-  assert.equal(ui.timers.size, 1);
-});
 test('hiding the page stops all future live requests', async () => {
   const ui = await surface();
   ui.document.hidden = true; ui.events.visibilitychange();
@@ -175,7 +172,6 @@ test('hiding the page stops all future live requests', async () => {
 test('wireless modal keeps collecting in the background until closed', async () => {
   const clients = [{ 'mac-address':'AA', interface:'wlan1', bytes:'1000,2000' }];
   const ui = await surface({ wirelessClients:clients });
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   await flush();
   const timer = ui.timers.values().next().value;
@@ -194,23 +190,9 @@ test('wireless modal keeps collecting in the background until closed', async () 
   assert.equal(ui.timers.size, 0);
 });
 
-test('interface modal keeps traffic polling active in the background', async () => {
-  const ui = await surface();
-  ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
-  const timer = ui.timers.values().next().value;
-  const before = ui.requests.filter(request => request.url.includes('/traffic?')).length;
-  ui.document.hidden = true; ui.events.visibilitychange();
-  assert.equal(ui.timers.values().next().value, timer);
-  for (const [id, entry] of ui.timers) if (entry === timer) ui.timers.delete(id);
-  await timer.fn();
-  assert.equal(ui.requests.filter(request => request.url.includes('/traffic?')).length, before + 1);
-  ui.elements['interface-modal'].close(); await flush();
-  assert.equal(ui.timers.size, 0);
-});
 
 test('overview stays populated above the wireless tab', async () => {
   const ui = await surface();
-  ui.tabs[1].onclick(); await flush();
   assert.ok(ui.requests.some(request => request.url.endsWith('/api/ap/42/overview')));
   const details = ui.elements['resource-details'].children[0].children;
   const frequency = details.find(field => field.children[0].textContent === 'Frequência / Canal');
@@ -219,40 +201,8 @@ test('overview stays populated above the wireless tab', async () => {
   assert.equal(ui.timers.size, 1);
 });
 
-test('interfaces render one row per interface and opening a row starts live traffic in a modal', async () => {
-  const ui = await surface();
-  const rows = ui.elements['interface-rows'].children[0].children;
-  assert.equal(rows.length, 2);
-  assert.equal(rows[0].children[0].textContent, 'ether1');
-  assert.equal(rows[1].children[2].textContent, 'Desabilitada');
-  assert.equal(ui.requests.some(request => request.url.includes('/traffic?')), false);
-  rows[0].onclick(); await flush();
-  assert.equal(ui.elements['interface-modal'].open, true);
-  assert.equal(ui.elements['interface-modal-title'].textContent, 'Interface — ether1');
-  assert.ok(ui.requests.at(-1).url.endsWith('/traffic?selectedInterface=*1'));
-  assert.ok(ui.elements['traffic-chart'].children.length);
-});
 
-test('closing the interface modal stops traffic polling while the interface list keeps updating', async () => {
-  const ui = await surface();
-  ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
-  const count = () => ui.requests.filter(request => request.url.includes('/traffic?')).length;
-  assert.equal(count(), 1);
-  ui.elements['interface-modal-close'].onclick(); await flush();
-  assert.equal(ui.elements['interface-modal'].open, false);
-  assert.equal(count(), 1);
-  assert.equal(ui.timers.size, 1);
-});
 
-test('keyboard activation opens the selected interface', async () => {
-  const ui = await surface();
-  let prevented = false;
-  ui.elements['interface-rows'].children[0].children[1].onkeydown({ key:'Enter', preventDefault() { prevented = true; } });
-  await flush();
-  assert.equal(prevented, true);
-  assert.equal(ui.elements['interface-modal-title'].textContent, 'Interface — wlan1');
-  assert.ok(ui.requests.at(-1).url.endsWith('/traffic?selectedInterface=*2'));
-});
 
 test('host header displays the four historical metrics and a fixed 24-hour window', async () => {
   const ui = await surface();
@@ -271,7 +221,6 @@ test('host header displays the four historical metrics and a fixed 24-hour windo
 
 test('wireless client opens compact diagnosis in a modal', async () => {
   const ui = await surface();
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   assert.equal(ui.elements['wireless-modal'].open, true);
   assert.equal(ui.elements['wireless-client-name'].textContent, 'Cliente A');
@@ -283,7 +232,6 @@ test('wireless client opens compact diagnosis in a modal', async () => {
 test('wireless modal preserves last details when the client disconnects', async () => {
   const clients = [{ 'mac-address':'AA:BB', interface:'wlan1' }];
   const ui = await surface({ wirelessClients:clients });
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   clients.length = 0;
   await ui.timers.values().next().value.fn();
@@ -293,7 +241,6 @@ test('wireless modal preserves last details when the client disconnects', async 
 
 test('wireless table shows PPPoE login between MAC and interface', async () => {
   const ui = await surface();
-  ui.tabs[1].onclick(); await flush();
   const row = ui.elements['wireless-clients'].children[0].children[0];
   assert.equal(row.children[1].textContent, 'cliente.pppoe');
   assert.equal(row.children[2].textContent, 'wlan1');
@@ -306,7 +253,6 @@ test('wireless table rounds signal, SNR and CCQ to integers without inventing ab
     { 'mac-address':'BB', signal:'-63', 'avg-signal':'-63', 'avg-tx-ccq':'0' },
     { 'mac-address':'CC' },
   ] });
-  ui.tabs[1].onclick(); await flush();
   const rows = ui.elements['wireless-clients'].children[0].children;
   assert.equal(rows[0].children[3].children[1].textContent, '-72 dBm');
   assert.equal(rows[0].children[4].textContent, '41 dB');
@@ -324,7 +270,6 @@ test('wireless sorts numeric signal, CCQ, durations and rates in both directions
     { 'mac-address':'CC' },
   ];
   const ui = await surface({ wirelessClients:clients });
-  ui.tabs[1].onclick(); await flush();
   const names = () => ui.elements['wireless-clients'].children[0].children.map(row => row.children[0].children[0].textContent);
   const sort = key => ui.sortButtons.find(button => button.dataset.wirelessSort === key).onclick();
   sort('avg-signal'); assert.deepEqual(names(), ['BB','AA','CC']);
@@ -341,16 +286,16 @@ test('wireless sorts numeric signal, CCQ, durations and rates in both directions
 
 test('periodic TraceOne refresh leaves equipment data and open modals untouched without clearing charts', async () => {
   const ui = await surface();
-  ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
-  const row = ui.elements['interface-rows'].children[0];
-  const detail = ui.elements['interface-type'].textContent;
+  ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick(); await flush();
+  const row = ui.elements['wireless-clients'].children[0];
+  const detail = ui.elements['wireless-client-name'].textContent;
   const clears = ui.historyClearCount(), before = ui.requests.length;
   ui.intervals.values().next().value(); await flush();
   assert.deepEqual(ui.requests.slice(before).map(request => request.url), ['/api/hosts/42/availability?minutes=1440']);
   assert.equal(ui.historyClearCount(), clears);
-  assert.equal(ui.elements['interface-rows'].children[0], row);
-  assert.equal(ui.elements['interface-type'].textContent, detail);
-  assert.equal(ui.elements['interface-modal'].open, true);
+  assert.equal(ui.elements['wireless-clients'].children[0], row);
+  assert.equal(ui.elements['wireless-client-name'].textContent, detail);
+  assert.equal(ui.elements['wireless-modal'].open, true);
 });
 
 test('background indicator failure preserves the last metrics and charts', async () => {
@@ -370,7 +315,6 @@ test('wireless shows and numerically sorts throughput and distance, keeping abse
     { 'mac-address':'BB', 'p-throughput':'900', distance:'2' },
     { 'mac-address':'CC' },
   ] });
-  ui.tabs[1].onclick(); await flush();
   const rows = () => ui.elements['wireless-clients'].children[0].children;
   assert.equal(rows()[0].children[6].textContent, '10.000');
   assert.equal(rows()[0].children[7].textContent, '12');
@@ -391,7 +335,6 @@ test('wireless shows and numerically sorts throughput and distance, keeping abse
 test('wireless modal shows actual bandwidth and preserves quality chart when sorting', async () => {
   const clients = [{ '.id':'*1', 'mac-address':'AA', interface:'wlan1', bytes:'1000,2000' }];
   const ui = await surface({ wirelessClients:clients });
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   assert.equal(ui.elements['wireless-download'].textContent, 'Aguardando…');
   ui.advance(3000); clients[0].bytes = '751000,377000';
@@ -418,7 +361,6 @@ test('wireless traffic fills absent values and missed collection intervals with 
   const clients = [{ '.id':'*1', 'mac-address':'AA', interface:'wlan1',
     'tx-bits-per-second':'15000' }];
   const ui = await surface({ wirelessClients:clients });
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   const plot = ui.elements['wireless-traffic-chart'].children[0];
   ui.advance(5000);
@@ -442,7 +384,6 @@ test('wireless modal uses the same directional rates as the quality diagnosis', 
   const client = { 'mac-address':'AA', interface:'wlan1', 'connection-status':'connected',
     'tx-traffic-bps':'15000', 'rx-traffic-bps':'5000000', quality:'Normal' };
   const ui = await surface({ wirelessClients:[client] });
-  ui.tabs[1].onclick(); await flush();
   const cell = ui.elements['wireless-clients'].children[0].children[0].children[0];
   assert.equal(cell.children.length, 1);
   assert.equal(cell.children[0].textContent, 'AA');
@@ -459,7 +400,6 @@ test('wireless modal omits the removed client information section', () => {
 
 test('PPPoE names refresh separately from live polling and never fetch passwords automatically', async () => {
   const ui = await surface({ ixcNames:['cliente.1', 'cliente.2'] });
-  ui.tabs[1].onclick(); await flush();
   const row = ui.elements['wireless-clients'].children[0].children[0];
   assert.equal(row.children[1].textContent, 'cliente.1 / cliente.2');
   await ui.timers.values().next().value.fn(); await flush();
@@ -468,10 +408,8 @@ test('PPPoE names refresh separately from live polling and never fetch passwords
 });
 test('missing and unavailable IXC logins keep the wireless table available', async () => {
   const missing = await surface({ ixcNames:[] });
-  missing.tabs[1].onclick(); await flush();
   assert.equal(missing.elements['wireless-clients'].children[0].children[0].children[1].textContent, 'Sem login vinculado');
   const failed = await surface({ failNames:true });
-  failed.tabs[1].onclick(); await flush();
   assert.equal(failed.elements['wireless-clients'].children[0].children[0].children[1].textContent, 'IXC indisponível');
   assert.match(failed.elements['wireless-ixc-state'].textContent, /IXC offline/);
 });
@@ -484,7 +422,6 @@ test('PPPoE column sorts by linked login rather than radio name', async () => {
     ],
     ixcNames:url => url.endsWith('01') ? ['zulu.pppoe'] : ['alfa.pppoe'],
   });
-  ui.tabs[1].onclick(); await flush();
   const sort = ui.sortButtons.find(button => button.dataset.wirelessSort === 'pppoe');
   const names = () => ui.elements['wireless-clients'].children[0].children.map(row => row.children[1].textContent);
   sort.onclick(); assert.deepEqual(names(), ['alfa.pppoe','zulu.pppoe']);
@@ -500,7 +437,6 @@ test('batch lookup includes all clients and a missing MAC does not affect the ot
     ],
     ixcNames:url => url.endsWith('02') ? [] : [url.endsWith('01') ? 'cliente.1' : 'cliente.3'],
   });
-  ui.tabs[1].onclick(); await flush();
   const values = () => ui.elements['wireless-clients'].children[0].children.map(row => row.children[1].textContent);
   assert.deepEqual(values(), ['cliente.1','Sem login vinculado','cliente.3']);
   assert.equal(ui.requests.filter(r => r.url.endsWith('/ixc/login-names')).length, 1);
@@ -513,12 +449,12 @@ test('wireless preserves original diagnosis, instant alerts, disconnected values
     { 'mac-address':'AA', interface:'wlan1', signal:'-61', 'avg-signal':'-61', quality:'Normal', 'quality-severity':'0', 'quality-reason':'Sinal médio: -61 dBm — Normal', 'critical-alert':'SNR crítico agora: 10' },
     { 'mac-address':'BB', interface:'wlan1', quality:'Ruim', 'quality-severity':'2', 'connection-status':'disconnected' },
   ];
-  const ui = await surface({ wirelessClients:clients }); ui.tabs[1].onclick(); await flush();
+  const ui = await surface({ wirelessClients:clients });
   const rows = () => ui.elements['wireless-clients'].children[0].children;
   assert.equal(rows()[0].dataset.clientMac, 'BB');
   assert.match(rows()[0]['aria-label'], /Desconectado/);
   assert.equal(rows()[1].dataset.quality, '0');
-  assert.equal(rows()[1].children.length, 11);
+  assert.equal(rows()[1].children.length, 12);
   assert.match(rows()[1]['aria-label'], /Crítico agora/);
   assert.equal(rows()[1].title, undefined); // Native tooltip is replaced by the diagnosis card.
   clients[0]['quality-severity'] = '3';
@@ -526,21 +462,19 @@ test('wireless preserves original diagnosis, instant alerts, disconnected values
   assert.equal(rows()[0].dataset.clientMac, 'AA');
 });
 
-test('all clients and interfaces remain visible across live updates', async () => {
+test('all wireless clients remain visible across live updates', async () => {
   const ui = await surface({ wirelessClients:[
     { 'mac-address':'AA', interface:'wlan1', signal:'-50', 'avg-signal':'-51', quality:'Crítico', 'quality-severity':'3', 'avg-tx-ccq':'50' },
     { 'mac-address':'BB', interface:'wlan2', quality:'Normal', 'quality-severity':'0', 'avg-tx-ccq':'90' },
     { 'mac-address':'CC', interface:'wlan1', signal:'-75' },
   ] });
-  ui.tabs[1].onclick(); await flush();
   assert.equal(ui.elements['signal-distribution'].children[0].children[0].children[0].textContent, 3);
   assert.match(ui.elements['signal-distribution']['aria-label'], /Crítico 1 /);
   const rows = () => ui.elements['wireless-clients'].children[0].children;
   assert.match(rows()[0]['aria-label'], /Crítico/);
   await ui.timers.values().next().value.fn();
   assert.equal(rows().length, 3);
-  ui.tabs[0].onclick(); await flush();
-  assert.equal(ui.elements['interface-rows'].children[0].children.length, 2);
+  assert.ok(!ui.requests.some(request => request.url.includes('/interfaces')));
 });
 
 test('wireless uses independent metric colors and includes unrated clients in the donut', async () => {
@@ -549,7 +483,6 @@ test('wireless uses independent metric colors and includes unrated clients in th
       'avg-signal':'-62', 'signal-to-noise-severity':'2', 'avg-signal-to-noise':'20' },
     { 'mac-address':'BB', interface:'wlan1' },
   ] });
-  ui.tabs[1].onclick(); await flush();
   const rows = () => ui.elements['wireless-clients'].children[0].children;
   assert.equal(rows()[0].dataset.quality, '2');
   assert.equal(rows()[0].children[3].dataset.level, '0');
@@ -564,7 +497,6 @@ test('wireless summary filters quality and total restores worst-first order afte
     'quality-severity':String(severity),
   }));
   const ui = await surface({ wirelessClients:clients });
-  ui.tabs[1].onclick(); await flush();
   const rows = () => ui.elements['wireless-clients'].children[0].children;
   const badges = () => ui.elements['wireless-summary'].children;
   const qualities = () => rows().map(row => row.dataset.quality);
@@ -590,7 +522,6 @@ test('wireless summary filters quality and total restores worst-first order afte
 
 test('client IPv4 ping starts a fresh session on opening and stops on modal close', async () => {
   const ui = await surface({ ping:true });
-  ui.tabs[1].onclick(); await flush();
   const open = () => ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   open(); await flush();
   assert.equal(ui.requests.filter(r => r.options?.method === 'POST' && r.url.includes('/wireless/ping?mac=')).length, 1);
@@ -607,7 +538,6 @@ test('client IPv4 ping starts a fresh session on opening and stops on modal clos
 test('closing while IXC lookup is pending removes the late-created ping session', async () => {
   let finish;
   const ui = await surface({ ping:true, pingStart:() => new Promise(resolve => { finish = resolve; }) });
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
   await flush();
   ui.elements['wireless-modal'].close();
@@ -621,7 +551,6 @@ test('IXC header shows PPPoE plan and safe router link, copying password only on
   const ui = await surface({ clipboard:{ writeText:async value => { copies.push(value); } },
     ixcLogins:[{ pppoe:'cliente.100', ip:'192.0.2.15', connectionPort:'8080', equipmentPassword:'router-secret',
       plan:{ download:'100M', upload:'50M' } }] });
-  ui.tabs[1].onclick(); await flush();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick(); await flush();
   assert.equal(ui.elements['wireless-client-name'].textContent, 'cliente.100');
   const plan = ui.elements['wireless-client-plan'];
@@ -639,7 +568,7 @@ test('IXC header shows PPPoE plan and safe router link, copying password only on
 });
 
 test('without IXC record the summary falls back to the radio name and shows no IP', async () => {
-  const ui = await surface(); ui.tabs[1].onclick(); await flush();
+  const ui = await surface();
   ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick(); await flush();
   assert.equal(ui.elements['wireless-client-name'].textContent, 'Cliente A');
   assert.equal(ui.elements['wireless-client-ip'].children[0].textContent, '—');
@@ -657,74 +586,10 @@ test('CCQ assessment uses 80 percent threshold and shows traffic assessment belo
     [{}, '—', 'Indisponível'],
   ]) {
     const ui = await surface({ wirelessClients:[{ 'mac-address':'AA', interface:'wlan1', ...fields }] });
-    ui.tabs[1].onclick(); await flush();
     ui.elements['wireless-clients'].children[0].children[0].children[0].children[0].onclick();
     const card = ui.elements['wireless-metrics'].children[0].children[2];
     assert.equal(card.children[1].textContent, value);
     assert.equal(card.children[2].textContent, status);
     if (status === 'Normal') assert.equal(Number(card.children[2].dataset.level), 0);
   }
-});
-
-
-test('interface monitor displays interface properties and operational state', async () => {
-  const ui = await surface();
-  const rows = ui.elements['interface-rows'].children[0].children;
-  rows[0].onclick(); await flush();
-  assert.equal(ui.elements['interface-type'].textContent, 'ether');
-  assert.equal(ui.elements['interface-mtu'].textContent, '1500');
-  assert.equal(ui.elements['interface-status'].textContent, 'UP');
-  assert.equal(ui.elements['interface-download'].textContent, '2,4 kbps');
-  assert.equal(ui.elements['interface-upload'].textContent, '1,2 kbps');
-  rows[1].onclick(); await flush();
-  assert.equal(ui.elements['interface-status'].textContent, 'DOWN');
-});
-
-test('invalid interface readings flag stale data and preserve the chart until recovery', async () => {
-  let rows = [{ 'rx-bits-per-second':'1000000000', 'tx-bits-per-second':'500' }];
-  const ui = await surface({ trafficRows:() => rows });
-  ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
-  const svg = ui.elements['traffic-chart'].children[0];
-  assert.equal(ui.elements['interface-download'].textContent, '1 Gbps');
-  assert.equal(ui.elements['interface-upload'].textContent, '500 bps');
-  const tick = async () => {
-    const [id, timer] = [...ui.timers].find(([, timer]) => timer.ms === 1000);
-    ui.timers.delete(id); ui.advance(1000); await timer.fn();
-  };
-  rows = [{ 'rx-bits-per-second':'', 'tx-bits-per-second':'-1' }];
-  await tick();
-  assert.match(ui.elements['interface-live-state'].textContent, /desatualizados/);
-  rows = [{ 'rx-bits-per-second':'0', 'tx-bits-per-second':'1000000' }];
-  await tick();
-  assert.equal(ui.elements['traffic-chart'].children[0], svg);
-  assert.equal(ui.elements['interface-download'].textContent, '0 bps');
-  assert.equal(ui.elements['interface-upload'].textContent, '1 Mbps');
-  assert.equal(ui.elements['interface-live-state'].textContent, '');
-});
-
-
-test('interface graph uses smooth lines, gradients and time-based inspection', async () => {
-  const ui = await surface();
-  ui.elements['interface-rows'].children[0].children[0].onclick(); await flush();
-  const svg = ui.elements['traffic-chart'].children[0];
-  const [id, timer] = [...ui.timers].find(([, entry]) => entry.ms === 1000);
-  ui.timers.delete(id); ui.advance(1000); await timer.fn();
-  assert.equal(svg.viewBox, '0 0 760 178');
-  const lines = svg.children.filter(node => node['stroke-width'] === 2);
-  assert.equal(lines.length, 2);
-  assert.equal(lines[0].stroke, 'var(--cyan)');
-  assert.equal(lines[1].stroke, 'var(--success)');
-  assert.ok(lines.every(line => line.d.includes('C')));
-  assert.ok(svg.children.some(node => node.fill === 'url(#interface-fill-rx)'));
-  svg.getBoundingClientRect = () => ({ left:0, width:760 });
-  svg.onmousemove({ clientX:250 });
-  const guide = svg.children.find(node => node.class === 'host-live-guide');
-  assert.equal(Math.round(guide.x1), 250);
-  assert.equal(guide.visibility, 'visible');
-  const tooltip = ui.elements['traffic-chart'].children[1];
-  assert.match(tooltip.children[0].children[0].children[0].textContent, /\d{2}\/\d{2}\/\d{4}.*\d{2}:\d{2}:\d{2}/);
-  assert.equal(tooltip.children[1].children[0].children[0].children[1].textContent, 'Download');
-  assert.equal(tooltip.children[1].children[0].children[1].textContent, '2,4 kbps');
-  svg.onmouseleave();
-  assert.equal(tooltip.hidden, true);
 });

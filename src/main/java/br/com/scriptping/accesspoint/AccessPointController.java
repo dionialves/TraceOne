@@ -63,6 +63,10 @@ public class AccessPointController {
         var snapshot = service.read(id, section, selectedInterface);
         return fresh(snapshot);
     }
+    @GetMapping("/api/ap/{id}/panel/latest") @ResponseBody
+    public ResponseEntity<?> panelLatest(@PathVariable String id) { return fresh(service.panelReadings(id)); }
+    @GetMapping("/api/ap/{id}/panel/wireless") @ResponseBody
+    public ResponseEntity<?> panelWireless(@PathVariable String id) { return fresh(service.panelWireless(id)); }
     @GetMapping("/api/ap/{id}/configuration") @ResponseBody
     public ResponseEntity<?> configuration(@PathVariable String id) { return fresh(service.configuration(id)); }
     @GetMapping("/api/ap/{id}/latest") @ResponseBody

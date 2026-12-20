@@ -102,6 +102,74 @@ public class AccessPointRepository {
             .stream().findFirst().orElse(new LatestReadings(null, null, null, null, null));
     }
 
+    public record RegisteredClient(String mac, String login) {}
+    public List<RegisteredClient> registeredClients(String id) {
+        return jdbc.query("""
+            SELECT provisional_mac, login FROM radio_client WHERE status_host = ?
+            ORDER BY login, provisional_mac
+            """, (rs, n) -> new RegisteredClient(rs.getString("provisional_mac"), rs.getString("login")), id);
+    }
+
+    /** Current AP membership comes from the client registration, not the old AP snapshot. */
+    public EquipmentProvider.Snapshot registeredWireless(String id) {
+        var rows = jdbc.<Map<String, String>>query("""
+            SELECT client.provisional_mac, client.login, client.status,
+                history.status AS history_status, history.observed_to, history.mac AS history_mac, history.data
+            FROM radio_client client
+            LEFT JOIN radio_collection history ON history.id = (
+                SELECT c.id FROM radio_collection c WHERE c.client_id = client.id AND c.host_id = ?
+                ORDER BY c.observed_to DESC, c.id DESC LIMIT 1
+            )
+            WHERE client.status_host = ?
+            ORDER BY client.login, client.provisional_mac
+            """, (rs, n) -> {
+                var row = new LinkedHashMap<String, String>();
+                row.put("mac-address", rs.getString("provisional_mac"));
+                put(row, "recorded-login", rs.getString("login"));
+                String status = Objects.requireNonNullElse(rs.getString("status"),
+                    Objects.requireNonNullElse(rs.getString("history_status"), ""));
+                row.put("connection-status", switch (status) {
+                    case "UP" -> "connected";
+                    case "DOWN" -> "disconnected";
+                    default -> "unknown";
+                });
+                put(row, "observed-at", rs.getString("observed_to"));
+                // Do not show measurements from a DOWN collection or a replaced radio.
+                String raw = rs.getString("data");
+                if (raw != null && !"DOWN".equals(status) && !"DOWN".equals(rs.getString("history_status"))
+                        && Objects.equals(rs.getString("provisional_mac"), rs.getString("history_mac"))) {
+                    try {
+                        var data = json.readTree(raw);
+                        for (String key : List.of("interface", "distance", "uptime", "radio-name", "ip-address"))
+                            put(row, key, data.path(key).asText(null));
+                        var metrics = data.path("metrics");
+                        for (String key : List.of("signal", "signal-to-noise", "tx-ccq", "tx-rate", "rx-rate")) {
+                            var mean = metrics.path(key).path("mean");
+                            if (mean.isNumber()) put(row, "avg-" + key, mean.asText());
+                        }
+                        var throughput = metrics.path("p-throughput").path("mean");
+                        if (throughput.isNumber()) put(row, "p-throughput", Double.toString(throughput.asDouble() * 1000));
+                        put(row, "signal-severity", data.path("signalSeverity").asText(null));
+                        var diagnosis = data.path("connectionDiagnosis");
+                        put(row, "quality-severity", diagnosis.path("severity").asText(null));
+                        put(row, "quality", diagnosis.path("label").asText(null));
+                        put(row, "quality-primary-reason", diagnosis.path("reason").asText(null));
+                        put(row, "quality-summary", diagnosis.path("summary").asText(null));
+                    } catch (JsonProcessingException e) {
+                        throw new IllegalStateException("Não foi possível ler o histórico do cliente rádio.", e);
+                    }
+                }
+                return row;
+            }, id, id);
+        long at = rows.stream().map(row -> row.get("observed-at")).filter(Objects::nonNull)
+            .mapToLong(Long::parseLong).max().orElse(0);
+        return new EquipmentProvider.Snapshot(at, rows, null);
+    }
+
+    private static void put(Map<String, String> row, String key, String value) {
+        if (value != null && !value.isBlank()) row.put(key, value);
+    }
+
     private EquipmentProvider.Snapshot snapshot(String raw, long at) {
         if (raw == null) return null;
         try {

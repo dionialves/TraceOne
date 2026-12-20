@@ -118,6 +118,63 @@ class AccessPointTests {
             .andExpect(jsonPath("$.measuredAt").value(125))
             .andExpect(jsonPath("$.rows").isEmpty());
     }
+    @Test void panelUsesRegisteredClientHistoryAndRetainsOfflineClientsDuringLiveReading() throws Exception {
+        service.define(List.of("42"));
+        service.save("42", valid);
+        String online = "AA:BB:CC:DD:EE:01", offline = "AA:BB:CC:DD:EE:02";
+        for (String[] client : List.of(new String[]{"one", online, "UP", "42"},
+                new String[]{"two", offline, "DOWN", "42"}, new String[]{"other", "AA:BB:CC:DD:EE:03", "UP", "43"})) {
+            db.update("INSERT INTO radio_client(id, provisional_mac, login, created_at, status, status_host) VALUES (?,?,?,?,?,?)",
+                client[0], client[1], client[0], 1L, client[2], client[3]);
+        }
+        db.update("""
+            INSERT INTO radio_collection(id, execution_id, client_id, host_id, mac, observed_from, observed_to, data, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, "old", "run1", "one", "42", online, 10L, 20L, """
+                {"metrics":{"signal":{"mean":-80}}}
+                """, "UP");
+        db.update("""
+            INSERT INTO radio_collection(id, execution_id, client_id, host_id, mac, observed_from, observed_to, data, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, "new", "run2", "one", "42", online, 30L, 40L, """
+                {"metrics":{"signal":{"mean":-60},"p-throughput":{"mean":10}}}
+                """, "UP");
+        db.update("""
+            INSERT INTO radio_collection(id, execution_id, client_id, host_id, mac, observed_from, observed_to, data, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, "down", "run2", "two", "42", offline, 40L, 40L, "{}", "DOWN");
+        clearInvocations(provider);
+        mvc.perform(get("/api/ap/42/panel/latest"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.wireless.rows.length()").value(2))
+            .andExpect(jsonPath("$.wireless.rows[0]['avg-signal']").value("-60"))
+            .andExpect(jsonPath("$.wireless.rows[0]['p-throughput']").value("10000.0"))
+            .andExpect(jsonPath("$.wireless.rows[1]['connection-status']").value("disconnected"))
+            .andExpect(jsonPath("$.wireless.rows[1]['avg-signal']").doesNotExist());
+        verifyNoInteractions(provider);
+        when(provider.read(host, "wireless", null)).thenReturn(new EquipmentProvider.Snapshot(50,
+            List.of(Map.of("mac-address", "aa-bb-cc-dd-ee-01", "avg-signal", "-55"),
+                Map.of("mac-address", "AA:BB:CC:DD:EE:04"),
+                Map.of("mac-address", online, "connection-status", "disconnected", "avg-signal", "-90"),
+                Map.of("mac-address", offline, "connection-status", "disconnected", "avg-signal", "-80"),
+                Map.of("mac-address", "AA:BB:CC:DD:EE:03", "connection-status", "disconnected")), null));
+        mvc.perform(get("/api/ap/42/panel/wireless"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.rows.length()").value(3))
+            .andExpect(jsonPath("$.rows[0]['recorded-login']").value("one"))
+            .andExpect(jsonPath("$.rows[0]['avg-signal']").value("-55"))
+            .andExpect(jsonPath("$.rows[2]['mac-address']").value(offline))
+            .andExpect(jsonPath("$.rows[2]['connection-status']").value("disconnected"))
+            .andExpect(jsonPath("$.rows[2]['avg-signal']").doesNotExist());
+        assertEquals(2, repository.all().getFirst().connectedClients());
+        assertEquals(3, db.queryForObject("SELECT COUNT(*) FROM radio_collection", Integer.class));
+        when(provider.read(host, "wireless", null)).thenReturn(new EquipmentProvider.Snapshot(60, List.of(), null));
+        mvc.perform(get("/api/ap/42/panel/wireless"))
+            .andExpect(jsonPath("$.rows.length()").value(2))
+            .andExpect(jsonPath("$.rows[0]['connection-status']").value("disconnected"))
+            .andExpect(jsonPath("$.rows[0]['avg-signal']").doesNotExist());
+    }
+
     @Test void opensSavedPanelWithoutEquipmentOrInventoryAccess() throws Exception {
         service.define(List.of("42"));
         service.save("42", valid);

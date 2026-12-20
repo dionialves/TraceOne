@@ -1,7 +1,5 @@
 .host-page { max-width:1500px; margin:auto; }
 .host-heading { display:flex; justify-content:space-between; align-items:center; gap:20px; flex-wrap:wrap; }
-.host-tabs { display:flex; gap:10px; flex-wrap:wrap; margin:24px 0; border-bottom:1px solid #344458; padding-bottom:14px; }
-.host-tabs button[aria-pressed=true] { background:#136981; color:white; }
 .host-page section { margin:20px 0; }
 .host-page .card { padding:22px; }
 .host-details { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; }
@@ -19,11 +17,6 @@
 .host-chart p,.host-note { font-size:.85rem; opacity:.75; }
 .host-page [hidden] { display:none !important; }
 
-.interface-table tbody tr { cursor:pointer; }
-.interface-table tbody tr:hover { background:#17384b; }
-.interface-table tbody tr:focus-visible { outline:2px solid var(--cyan); outline-offset:-2px; }
-.interface-table td { white-space:nowrap; }
-.interface-table td:first-child { color:var(--cyan); font-weight:600; }
 
 .host-page .availability-heading { margin-top:16px; }
 .host-page .metric-card { padding:20px; }
@@ -39,8 +32,6 @@
 .host-page .host-list-panel > p { color:#a8bdd0; font-size:12px; }
 .host-page .host-equipment-table { --data-table-min-width:1000px; }
 .host-page .host-equipment-table td:first-child { min-width:180px; color:#f1f5f9; font-weight:600; }
-.host-page .interface-table td:nth-child(n+6),.host-page .interface-table th:nth-child(n+6) { text-align:right; font-variant-numeric:tabular-nums; }
-.host-page .interface-table td:nth-child(2),.host-page .interface-table td:nth-child(5) { color:#94a3b8; }
 .host-page .wireless-table td:nth-child(n+3) { font-variant-numeric:tabular-nums; }
 .host-page .wireless-table td:first-child button:hover { color:#06b6d4; }
 .host-page .host-list-panel .host-heading { margin-bottom:14px; }
@@ -87,8 +78,7 @@
 .host-page #resource-details div { padding:12px; border-radius:6px; background:#0b2637; border-color:#164253; }
 .host-page #resource-details dt { font-size:10px; margin-bottom:6px; }
 .host-page #resource-details dd { font-size:13px; font-weight:600; white-space:normal; }
-.host-tabs { margin:14px 0 8px; padding-bottom:8px; border-color:#164253; }
-.host-page .host-list-panel { margin-top:0; padding:14px; }
+.host-page .host-list-panel { margin-top:24px; padding:14px; }
 .host-page .hosts-toolbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
 
 .host-page .wireless-table tbody td.signal-cell {
@@ -104,9 +94,6 @@
   .host-hero { align-items:stretch; flex-direction:column; gap:8px; }
 }
 .host-page .host-heading { margin:12px 0; padding:0; }
-.host-page .interface-type-icon { display:inline-block; float:left; width:18px; height:18px; min-height:0; margin-right:8px; }
-.interface-table tr[data-running=true] td:nth-child(3)::before,.interface-table tr[data-running=false] td:nth-child(3)::before { content:''; display:inline-block; width:7px; height:7px; margin-right:7px; border-radius:50%; background:#34d399; }
-.interface-table tr[data-running=false] td:nth-child(3)::before { background:#94a3b8; }
 .host-page .metric-icon { border-radius:50%; }
 .host-page .wireless-table tr[data-quality="3"] td { background:#f8717112; }
 .host-page .wireless-table tr[data-quality="2"] td { background:#fb923c0b; }
@@ -235,35 +222,27 @@
   .wireless-middle > section { display:block; }
 }
 
-#interface-modal-title { overflow-wrap:anywhere; }
-#interface-info-title, #interface-traffic-title { margin-top:0; }
-#interface-details, .interface-legend {
+.interface-legend {
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
   gap:10px 16px;
   margin:0;
   font-size:13px;
 }
-#interface-details dt { color:var(--muted); }
-#interface-details dd, .interface-legend dd { margin:2px 0 0; font-weight:600; }
-#interface-type { overflow-wrap:anywhere; }
-#interface-mac { white-space:nowrap; font-variant-numeric:tabular-nums; }
-#interface-status[data-state="UP"], .interface-legend > div:last-child dt { color:var(--success); }
-#interface-status[data-state="DOWN"] { color:var(--error); }
+.interface-legend dd { margin:2px 0 0; font-weight:600; }
+.interface-legend > div:last-child dt { color:var(--success); }
 .interface-legend > div:first-child dt { color:var(--cyan); }
 .host-live-chart { position:relative; min-width:0; margin-top:8px; }
 .host-live-chart > svg { display:block; width:100%; height:178px; }
 .host-live-chart text { fill:var(--muted); font-size:10px; }
 .host-live-grid { stroke:var(--border); }
 .host-live-guide { stroke:var(--muted); pointer-events:none; }
-#interface-live-state { color:var(--muted); font-size:12px; margin:4px 0 0; }
-#interface-live-state:empty { display:none; }
-@media(max-width:360px) {
-  #interface-details { grid-template-columns:minmax(9.5rem,1fr) minmax(0,1fr); }
-}
 
 /* Live values never participate in wireless column sizing. */
 .host-page .host-equipment-table.wireless-table { width:100%; min-width:1350px; table-layout:fixed; }
 .host-page .wireless-table th,.host-page .wireless-table td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .host-page .wireless-table td:first-child { min-width:0; }
 .host-page .wireless-table td:first-child button { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+.host-page .wireless-table tbody tr td[data-state="connected"] { color:var(--success); font-weight:600; }
+.host-page .wireless-table tbody tr td[data-state="disconnected"] { color:var(--error); font-weight:600; }

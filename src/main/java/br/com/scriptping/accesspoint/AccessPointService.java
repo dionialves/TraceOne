@@ -114,6 +114,55 @@ public class AccessPointService {
         return repository.latestReadings(id);
     }
 
+    public AccessPointRepository.LatestReadings panelReadings(String id) {
+        var saved = latestReadings(id);
+        return new AccessPointRepository.LatestReadings(saved.overview(), null,
+            repository.registeredWireless(id), saved.model(), saved.connectedClients());
+    }
+
+    public EquipmentProvider.Snapshot panelWireless(String id) {
+        var live = read(id, "wireless", null);
+        if (live.warning() != null && !live.warning().isBlank()) return live;
+        var registered = new LinkedHashMap<String, AccessPointRepository.RegisteredClient>();
+        for (var client : repository.registeredClients(id)) registered.put(macKey(client.mac()), client);
+        var observed = new LinkedHashMap<String, Map<String, String>>();
+        for (var row : live.rows()) {
+            String key = macKey(row.get("mac-address"));
+            // Prefer a current registration to a stale disconnected row for the same radio.
+            observed.merge(key, row, (first, next) -> "disconnected".equals(first.get("connection-status")) ? next : first);
+        }
+        var rows = new ArrayList<Map<String, String>>();
+        for (var reading : observed.values()) {
+            var saved = registered.remove(macKey(reading.get("mac-address")));
+            String mac = saved == null ? reading.get("mac-address") : saved.mac();
+            if ("disconnected".equals(reading.get("connection-status"))) {
+                // The provider can retain old measurements for a recently disconnected radio.
+                if (saved != null) rows.add(disconnectedRow(mac, saved.login(), live.measuredAt()));
+                continue;
+            }
+            var row = new LinkedHashMap<>(reading);
+            row.put("mac-address", mac);
+            if (saved != null && saved.login() != null) row.put("recorded-login", saved.login());
+            row.put("observed-at", Long.toString(live.measuredAt()));
+            rows.add(row);
+        }
+        for (var saved : registered.values()) rows.add(disconnectedRow(saved.mac(), saved.login(), live.measuredAt()));
+        return new EquipmentProvider.Snapshot(live.measuredAt(), rows, null);
+    }
+
+    private static Map<String, String> disconnectedRow(String mac, String login, long at) {
+        var row = new LinkedHashMap<String, String>();
+        row.put("mac-address", mac);
+        if (login != null) row.put("recorded-login", login);
+        row.put("connection-status", "disconnected");
+        row.put("observed-at", Long.toString(at));
+        return row;
+    }
+
+    private static String macKey(String mac) {
+        return Objects.requireNonNullElse(mac, "").replaceAll("[:.\\-]", "").toUpperCase(Locale.ROOT);
+    }
+
     public EquipmentProvider.Snapshot read(String id, String section, String selectedInterface) {
         return read(id, section, selectedInterface, true);
     }
