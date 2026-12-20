@@ -84,14 +84,17 @@ test('ICMP distinguishes no test from partial data and retains real zero values'
   assert.ok(loss.unavailable.includes('Latência'));
 });
 
-test('host group selection combines with client and connection and accepts any selected membership', () => {
-  const a = { ...client('a', 0, -60, 'ap1'), groups: [{ id: 'g1', name: 'Norte' }, { id: 'g2', name: 'Rádio' }] };
-  const b = { ...client('b', 0, -60, 'ap2'), groups: [{ id: 'g3', name: 'Sul' }] };
-  const c = client('c', 0, -60, 'ap1');
-  assert.deepEqual(filterClients([a,b,c], new Set(), new Set(), new Set(['g2','g3'])).map(c => c.id), ['a','b']);
-  assert.deepEqual(filterClients([a,b,c], new Set(['a','b']), new Set(['normal']), new Set(['g2'])).map(c => c.id), ['a']);
-  assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set(['g4'])).length, 0);
-  assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set()).length, 3);
+test('host selection combines with client, connection and operational status by AP ID', () => {
+  const a = client('a', 0, -60, 'ap1');
+  const b = client('b', 0, -60, 'ap2');
+  const c = { ...client('c', null, null, 'ap1'), status: 'DOWN' };
+  const d = { id:'d', login:'d' };
+  const rows = [a,b,c,d];
+  assert.deepEqual(filterClients(rows, new Set(), new Set(), new Set(['ap1','ap2'])).map(c => c.id), ['a','b','c']);
+  assert.deepEqual(filterClients(rows, new Set(['a','b']), new Set(['normal']), new Set(['ap1'])).map(c => c.id), ['a']);
+  assert.deepEqual(filterClients(rows, new Set(), new Set(), new Set(['ap1']), null, new Set(), new Set(['DOWN'])), [c]);
+  assert.equal(filterClients(rows, new Set(), new Set(), new Set(['ap3'])).length, 0);
+  assert.equal(filterClients(rows, new Set(), new Set(), new Set()).length, 4);
 });
 
 test('operational status is distinct from wireless diagnosis and can be filtered', () => {
@@ -149,12 +152,13 @@ async function radioPageFixture({ admin, erp }) {
   const login = erp ? group('radio-login', ['linked', 'unlinked']) : null;
   const rows = [
     { ...client('alice', 0, -62), status: 'UP' },
-    { ...client('bob', 3, -85), status: 'DOWN' },
+    { ...client('bob', 3, -85, 'ap2'), status: 'DOWN' },
     { ...client('carol', null, null), status: null },
   ];
   const history = [{ ...collection, status: 'UP', data: { ...collection.data, signalSeverity: 2, connectionSeverity: 2 } }];
   const historyRequests = [];
   let sortHistory;
+  const pickerChanges = new Map();
   const context = {
     URLSearchParams,
     document: {
@@ -172,18 +176,18 @@ async function radioPageFixture({ admin, erp }) {
     TablePagination: { render() {} },
     TableSort: { bind(id, callback) { sortHistory = callback; } },
     TableState: { loading() {}, done() {}, error(id, message) { throw new Error(message); } },
-    setupMultiPicker: () => ({ dispose() {} }),
+    setupMultiPicker: (kind, select, label, change) => { pickerChanges.set(kind, change); return { dispose() {} }; },
     HostMenu: { attach() {} },
   };
   context.window = context;
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/radio-clients.js', 'utf8'), context);
   await new Promise(resolve => setImmediate(resolve));
-  return { body: node('radio-rows'), status, login, rows, node, historyRequests, sortHistory };
+  return { body: node('radio-rows'), status, login, rows, node, historyRequests, sortHistory, pickerChanges };
 }
 
 for (const options of [{ admin: false, erp: false }, { admin: true, erp: true }]) {
   test('compact radio table and online/offline icon filtering (admin=' + options.admin + ', ERP=' + options.erp + ')', async () => {
-    const { body, status, node } = await radioPageFixture(options);
+    const { body, status, node, pickerChanges } = await radioPageFixture(options);
     assert.equal(body.children.length, 3);
     const apIndex = 1 + Number(options.admin) + Number(options.erp);
     assert.equal(body.children[0].children.length, 8 + Number(options.admin) + Number(options.erp));
@@ -192,6 +196,16 @@ for (const options of [{ admin: false, erp: false }, { admin: true, erp: true }]
     assert.equal(body.children[0].children[apIndex + 2].textContent, '-62 dBm');
     assert.equal(body.children[0].children[apIndex + 2].children.length, 0);
     assert.equal(body.children[0].children[apIndex + 2].dataset.connection, 'normal');
+
+    const hosts = node('incident-radio-host').children;
+    assert.deepEqual(hosts.map(option => option.value), ['ap1', 'ap2']);
+    hosts[1].selected = true;
+    pickerChanges.get('radio-host')();
+    assert.equal(body.children.length, 1);
+    assert.equal(body.children[0].children[apIndex].children[0].textContent, 'ap2');
+    hosts[1].selected = false;
+    pickerChanges.get('radio-host')();
+    assert.equal(body.children.length, 3);
 
     status.buttons[1].handlers.click();
     assert.equal(body.children.length, 1);

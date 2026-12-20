@@ -73,7 +73,7 @@
     if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1;
     return direction * (typeof left === 'number' ? left - right : String(left).localeCompare(String(right), 'pt-BR', { numeric:true, sensitivity:'base' }));
   }
-  function filterClients(clients, selectedClients, statuses, groups = new Set(), loginStatus = null, macs = new Set(), operational = new Set()) {
+  function filterClients(clients, selectedClients, statuses, hosts = new Set(), loginStatus = null, macs = new Set(), operational = new Set()) {
     return clients.filter(client => {
       const values = tableValues(client);
       return (!selectedClients.size || selectedClients.has(client.id))
@@ -81,7 +81,7 @@
         && (!operational.size || operational.has(values.operational))
         && (!macs.size || macs.has(values.mac))
         && (!loginStatus || Boolean(client.login) === (loginStatus === 'linked'))
-        && (!groups.size || (client.groups || []).some(group => groups.has(group.id)));
+        && (!hosts.size || hosts.has(values.apId));
     });
   }
   if (typeof module !== 'undefined') module.exports = { format, tableValues, compareClients, filterClients, overviewFields, historyValues, collectionFields, paginateClients, observationPeriod, icmpDetails };
@@ -132,8 +132,12 @@
     pickers.set(kind, window.setupMultiPicker('radio-' + kind, select, allLabel, () => { clientPage = 1; render(); }, { allText:allLabel, selectedLabel, preserveSelection:true }));
   }
   function setupFilters() {
-    const groups = new Map(clients.flatMap(client => (client.groups || []).map(group => [group.id, group.name])));
-    setupPicker('group', [...groups].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), 'Todos os grupos de hosts', 'grupos selecionados');
+    const hosts = new Map();
+    for (const client of clients) {
+      const { apId, ap } = tableValues(client);
+      if (apId) hosts.set(apId, ap || apId);
+    }
+    setupPicker('host', [...hosts].sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')), 'Todos os hosts', 'hosts selecionados');
     setupPicker('client', clients.map(c => [c.id, c.login || c.provisional_mac || c.lastSeen?.mac || '-']), 'Todos os clientes', 'clientes selecionados');
     if (macColumn) {
       const macs = [...new Set(clients.map(client => tableValues(client).mac))].filter(mac => mac !== '-').sort();
@@ -198,7 +202,7 @@
     const macs = macColumn ? marked('mac') : new Set();
     const operational = operationalFilter.value === 'all' ? new Set() : new Set([operationalFilter.value]);
     const loginStatus = loginFilter?.value === 'all' ? null : loginFilter?.value;
-    const visible = filterClients(clients, marked('client'), marked('status'), marked('group'), loginStatus, macs, operational)
+    const visible = filterClients(clients, marked('client'), marked('status'), marked('host'), loginStatus, macs, operational)
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
     clientRows.replaceChildren(...pagination.rows.map(client => {
