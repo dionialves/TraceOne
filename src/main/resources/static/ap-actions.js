@@ -24,7 +24,7 @@
   }
 
   window.HostMenu.attach(trigger, trigger.parentElement, {
-    hostId, ip: managementIp, insidePanel: true, onApLatency: () => window.ApLatency.open()
+    hostId, ip: managementIp, insidePanel: true, onApLatency: () => window.ApLatency.open(),
+    onDelete: canDeleteAp === 'true' ? deleteAp : undefined
   });
-  if (canDeleteAp === 'true') document.getElementById('ap-delete')?.addEventListener('click', deleteAp);
 })();

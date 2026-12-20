@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 for (const isAdmin of [false, true]) {
-  test(`the AP uses the unified host menu and separate panel actions (delete permission admin=${isAdmin})`, async () => {
+  test(`the AP uses the unified host menu with delete as the final action (delete permission admin=${isAdmin})`, async () => {
     class Element {
       constructor() { this.children = []; this.handlers = {}; this.style = {}; }
       classList = new Set();
@@ -19,13 +19,12 @@ for (const isAdmin of [false, true]) {
     const trigger = new Element();
     trigger.tagName = 'BUTTON';
     trigger.parentElement = new Element();
-    const deleteButton = new Element();
     let latencyOpened = false;
     let confirmed = false, redirect;
     const requests = [];
     const context = {
       document: {
-        getElementById: id => ({ 'ap-settings': trigger, 'ap-delete': isAdmin ? deleteButton : null })[id],
+        getElementById: id => ({ 'ap-settings': trigger })[id],
         querySelector: () => ({ dataset:{
           hostId:'42', managementIp:'192.0.2.1', manufacturer:'Ubiquiti', canDeleteAp:String(isAdmin),
         } }),
@@ -64,11 +63,13 @@ for (const isAdmin of [false, true]) {
     assert.equal(host.children[7].children[0].textContent, 'Executar avaliação de latência');
     host.children[7].handlers.click();
     assert.equal(latencyOpened, true);
-    const remove = deleteButton;
+    const remove = host.children.find(item => item.children[0]?.textContent === 'Excluir');
     if (!isAdmin) {
-      assert.equal(remove.handlers.click, undefined);
+      assert.equal(remove, undefined);
       return;
     }
+    assert.equal(remove, host.children.at(-1));
+    assert.ok(remove.classList.has('equipment-action-danger'));
     remove.handlers.click();
     assert.equal(requests.length, 0);
     confirmed = true;

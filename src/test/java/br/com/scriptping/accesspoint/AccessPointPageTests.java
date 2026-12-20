@@ -49,7 +49,7 @@ class AccessPointPageTests {
             .andExpect(content().string(containsString("/ap-actions.js")))
             .andExpect(content().string(containsString("/host-menu.js")))
             .andExpect(content().string(not(containsString("id=\"ap-evaluate-latency\""))))
-            .andExpect(content().string(containsString("id=\"ap-delete\"")))
+            .andExpect(content().string(not(containsString("id=\"ap-delete\""))))
             .andExpect(content().string(not(containsString("id=\"ap-settings-menu\""))));
     }
 

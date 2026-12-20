@@ -363,20 +363,21 @@
     const openRefresh = refreshDialog ? () => {
       if (!refreshDialog.open) refreshDialog.showModal();
     } : undefined;
-    window.HostMenu.attach(oltActions, oltActions.parentElement, { hostId, ip: managementIp, insidePanel: true, onOltRefresh: openRefresh });
-    if (openRefresh && window.location.hash === '#atualizar-olt') {
-      // Consume the navigation intent so a reload after the scan does not reopen the dialog.
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
-      openRefresh();
-    }
-    document.getElementById('olt-delete')?.addEventListener('click', () => {
-      if (!deleteForm) return;
+    const deleteOlt = deleteForm ? () => {
       const { deleteBlockedMessage, confirmMessage } = deleteForm.dataset;
       if (deleteBlockedMessage) {
         window.notify(deleteBlockedMessage, 'error');
         return;
       }
       if (window.confirm(confirmMessage)) deleteForm.requestSubmit();
+    } : undefined;
+    window.HostMenu.attach(oltActions, oltActions.parentElement, {
+      hostId, ip: managementIp, insidePanel: true, onOltRefresh: openRefresh, onDelete: deleteOlt
     });
+    if (openRefresh && window.location.hash === '#atualizar-olt') {
+      // Consume the navigation intent so a reload after the scan does not reopen the dialog.
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      openRefresh();
+    }
   }
 })();

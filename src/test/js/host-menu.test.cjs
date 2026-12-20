@@ -13,10 +13,14 @@ function surface() {
     hidePopover() { this.open = false; }
     focus() { this.focused = true; }
   }
-  const context = { document: { createElement: () => new Element() }, innerWidth: 1000, innerHeight: 700, URL, location: {} };
+  const handlers = {};
+  const context = { document: {
+    createElement: () => new Element(),
+    addEventListener(type, callback, options) { handlers[type] = { callback, options }; }
+  }, innerWidth: 1000, innerHeight: 700, URL, location: {} };
   context.window = context;
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
-  return { context, api: context.HostMenu, link: new Element(), container: new Element() };
+  return { context, api: context.HostMenu, link: new Element(), container: new Element(), handlers };
 }
 test('host menu offers access actions and launches WinBox only on explicit action', () => {
   const { api, link, container } = surface();
@@ -240,4 +244,82 @@ test('the equipment panel menu hides Painel and retains its specific action', as
     assert.deepEqual(host.children.slice(1).filter(item => !item.hidden).map(item => item.children[0].textContent).slice(-3),
       ['Grupo', label, 'Configurações']);
   }
+});
+
+test('Excluir is the last host action only inside an authorized equipment panel', () => {
+  for (const [insidePanel, admin, callback, groupId] of [
+    [true, true, true], [false, true, true], [true, false, true],
+    [true, true, false], [true, true, true, 'group']
+  ]) {
+    const { context, api, link, container } = surface();
+    context.document.querySelector = () => ({ content: String(admin) });
+    let deleted = 0;
+    api.attach(link, container, {
+      hostId: '42', groupId, insidePanel, onDelete: callback ? () => deleted++ : undefined
+    });
+    const menu = container.children[0];
+    const items = menu.children.flatMap(section => section.children.slice(1));
+    const remove = items.find(item => item.children[0].textContent === 'Excluir');
+    if (insidePanel && admin && callback && !groupId) {
+      assert.equal(remove, items.at(-1));
+      assert.match(remove.className, /equipment-action-danger/);
+      menu.listeners.keydown({ key: 'End', preventDefault() {} });
+      assert.equal(remove.focused, true);
+      remove.listeners.click();
+      assert.equal(deleted, 1);
+      assert.equal(menu.open, false);
+    } else {
+      assert.equal(remove, undefined);
+      assert.equal(deleted, 0);
+    }
+  }
+});
+
+test('every open host or group menu blocks background scrolling until its native popover closes', () => {
+  for (const config of [
+    { hostId: '42' }, { groupId: '9' },
+    { hostId: '42', insidePanel: true, onDelete() {} }
+  ]) {
+    const { context, api, link, container, handlers } = surface();
+    let activeMenu;
+    context.document.querySelector = selector => selector === '.host-action-menu:popover-open'
+      ? (activeMenu?.open ? activeMenu : null) : null;
+    api.attach(link, container, config);
+    const menu = container.children[0];
+    const inside = {};
+    const outside = {};
+    menu.contains = target => target === inside;
+
+    function dispatch(type, target, key) {
+      let prevented = false, stopped = false;
+      handlers[type].callback({
+        target, key,
+        preventDefault() { prevented = true; },
+        stopPropagation() { stopped = true; }
+      });
+      return [prevented, stopped];
+    }
+    assert.equal(handlers.wheel.options.capture, true);
+    assert.equal(handlers.wheel.options.passive, false);
+    assert.equal(handlers.touchmove.options.passive, false);
+    assert.deepEqual(dispatch('wheel', outside), [false, false]);
+    activeMenu = menu;
+    link.listeners.click({ preventDefault() {} });
+    for (const [type, key] of [['wheel'], ['touchmove'], ['keydown', 'PageDown'], ['keydown', 'ArrowUp']]) {
+      assert.deepEqual(dispatch(type, outside, key), [true, true]);
+      assert.deepEqual(dispatch(type, inside, key), [false, false]);
+    }
+    assert.deepEqual(dispatch('keydown', outside, 'Escape'), [false, false]);
+    menu.hidePopover(); // Native dismissal, including a click outside.
+    assert.deepEqual(dispatch('wheel', outside), [false, false]);
+    link.listeners.click({ preventDefault() {} });
+    activeMenu = null; // A redraw can remove the open popover from the DOM.
+    assert.deepEqual(dispatch('touchmove', outside), [false, false]);
+  }
+});
+
+test('the shared stylesheet locks the document only during an open menu and contains internal scrolling', () => {
+  const css = fs.readFileSync('src/main/resources/static/host-menu.css', 'utf8');
+  assert.match(css, /html:has\(\.host-action-menu:popover-open\),\s*body:has\(\.host-action-menu:popover-open\)\s*\{\s*overflow:hidden/);
+  assert.match(css, /\.host-action-menu\s*\{\s*overscroll-behavior:contain/);
 });

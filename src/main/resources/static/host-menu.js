@@ -1,5 +1,23 @@
 /* Shared host actions, using the native popover for dismissal and focus handling. */
 window.HostMenu = (() => {
+  // Query the native popover state so outside clicks, Escape and removed menus
+  // release the scroll lock automatically, including during a map redraw.
+  function blockBackgroundScroll(event) {
+    const menu = document.querySelector('.host-action-menu:popover-open');
+    if (!menu || menu.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  const scrollKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'PageUp', 'PageDown', 'Home', 'End', ' ']);
+  for (const type of ['wheel', 'touchmove']) {
+    document.addEventListener?.(type, blockBackgroundScroll, { capture: true, passive: false });
+  }
+  document.addEventListener?.('keydown', event => {
+    if (scrollKeys.has(event.key)) blockBackgroundScroll(event);
+  }, { capture: true });
+
   function winboxUrl(ip) {
     const address = String(ip || '').trim();
     // Inventory values must remain an address, never URL credentials, paths or parameters.
@@ -45,7 +63,7 @@ window.HostMenu = (() => {
 
   function attach(link, container, {
     ip, groupUrl, fallbackUrl = groupUrl, hostId, groupId, canConfigure = true, onSubmap, onOpen,
-    availabilityUrl, groupDetailsUrl, onOltRefresh, onApLatency, insidePanel = false
+    availabilityUrl, groupDetailsUrl, onOltRefresh, onApLatency, onDelete, insidePanel = false
   } = {}) {
     const menu = document.createElement('div');
     menu.className = 'host-action-menu equipment-action-menu';
@@ -76,6 +94,7 @@ window.HostMenu = (() => {
       activity: '<use href="/icons.svg#activity"></use>',
       alert: '<use href="/icons.svg#alert"></use>',
       refresh: '<use href="/icons.svg#refresh"></use>',
+      trash: '<use href="/icons.svg#trash"></use>',
       pulse: '<path d="M2 12h5l3-9 4 18 3-9h5"/>'
     };
     function action(group, label, href, icon, handler) {
@@ -155,6 +174,9 @@ window.HostMenu = (() => {
       if (!isAdmin) refresh.title = 'Apenas administradores podem atualizar OLTs.';
       const settings = action(host, 'Configurações', null, 'settings', () => window.HostConfiguration.open(hostId, link));
       settings.disabled = !hostId || !canConfigure || !isAdmin;
+      if (insidePanel && isAdmin && hostId && typeof onDelete === 'function') {
+        action(host, 'Excluir', null, 'trash', onDelete).classList.add('equipment-action-danger');
+      }
       let pending;
       refreshPanel = () => {
         if (!hostId || pending) return;

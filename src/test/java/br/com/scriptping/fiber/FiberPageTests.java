@@ -63,7 +63,7 @@ class FiberPageTests {
             .andExpect(content().string(containsString("Datacom · OLT")))
             .andExpect(content().string(containsString("id=\"olt-actions\"")))
             .andExpect(content().string(not(containsString("id=\"olt-refresh-open\""))))
-            .andExpect(content().string(containsString("id=\"olt-delete\"")))
+            .andExpect(content().string(not(containsString("id=\"olt-delete\""))))
             .andExpect(content().string(not(containsString("Nome do equipamento"))))
             .andExpect(content().string(not(containsString("sysDescr"))))
             .andExpect(content().string(containsString("/api/hosts/42/availability?minutes=1440")))
