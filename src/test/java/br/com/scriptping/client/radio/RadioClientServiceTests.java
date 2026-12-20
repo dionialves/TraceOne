@@ -150,6 +150,94 @@ class RadioClientServiceTests {
         });
     }
 
+    private RadioCollection.Batch scan(String execution, long at, String mac, String login,
+            Set<String> active, List<IxcClient.Login> directory) {
+        var samples = mac == null ? List.<RadioCollection.Sample>of() : List.of(new RadioCollection.Sample(at,
+            mac, Map.of("mac-address", mac, "signal", "-60"), login == null ? List.of() : List.of(login)));
+        return new RadioCollection.Batch(execution, host.id(), host.name(), at + 1, samples, samples, List.of(),
+            new EquipmentProvider.Snapshot(at, samples.stream().map(RadioCollection.Sample::raw).toList(), null),
+            active != null, active, directory);
+    }
+
+    private IxcClient.Login login(String mac, String name) throws Exception {
+        var constructor = IxcClient.Login.class.getDeclaredConstructor(com.fasterxml.jackson.databind.JsonNode.class, String.class);
+        constructor.setAccessible(true);
+        return constructor.newInstance(new ObjectMapper().createObjectNode().put("login", name), mac);
+    }
+
+    @Test void equipmentReplacementJoinsHistoryAndSurvivesSchemaRestart() throws Exception {
+        String replacement = "AA:BB:CC:DD:EE:01";
+        service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), List.of(login(MAC, "alice"))));
+        String id = service.list().getFirst().get("id").toString();
+        service.persistCollection(scan("second", 200, replacement, "alice", Set.of("alice"), List.of(login(replacement, "alice"))));
+        var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(db.getDataSource());
+        assertThat(service.list()).singleElement().satisfies(client -> {
+            assertThat(client).containsEntry("id", id).containsEntry("login", "alice")
+                .containsEntry("provisional_mac", replacement).containsEntry("status", "UP");
+            assertThat(service.history(id, 0)).extracting(row -> row.get("mac")).containsExactly(replacement, MAC);
+        });
+    }
+
+    @Test void emptyWirelessMarksKnownClientDownAndExpiredLoginIsRemovedEvenOffline() throws Exception {
+        service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), List.of(login(MAC, "alice"))));
+        String id = service.list().getFirst().get("id").toString();
+        service.persistCollection(scan("empty", 200, null, null, null, List.of()));
+        assertThat(service.list().getFirst()).containsEntry("login", "alice").containsEntry("status", "DOWN");
+        service.persistCollection(scan("expired", 300, null, null, Set.of(), List.of()));
+        assertThat(service.list().getFirst()).containsEntry("login", null).containsEntry("status", "DOWN");
+        assertThat(service.historyCount(id)).isEqualTo(1);
+        service.persistCollection(scan("back", 400, MAC, null, Set.of(), List.of()));
+        assertThat(service.list().getFirst()).containsEntry("status", "UP");
+    }
+
+    @Test void offlineClientCanBecomeLinkedWithoutNewWirelessHistory() throws Exception {
+        service.persistCollection(scan("first", 100, MAC, null, Set.of(), List.of()));
+        service.persistCollection(scan("empty", 200, null, null, Set.of("alice"), List.of(login(MAC, "alice"))));
+        assertThat(service.list().getFirst()).containsEntry("login", "alice").containsEntry("status", "DOWN");
+    }
+
+    @Test void clientMovingBetweenApsIsNotMarkedDownByTheFormerAp() throws Exception {
+        var other = new Host("other", "Other AP", "192.0.2.2", List.of());
+        aps.add(other);
+        when(inventory.hosts()).thenReturn(List.of(host, other));
+        var directory = List.of(login(MAC, "alice"));
+        service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), directory));
+        var batch = scan("move", 200, MAC, "alice", Set.of("alice"), directory);
+        service.persistCollection(new RadioCollection.Batch(batch.id(), other.id(), other.name(), batch.touchedAt(),
+            batch.discovered(), batch.samples(), batch.tests(), batch.snapshot(), true, batch.activeLogins(), directory));
+        service.persistCollection(scan("old-ap-empty", 300, null, null, Set.of("alice"), directory));
+        assertThat(service.list()).singleElement().satisfies(client -> {
+            assertThat(client).containsEntry("status", "UP").containsEntry("status_host", other.id());
+            assertThat(service.historyCount(client.get("id").toString())).isEqualTo(2);
+        });
+    }
+
+    @Test void inventoryOnlyRefreshDoesNotReplaceExistingHistoricalMeasurements() throws Exception {
+        var directory = List.of(login(MAC, "alice"));
+        service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), directory));
+        var batch = scan("fallback", 200, MAC, "alice", Set.of("alice"), directory);
+        service.persistInventory(batch);
+        var client = service.list().getFirst();
+        assertThat(client).containsEntry("status", "UP");
+        assertThat(service.historyCount(client.get("id").toString())).isEqualTo(1);
+    }
+
+    @Test void migrationMergesPreviouslyDuplicatedLoginsWithoutDroppingHistory() throws Exception {
+        String replacement = "AA:BB:CC:DD:EE:01";
+        service.persistCollection(scan("first", 100, MAC, "alice", Set.of("alice"), List.of(login(MAC, "alice"))));
+        service.persistCollection(scan("second", 200, replacement, null, null, List.of()));
+        db.execute("DROP INDEX idx_radio_client_unique_login");
+        db.update("UPDATE radio_client SET login = 'alice'");
+        var schema = new ResourceDatabasePopulator(new ClassPathResource("schema.sql"));
+        schema.execute(db.getDataSource());
+        schema.execute(db.getDataSource());
+        assertThat(service.list()).singleElement().satisfies(client -> {
+            assertThat(client).containsEntry("provisional_mac", replacement);
+            assertThat(service.historyCount(client.get("id").toString())).isEqualTo(2);
+        });
+    }
+
     @Test void historyIsPaginatedAndFilteredByVisibleApAndRemovedWithClient() {
         for (int i = 1; i <= 11; i++) service.persistCollection(batch("execution-" + i, i * 5000L, "alice"));
         String client = service.list().getFirst().get("id").toString();

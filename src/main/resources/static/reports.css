@@ -312,3 +312,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.offline-onu-table {
+  --data-table-min-width: 800px;
+}
+
+.offline-onu-table col:nth-child(1) { width: 22%; }
+.offline-onu-table col:nth-child(2) { width: 17%; }
+.offline-onu-table col:nth-child(3) { width: 12%; }
+.offline-onu-table col:nth-child(4) { width: 19%; }
+.offline-onu-table col:nth-child(5) { width: 11%; }
+.offline-onu-table col:nth-child(6) { width: 19%; }
+
+.offline-onu-table :is(th, td) {
+  padding-inline: 8px;
+}
+
+.offline-onu-table :is(th, td):nth-child(5) {
+  text-align: center;
+}

@@ -145,6 +145,45 @@ public class IxcClient {
         return !url.isBlank() && !token.isBlank();
     }
 
+    public record RadioLogins(List<Login> logins, Set<String> activeLogins) {}
+
+    /** Complete active-login directory, including accounts without a usable MAC. */
+    public RadioLogins findActiveRadioLogins() {
+        if (!configured()) throw unavailable();
+        var logins = new ArrayList<Login>();
+        var names = new HashSet<String>();
+        try {
+            int received = 0, expected = -1;
+            for (int page = 1; ; page++) {
+                var root = listPage("radusuarios", Map.of(
+                    "qtype", "radusuarios.ativo", "query", "S", "oper", "=",
+                    "page", Integer.toString(page), "rp", "1000",
+                    "sortname", "radusuarios.id", "sortorder", "asc"));
+                int total = root.path("total").asInt();
+                if (page == 1) expected = total;
+                if (total != expected) throw unavailable();
+                var records = root.path("registros");
+                for (var row : records) {
+                    String active = row.path("ativo").asText().strip();
+                    if ("N".equalsIgnoreCase(active)) continue;
+                    if (!"S".equalsIgnoreCase(active)) throw unavailable();
+                    String name = row.path("login").asText().strip();
+                    if (name.isEmpty()) throw unavailable();
+                    names.add(name);
+                    try { logins.add(new Login(row, normalizeMac(row.path("mac").asText()))); }
+                    catch (ResponseStatusException invalidMac) { /* Active name still matters. */ }
+                }
+                received += records.size();
+                if (received > expected) throw unavailable();
+                if (received == expected) break;
+                if (page >= 100 || records.isEmpty()) throw unavailable();
+            }
+            return new RadioLogins(List.copyOf(logins), Set.copyOf(names));
+        } catch (ResponseStatusException ex) { throw ex; }
+        catch (InterruptedException ex) { Thread.currentThread().interrupt(); throw unavailable(); }
+        catch (Exception ex) { throw unavailable(); }
+    }
+
     public record FiberLogins(Map<String, String> byIdentifier, Set<String> activeLogins) {}
 
     public FiberLogins findFiberLogins(Set<String> identifiers) {

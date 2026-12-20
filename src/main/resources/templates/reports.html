@@ -9,9 +9,9 @@
   <th:block th:replace="~{design-system :: layout}"></th:block>
   <th:block th:replace="~{design-system :: actions}"></th:block>
   <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
-  <link rel="stylesheet" href="/reports.css?v=20261203-backup-summary">
+  <link rel="stylesheet" href="/reports.css?v=offline-onu-report-1">
   <script src="/shell.js" defer></script>
-  <script src="/reports.js?v=outage-report-5" defer></script>
+  <script src="/reports.js?v=offline-onu-report-1" defer></script>
 </head>
 <body>
 <aside th:replace="~{shell :: sidebar('reports')}"></aside>
@@ -127,6 +127,36 @@
     <input type="hidden" name="fim">
     <input type="hidden" name="ordem">
     <input type="hidden" name="decrescente">
+    <button type="submit" class="system-button system-button-primary" disabled><svg th:replace="~{shell :: icon('download')}"></svg>Baixar relatório</button>
+  </form>
+</th:block>
+<th:block th:fragment="offlineOnuDialog">
+<dialog th:replace="~{design-system :: standardModal('offline-onu-dialog', null, 'ONUs offline', 'Dias completos desde a primeira leitura DOWN consecutiva. O estado corresponde à última coleta da OLT, não a uma consulta em tempo real.', 'offline-onu-close',
+    null, ~{}, null, ~{reports :: offlineOnuContent}, 'offline-onu-download-error', ~{reports :: offlineOnuActions})}"></dialog>
+</th:block>
+<th:block th:fragment="offlineOnuContent">
+  <div th:replace="~{design-system :: tableHeading('offline-onu-title', 'ONUs offline', 'network', 'offline-onu-rows')}"></div>
+  <div th:replace="~{design-system :: dataTableRegion('ONUs offline', ~{reports :: offlineOnuRows}, 'system-data-table-fixed offline-onu-table', '', null, false)}">
+    <th:block th:fragment="offlineOnuRows">
+      <colgroup><col><col><col><col><col><col></colgroup>
+      <thead>
+        <tr>
+          <th scope="col">Login/MAC/Serial</th>
+          <th scope="col">OLT</th>
+          <th scope="col">PON/Número</th>
+          <th scope="col">Offline desde</th>
+          <th scope="col" aria-sort="descending">Dias offline</th>
+          <th scope="col">Última leitura</th>
+        </tr>
+      </thead>
+      <tbody id="offline-onu-rows"></tbody>
+    </th:block>
+  </div>
+  <nav th:replace="~{design-system :: tablePagination('Paginação das ONUs offline', 'offline-onu-pagination', 'registros', 'offline-onu-rows', 10)}"></nav>
+</th:block>
+<th:block th:fragment="offlineOnuActions">
+  <button th:replace="~{design-system :: modalButton('offline-onu-cancel', null, 'Fechar', 'close', false, false)}"></button>
+  <form id="offline-onu-download" data-report-download data-error="offline-onu-download-error" method="get" action="/relatorios/onus-offline/pdf">
     <button type="submit" class="system-button system-button-primary" disabled><svg th:replace="~{shell :: icon('download')}"></svg>Baixar relatório</button>
   </form>
 </th:block>

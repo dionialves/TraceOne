@@ -25,10 +25,12 @@ class ReportsController {
     private final HostRepository hosts;
     private final ZoneId zone;
     private final OutageReport outages;
+    private final OfflineOnuReport offlineOnus;
 
-    ReportsController(HostRepository hosts, OutageReport outages, @Value("${spring.jackson.time-zone:America/Sao_Paulo}") String zone) {
+    ReportsController(HostRepository hosts, OutageReport outages, OfflineOnuReport offlineOnus, @Value("${spring.jackson.time-zone:America/Sao_Paulo}") String zone) {
         this.hosts = hosts;
         this.outages = outages;
+        this.offlineOnus = offlineOnus;
         this.zone = ZoneId.of(zone);
     }
 
@@ -72,6 +74,17 @@ class ReportsController {
         Authentication authentication) {
         var result = outages.generate(inicio, fim, ordem, decrescente);
         return attachment(OutageReport.pdf(result, issuance(authentication)));
+    }
+
+    @GetMapping(value = "/relatorios/onus-offline", produces = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<OfflineOnuReport.Result> offlineOnus() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(offlineOnus.generate(Instant.now()));
+    }
+
+    @GetMapping(value = "/relatorios/onus-offline/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    ResponseEntity<byte[]> offlineOnuPdf(Authentication authentication) {
+        var issuance = issuance(authentication);
+        return attachment(OfflineOnuReport.pdf(offlineOnus.generate(issuance.instant()), issuance));
     }
 
     private ReportPdf.Issuance issuance(Authentication authentication) {

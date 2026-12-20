@@ -1,5 +1,5 @@
-.radio-clients-page { --data-table-min-width:1150px; }
-.radio-clients-page:has(#radio-mac-column) { --data-table-min-width:1300px; }
+.radio-clients-page { --data-table-min-width:1222px; }
+.radio-clients-page:has(#radio-mac-column) { --data-table-min-width:1372px; }
 #radio-history { --data-table-min-width:760px; }
 #radio-history .system-data-table { table-layout:auto; }
 #radio-history .system-data-table :is(th, td) { padding-inline:12px; }
@@ -52,3 +52,6 @@
 #radio-collection-dialog [data-collection-field="Resumo do diagnóstico"] { font-size:14px; font-weight:600; color:var(--collection-status-color); }
 #radio-collection-icmp.collection-icmp-empty { display:flex; flex-direction:row; align-items:center; justify-content:flex-start; gap:10px; }
 #radio-collection-icmp.collection-icmp-empty > svg { flex:0 0 20px; width:20px; height:20px; color:var(--muted); fill:none; stroke:currentColor; stroke-width:1.75; }
+
+:is(#radio-rows, #radio-dialog) [data-operational="UP"] { color:var(--success); }
+:is(#radio-rows, #radio-dialog) [data-operational="DOWN"] { color:var(--error); }

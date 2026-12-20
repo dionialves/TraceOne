@@ -93,3 +93,11 @@ test('host group selection combines with client and connection and accepts any s
   assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set(['g4'])).length, 0);
   assert.equal(filterClients([a,b,c], new Set(), new Set(), new Set()).length, 3);
 });
+
+test('operational status is distinct from wireless diagnosis and can be filtered', () => {
+  const a = { ...client('a', 3, -90), status: 'UP' };
+  const b = { ...client('b', 0, -60), status: 'DOWN' };
+  assert.equal(tableValues(a).operational, 'UP');
+  assert.equal(tableValues(a).status, 'critical');
+  assert.deepEqual(filterClients([a,b], new Set(), new Set(), new Set(), null, new Set(), new Set(['DOWN'])), [b]);
+});

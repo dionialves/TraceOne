@@ -366,11 +366,13 @@ public class FiberInventory {
                 UPDATE fiber_onu
                 SET onu_index = ?, pon = ?, description = ?, vlan = ?, gem_port = ?, service_port = ?,
                     operational_state = CASE WHEN ? THEN NULL ELSE operational_state END,
+                    state_reset_at = CASE WHEN ? THEN ? ELSE state_reset_at END,
                     rx_dbm = CASE WHEN ? THEN NULL ELSE rx_dbm END,
                     serial_number = ?, serial_key = ?, mac = ?, mac_key = ?
                 WHERE id = ?
                 """, index, pon, name, vlan.toString(), configuredGemPort, configuredServicePort,
-                resetOpticalReading, resetOpticalReading, gponSerial, gponSerial, hardwareMac, normalizeIdentifier(hardwareMac), id);
+                resetOpticalReading, resetOpticalReading, System.currentTimeMillis(), resetOpticalReading,
+                gponSerial, gponSerial, hardwareMac, normalizeIdentifier(hardwareMac), id);
             if (changed == 0) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Autorização confirmada na OLT. O registro local foi removido durante a operação. Atualize a OLT.");

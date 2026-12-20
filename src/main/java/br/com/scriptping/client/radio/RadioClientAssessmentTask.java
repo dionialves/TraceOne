@@ -109,7 +109,7 @@ public class RadioClientAssessmentTask implements ScheduledTask {
             }
             if (prepared.targets().size() == 1) {
                 clients.persistCollection(new RadioCollection.Batch(executionId, ap.hostId(), ap.name(),
-                    clock.millis(), List.of(), List.of(), List.of(), initial, prepared.ixcAvailable()));
+                    clock.millis(), List.of(), List.of(), List.of(), initial, prepared.ixcAvailable(), prepared.activeLogins(), prepared.logins()));
                 return "Nenhum cliente wireless conectado.";
             }
 
@@ -155,12 +155,29 @@ public class RadioClientAssessmentTask implements ScheduledTask {
                 if (!view.completed() && !view.failed()) sleeper.sleep(INTERVAL_MS);
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            if (latest == initial) throw new IllegalStateException("Nenhuma rodada wireless válida.");
+            if (latest == initial) {
+                clients.persistInventory(new RadioCollection.Batch(executionId, ap.hostId(), ap.name(), clock.millis(),
+                    List.copyOf(discovered.values()), List.of(), List.of(), withLogins(initial, targets),
+                    prepared.ixcAvailable(), prepared.activeLogins(), prepared.logins()));
+                return "Conexão com o AP realizada. Inventário atualizado pela leitura inicial; nenhuma rodada wireless válida.";
+            }
 
+            for (var row : latest.rows()) {
+                String mac = connectedMac(row);
+                if (mac != null) targets.computeIfAbsent(mac, key -> prepared.logins().stream()
+                    .filter(login -> key.equals(login.mac)).toList());
+            }
+            // Include late arrivals in the inventory, without inventing earlier measurements.
+            var finalDiscovered = new LinkedHashMap<String, RadioCollection.Sample>();
+            observe(finalDiscovered, latest, targets);
+            var known = new HashSet<String>();
+            discovered.values().forEach(sample -> known.add(sample.mac()));
+            finalDiscovered.values().stream().filter(sample -> known.add(sample.mac()))
+                .forEach(sample -> discovered.put(sample.mac() + "/" + sample.at(), sample));
             var captured = List.copyOf(samples.values());
             var measured = view == null ? List.<RadioCollection.Latency>of() : latency.measurements(view);
             var batch = new RadioCollection.Batch(executionId, ap.hostId(), ap.name(), clock.millis(),
-                List.copyOf(discovered.values()), captured, measured, withLogins(latest, targets), prepared.ixcAvailable());
+                List.copyOf(discovered.values()), captured, measured, withLogins(latest, targets), prepared.ixcAvailable(), prepared.activeLogins(), prepared.logins());
             clients.persistCollection(batch);
             var counts = new HashMap<String, Integer>();
             captured.forEach(sample -> counts.merge(sample.mac(), 1, Integer::sum));

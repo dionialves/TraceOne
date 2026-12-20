@@ -256,14 +256,18 @@ CREATE INDEX IF NOT EXISTS idx_radio_collection_mac ON radio_collection(mac);
 CREATE INDEX IF NOT EXISTS idx_radio_collection_host_observed
     ON radio_collection(host_id, observed_to DESC);
 
--- A radio client is identified by its MAC. Legacy login-only rows can still be
--- referenced by the old tables until the operator removes those tables.
+-- Migrate only legacy login-only rows; merged histories may legitimately have different MACs.
 ALTER TABLE radio_client DROP CONSTRAINT IF EXISTS radio_client_login_key;
+DROP INDEX IF EXISTS idx_radio_client_unique_login;
+ALTER TABLE radio_client ADD COLUMN IF NOT EXISTS status VARCHAR(4);
+ALTER TABLE radio_client ADD COLUMN IF NOT EXISTS status_host VARCHAR(255);
+ALTER TABLE radio_client ADD COLUMN IF NOT EXISTS status_at BIGINT;
 
 INSERT INTO radio_client (id, provisional_mac, created_at)
 SELECT MIN(sample.id), sample.mac, MIN(sample.observed_from)
-FROM radio_collection sample
-WHERE NOT EXISTS (SELECT 1 FROM radio_client client WHERE client.provisional_mac = sample.mac)
+FROM radio_collection sample JOIN radio_client source ON source.id = sample.client_id
+WHERE source.provisional_mac IS NULL
+    AND NOT EXISTS (SELECT 1 FROM radio_client client WHERE client.provisional_mac = sample.mac)
 GROUP BY sample.mac;
 
 UPDATE radio_client target
@@ -272,21 +276,43 @@ SET login = COALESCE((
     FROM radio_collection sample JOIN radio_client source ON source.id = sample.client_id
     WHERE sample.mac = target.provisional_mac AND source.provisional_mac IS NULL
         AND source.login IS NOT NULL
-    ORDER BY sample.observed_from DESC, sample.id DESC
-    LIMIT 1
+    ORDER BY sample.observed_from DESC, sample.id DESC LIMIT 1
 ), target.login, target.future_login)
 WHERE target.provisional_mac IS NOT NULL AND target.login_manual IS NULL AND (
     (target.login IS NULL AND target.future_login IS NOT NULL) OR EXISTS (
-        SELECT 1 FROM radio_collection sample
-        WHERE sample.mac = target.provisional_mac AND sample.client_id <> target.id
+        SELECT 1 FROM radio_collection sample JOIN radio_client source ON source.id = sample.client_id
+        WHERE sample.mac = target.provisional_mac AND source.provisional_mac IS NULL
     )
 );
 
 UPDATE radio_collection sample
 SET client_id = (SELECT client.id FROM radio_client client WHERE client.provisional_mac = sample.mac)
-WHERE NOT EXISTS (
-    SELECT 1 FROM radio_client client WHERE client.id = sample.client_id AND client.provisional_mac = sample.mac
+WHERE EXISTS (
+    SELECT 1 FROM radio_client client WHERE client.id = sample.client_id AND client.provisional_mac IS NULL
 );
+
+-- Keep the most recently created equipment record for duplicate legacy logins.
+UPDATE radio_collection sample
+SET client_id = (
+    SELECT winner.id FROM radio_client source JOIN radio_client winner ON winner.login = source.login
+    WHERE source.id = sample.client_id
+    ORDER BY CASE WHEN winner.provisional_mac IS NULL THEN 1 ELSE 0 END, winner.created_at DESC, winner.id DESC LIMIT 1
+)
+WHERE EXISTS (SELECT 1 FROM radio_client source JOIN radio_client other ON other.login = source.login
+    WHERE source.id = sample.client_id AND other.id <> source.id);
+
+DELETE FROM radio_client
+WHERE login IS NOT NULL AND id <> (
+    SELECT winner.id FROM radio_client winner WHERE winner.login = radio_client.login
+    ORDER BY CASE WHEN winner.provisional_mac IS NULL THEN 1 ELSE 0 END, winner.created_at DESC, winner.id DESC LIMIT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_radio_client_unique_login ON radio_client(login);
+
+-- Seed the last known AP for old records, without inventing a connection status.
+UPDATE radio_client SET status_host = (
+    SELECT c.host_id FROM radio_collection c WHERE c.client_id = radio_client.id
+    ORDER BY c.observed_to DESC, c.id DESC LIMIT 1
+) WHERE status_host IS NULL;
 
 -- Guided task scheduling. History deliberately has no cascading foreign key.
 CREATE TABLE IF NOT EXISTS task_schedule (
@@ -548,6 +574,7 @@ ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS erp_login VARCHAR(255);
 ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS erp_login_manual BOOLEAN NOT NULL DEFAULT FALSE;
 
 ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS last_read_at BIGINT;
+ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS state_reset_at BIGINT;
 ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS gem_port TEXT;
 ALTER TABLE fiber_onu ADD COLUMN IF NOT EXISTS service_port TEXT;
 

@@ -35,7 +35,15 @@ public class RadioClientService {
         this.ixc = ixc;
     }
 
-    public void persistCollection(RadioCollection.Batch batch) {
+    public synchronized void persistCollection(RadioCollection.Batch batch) {
+        persist(batch, false);
+    }
+
+    public synchronized void persistInventory(RadioCollection.Batch batch) {
+        persist(batch, true);
+    }
+
+    private void persist(RadioCollection.Batch batch, boolean inventoryOnly) {
         var samplesByMac = new LinkedHashMap<String, List<RadioCollection.Sample>>();
         batch.samples().forEach(sample -> samplesByMac.computeIfAbsent(sample.mac(), mac -> new ArrayList<>()).add(sample));
         var testsByMac = new HashMap<String, RadioCollection.Latency>();
@@ -47,6 +55,19 @@ public class RadioClientService {
             }
             if (one("SELECT id FROM radio_collection WHERE execution_id = ? AND host_id = ? LIMIT 1",
                     batch.id(), batch.host()) != null) return;
+            Map<String, String> byMac = new HashMap<>();
+            if (batch.ixcAvailable() && batch.activeLogins() != null) {
+                var namesByMac = new HashMap<String, Set<String>>();
+                for (var login : batch.directory()) {
+                    String name = login.pppoe.strip();
+                    if (!name.isEmpty()) namesByMac.computeIfAbsent(login.mac, key -> new HashSet<>()).add(name);
+                }
+                namesByMac.forEach((mac, names) -> {
+                    if (names.size() == 1) byMac.put(mac, names.iterator().next());
+                });
+                reconcileDirectory(batch.activeLogins(), byMac);
+            }
+            var observedIds = new HashSet<String>();
             for (var discovered : batch.discovered()) {
                 String mac = discovered.mac();
                 var samples = samplesByMac.getOrDefault(mac, List.of()).stream()
@@ -55,7 +76,10 @@ public class RadioClientService {
                 var last = samples.isEmpty() ? discovered : samples.getLast();
                 var names = discovered.observedLogins();
                 String observedLogin = names.size() == 1 ? names.getFirst() : null;
-                String clientId = identify(mac, observedLogin, batch.ixcAvailable(), first.at());
+                String clientId = identify(mac, observedLogin, batch.ixcAvailable(), batch.activeLogins(), first.at());
+                observedIds.add(clientId);
+                if (inventoryOnly && one("SELECT id FROM radio_collection WHERE client_id = ? LIMIT 1", clientId) != null)
+                    continue;
                 var data = aggregate(samples);
                 data.put("apName", batch.hostName());
                 data.put("incomplete", samples.size() < 30);
@@ -68,12 +92,36 @@ public class RadioClientService {
                     """, id(), batch.id(), clientId, batch.host(), mac, first.at(), last.at(), encode(data),
                     test == null ? null : test.at(), test == null ? null : encode(test.data()));
             }
+            updateStatus(batch, observedIds);
             aps.wirelessObservation(batch.host(), batch.snapshot());
             aps.finishScheduledCollection(batch.host(), batch.touchedAt());
         });
     }
 
-    private String identify(String mac, String login, boolean ixcAvailable, long at) {
+    /** Reconcile every existing client, not only those currently associated to an AP. */
+    private void reconcileDirectory(Set<String> active, Map<String, String> byMac) {
+        var existing = rows("SELECT id, provisional_mac, login FROM radio_client ORDER BY created_at, id");
+        // Release inactive or reassigned bindings before attaching the current ERP identities.
+        for (var row : existing) {
+            String login = (String) row.get("login");
+            String match = byMac.get(row.get("provisional_mac"));
+            if (login != null && (!active.contains(login) || (match != null && !login.equals(match)))) {
+                db.update("UPDATE radio_client SET login = NULL, login_manual = FALSE, future_login = NULL WHERE id = ?", row.get("id"));
+            }
+        }
+        for (var row : existing) {
+            String match = byMac.get(row.get("provisional_mac"));
+            if (match == null || match.equals(row.get("login"))) continue;
+            var current = one("SELECT id FROM radio_client WHERE id = ?", row.get("id"));
+            if (current != null) {
+                var linked = one("SELECT provisional_mac FROM radio_client WHERE login = ?", match);
+                boolean replaceMac = linked != null && !match.equals(byMac.get(linked.get("provisional_mac")));
+                attachLogin((String) row.get("id"), match, false, replaceMac);
+            }
+        }
+    }
+
+    private String identify(String mac, String login, boolean ixcAvailable, Set<String> active, long at) {
         db.update("""
             INSERT INTO radio_client(id, provisional_mac, created_at)
             VALUES (?, ?, ?) ON CONFLICT DO NOTHING
@@ -81,13 +129,56 @@ public class RadioClientService {
         String clientId = db.queryForObject(
             "SELECT id FROM radio_client WHERE provisional_mac = ? FOR UPDATE", String.class, mac);
         if (ixcAvailable) {
-            db.update("""
-                UPDATE radio_client SET login = ?, login_manual = FALSE
-                WHERE id = ? AND (CAST(? AS VARCHAR) IS NOT NULL OR login_manual = FALSE)
-                    AND (login IS DISTINCT FROM CAST(? AS VARCHAR) OR login_manual IS DISTINCT FROM FALSE)
-                """, login, clientId, login, login);
+            if (login != null) return attachLogin(clientId, login, false, true);
+            if (active == null) {
+                // Compatibility with observations that have no authoritative active-login directory.
+                db.update("UPDATE radio_client SET login = NULL, login_manual = FALSE WHERE id = ? AND login_manual = FALSE",
+                    clientId);
+            }
         }
         return clientId;
+    }
+
+    /** Retain the established login record and move the source history before deleting it. */
+    private String attachLogin(String source, String login, boolean manual, boolean useSourceMac) {
+        var other = one("SELECT * FROM radio_client WHERE login = ? AND id <> ? FOR UPDATE", login, source);
+        if (other == null) {
+            db.update("""
+                UPDATE radio_client SET login = ?, login_manual = ?, future_login = NULL
+                WHERE id = ? AND (login IS DISTINCT FROM CAST(? AS VARCHAR)
+                    OR login_manual IS DISTINCT FROM CAST(? AS BOOLEAN) OR future_login IS NOT NULL)
+                """, login, manual, source, login, manual);
+            return source;
+        }
+        String target = (String) other.get("id");
+        var sourceRow = one("SELECT * FROM radio_client WHERE id = ? FOR UPDATE", source);
+        if (sourceRow == null) return target;
+        db.update("UPDATE radio_collection SET client_id = ? WHERE client_id = ?", target, source);
+        db.update("DELETE FROM radio_client WHERE id = ?", source);
+        if (useSourceMac) {
+            db.update("UPDATE radio_client SET provisional_mac = ?, login_manual = ?, future_login = NULL, status = ?, status_host = ?, status_at = ? WHERE id = ?",
+                sourceRow.get("provisional_mac"), manual, sourceRow.get("status"), sourceRow.get("status_host"), sourceRow.get("status_at"), target);
+        }
+        return target;
+    }
+
+    private void updateStatus(RadioCollection.Batch batch, Set<String> observedIds) {
+        var connected = new HashSet<String>();
+        for (var row : batch.snapshot().rows()) {
+            if ("disconnected".equals(row.get("connection-status"))) continue;
+            try { connected.add(IxcClient.normalizeMac(row.get("mac-address"))); }
+            catch (ResponseStatusException ignored) { }
+        }
+        long at = batch.snapshot().measuredAt();
+        for (var row : rows("SELECT id, provisional_mac, status_host FROM radio_client")) {
+            String id = (String) row.get("id");
+            boolean up = connected.contains(row.get("provisional_mac"));
+            if (!up && !observedIds.contains(id) && !batch.host().equals(row.get("status_host"))) continue;
+            db.update("""
+                UPDATE radio_client SET status = ?, status_host = ?, status_at = ?
+                WHERE id = ? AND (status_at IS NULL OR status_at <= ?)
+                """, up ? "UP" : "DOWN", batch.host(), at, id, at);
+        }
     }
 
     private static String id() { return UUID.randomUUID().toString(); }
@@ -177,7 +268,7 @@ public class RadioClientService {
         return row;
     }
 
-    public int delete(List<String> ids) {
+    public synchronized int delete(List<String> ids) {
         if (ids == null || ids.isEmpty() || ids.size() > 50
                 || ids.stream().anyMatch(id -> id == null || id.isBlank() || id.length() > 36)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione de 1 a 50 clientes rádio.");
@@ -280,14 +371,18 @@ public class RadioClientService {
                     ROW_NUMBER() OVER (PARTITION BY c.client_id ORDER BY c.observed_to DESC, c.id DESC) AS rn
                 FROM radio_collection c WHERE c.host_id IN (%s)
             )
-            SELECT c.*, r.first_at, client.login, client.provisional_mac, client.future_login, client.created_at
+            SELECT c.*, r.first_at, client.login, client.provisional_mac, client.future_login, client.created_at, client.status, client.status_host
             FROM ranked r JOIN radio_collection c ON c.id = r.id
             JOIN radio_client client ON client.id = c.client_id
             WHERE r.rn = 1 ORDER BY client.login, client.provisional_mac
             """.formatted(placeholders(hosts.size())), hosts.keySet().toArray()).stream().map(row -> {
                 var client = new LinkedHashMap<String, Object>();
                 client.put("id", row.get("client_id"));
-                for (String key : List.of("login", "provisional_mac", "future_login", "created_at")) client.put(key, row.remove(key));
+                for (String key : List.of("login", "provisional_mac", "future_login", "created_at", "status", "status_host")) client.put(key, row.remove(key));
+                if (!hosts.containsKey(client.get("status_host"))) {
+                    client.put("status", null);
+                    client.put("status_host", null);
+                }
                 client.put("observedFrom", row.remove("first_at"));
                 client.put("latest", collection(row));
                 var host = hosts.get(row.get("host_id"));
@@ -301,7 +396,7 @@ public class RadioClientService {
         return ixc.configured();
     }
 
-    public void linkLogin(String id, String login, Consumer<String> progress) {
+    public synchronized void linkLogin(String id, String login, Consumer<String> progress) {
         String requestedLogin = login.strip();
         if (requestedLogin.isEmpty() || requestedLogin.length() > 255
                 || requestedLogin.codePoints().anyMatch(Character::isISOControl)) {
@@ -311,27 +406,31 @@ public class RadioClientService {
         if (client == null || client.get("provisional_mac") == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Cadastro de cliente rádio não encontrado.");
         }
-        String mac = client.get("provisional_mac").toString();
-        checkBindingAccess(mac);
+        checkClientAccess(id);
         ixc.validateActiveContractLogin(requestedLogin, progress);
         progress.accept("Salvando o vínculo no cadastro do cliente rádio.");
         tx.executeWithoutResult(status -> {
             db.query("SELECT id FROM radio_client WHERE id = ? FOR UPDATE", (rs, row) -> rs.getString(1), id);
-            checkBindingAccess(mac);
-            int updated = db.update("""
-                UPDATE radio_client SET login = ?, login_manual = TRUE
-                WHERE id = ? AND login IS NOT DISTINCT FROM CAST(? AS VARCHAR)
-                    AND login_manual IS NOT DISTINCT FROM CAST(? AS BOOLEAN)
-                """, requestedLogin, id, client.get("login"), client.get("login_manual"));
-            if (updated == 0) {
+            checkClientAccess(id);
+            var current = one("SELECT login, login_manual FROM radio_client WHERE id = ?", id);
+            if (current == null || !Objects.equals(current.get("login"), client.get("login"))
+                    || !Objects.equals(current.get("login_manual"), client.get("login_manual"))) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "O vínculo mudou. Reabra o cliente e tente novamente.");
             }
+            var other = one("SELECT id FROM radio_client WHERE login = ? AND id <> ?", requestedLogin, id);
+            if (other != null) {
+                String otherId = (String) other.get("id");
+                checkClientAccess(otherId);
+                db.update("UPDATE radio_collection SET client_id = ? WHERE client_id = ?", id, otherId);
+                db.update("DELETE FROM radio_client WHERE id = ?", otherId);
+            }
+            attachLogin(id, requestedLogin, true, true);
         });
     }
 
-    private void checkBindingAccess(String mac) {
+    private void checkClientAccess(String id) {
         var visible = visibleHosts();
-        var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE mac = ?", mac);
+        var hosts = rows("SELECT DISTINCT host_id FROM radio_collection WHERE client_id = ?", id);
         if (hosts.isEmpty() || hosts.stream().anyMatch(row -> !visible.contains(row.get("host_id")))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Sem acesso a todos os APs deste vínculo.");
         }

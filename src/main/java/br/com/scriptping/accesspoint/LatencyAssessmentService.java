@@ -48,7 +48,12 @@ public class LatencyAssessmentService {
         finalViews.keySet().retainAll(assessments.keySet());
     }
     public record Prepared(String host, br.com.scriptping.equipment.EquipmentProvider.Snapshot snapshot,
-        List<IxcClient.Login> logins, List<Target> targets, boolean ixcAvailable) {}
+        List<IxcClient.Login> logins, List<Target> targets, boolean ixcAvailable, Set<String> activeLogins) {
+        public Prepared(String host, br.com.scriptping.equipment.EquipmentProvider.Snapshot snapshot,
+                List<IxcClient.Login> logins, List<Target> targets, boolean ixcAvailable) {
+            this(host, snapshot, logins, targets, ixcAvailable, null);
+        }
+    }
     private final Map<String, String> reservations = new HashMap<>();
     public long now() { return clock.millis(); }
     public boolean enabled() { return collector.enabled(); }
@@ -95,7 +100,14 @@ public class LatencyAssessmentService {
             "A avaliação suporta até 255 clientes por AP.");
         List<IxcClient.Login> logins = List.of();
         String warning = null;
-        try { logins = ixc.findByMacs(macs); }
+        Set<String> activeLogins = null;
+        try {
+            if (scheduled) {
+                var directory = ixc.findActiveRadioLogins();
+                logins = directory.logins();
+                activeLogins = directory.activeLogins();
+            } else logins = ixc.findByMacs(macs);
+        }
         catch (ResponseStatusException error) { warning = "IP indisponível: consulta ao IXC falhou."; }
         var result = new ArrayList<Target>();
         result.add(new Target(ap.name() + " (AP)", "", ap.ip(),
@@ -111,7 +123,7 @@ public class LatencyAssessmentService {
                     ? "Sem IPv4 válido no IXC." : "Mais de um IPv4 no IXC."));
         }
         result.addAll(unidentified);
-        return new Prepared(host, snapshot, List.copyOf(logins), List.copyOf(result), warning == null);
+        return new Prepared(host, snapshot, List.copyOf(logins), List.copyOf(result), warning == null, activeLogins);
     }
     public View start(String host, int packets, String owner) {
         if (!Set.of(5, 10, 30, 60).contains(packets))

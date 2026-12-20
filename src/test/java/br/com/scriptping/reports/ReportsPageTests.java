@@ -26,6 +26,7 @@ class ReportsPageTests {
     @Autowired MockMvc mvc;
     @MockitoBean HostRepository hosts;
     @MockitoBean OutageReport outages;
+    @MockitoBean OfflineOnuReport offlineOnus;
     @MockitoBean UserRepository users;
     @MockitoBean UserService userService;
 
@@ -36,6 +37,8 @@ class ReportsPageTests {
         mvc.perform(get("/relatorios/resumo-backup/pdf")).andExpect(status().isForbidden());
         mvc.perform(get("/relatorios/indisponibilidade")).andExpect(status().isForbidden());
         mvc.perform(get("/relatorios/indisponibilidade/pdf")).andExpect(status().isForbidden());
+        mvc.perform(get("/relatorios/onus-offline")).andExpect(status().isForbidden());
+        mvc.perform(get("/relatorios/onus-offline/pdf")).andExpect(status().isForbidden());
     }
 
     @Test
@@ -62,6 +65,9 @@ class ReportsPageTests {
                 "report-search", "data-report-count");
         assertThat(html.split("id=\"backup-summary-dialog\"", -1)).hasSize(2);
         assertThat(html.split("id=\"outage-report-dialog\"", -1)).hasSize(2);
+        assertThat(html.split("id=\"offline-onu-dialog\"", -1)).hasSize(2);
+        assertThat(html).contains("data-report-id=\"onus-offline\"", "Dias offline", "Última leitura",
+            "/relatorios/onus-offline/pdf");
     }
 
     @Test
@@ -94,6 +100,21 @@ class ReportsPageTests {
         String pdf = new String(response.getContentAsByteArray(), Charset.forName("windows-1252"));
         assertThat(pdf).startsWith("%PDF-1.4").contains("Indisponibilidade por POP", "Período consultado", "(00:01:00)")
             .containsSubsequence("(POP Norte)", "(POP Centro)").doesNotContain("(Host)", "(IP)", "Tempos médios dos hosts", "America/Sao_Paulo");
+    }
+
+    @Test
+    void listsOfflineOnusAndDownloadsTheReport() throws Exception {
+        when(offlineOnus.generate(org.mockito.ArgumentMatchers.any())).thenReturn(new OfflineOnuReport.Result(List.of(
+            new OfflineOnuReport.Row("cliente.1", "OLT Centro", "1/1/1 - 5", 0L, "01/01/1970 00:00:00",
+                15L, 0L, "01/01/1970 00:00:00"))));
+        mvc.perform(get("/relatorios/onus-offline")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.rows[0].login").value("cliente.1"))
+            .andExpect(jsonPath("$.rows[0].days").value(15));
+        var response = mvc.perform(get("/relatorios/onus-offline/pdf")).andExpect(status().isOk())
+            .andExpect(content().contentType("application/pdf")).andReturn().getResponse();
+        assertThat(response.getHeader("Content-Disposition")).contains("onus-offline_");
+        assertThat(new String(response.getContentAsByteArray(), Charset.forName("windows-1252")))
+            .startsWith("%PDF-1.4").contains("ONUs offline", "cliente.1", "OLT Centro", "(15)", "Total de ONUs: 1");
     }
 
     @org.junit.jupiter.params.ParameterizedTest

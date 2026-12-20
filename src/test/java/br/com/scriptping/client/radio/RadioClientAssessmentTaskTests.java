@@ -156,7 +156,8 @@ class RadioClientAssessmentTaskTests {
             .thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
         assertThat(task.execute(Map.of(), context).partial()).isFalse();
         assertThat(details.getLast().state()).isEqualTo("COMPLETED");
-        verifyNoInteractions(clients);
+        verify(clients).persistInventory(argThat(batch -> batch.discovered().size() == 1 && batch.samples().isEmpty()));
+        verify(clients, never()).persistCollection(any());
         verify(latency).release("one", "task:execution");
     }
     @Test void wirelessWarningFromConnectedApReportsSuccessWithoutOverwritingHistory() throws Exception {

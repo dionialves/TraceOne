@@ -1,12 +1,14 @@
 for (const card of document.querySelectorAll('[data-report-id]')) {
   card.addEventListener('click', () => {
     document.getElementById(card.getAttribute('aria-controls')).showModal();
+    if (card.dataset.reportId === 'onus-offline') loadOfflineOnus();
   });
 }
 
 for (const [dialogId, prefix] of [
   ['backup-summary-dialog', 'backup-summary'],
   ['outage-report-dialog', 'outage-report'],
+  ['offline-onu-dialog', 'offline-onu'],
 ]) {
   const dialog = document.getElementById(dialogId);
   for (const action of ['close', 'cancel']) {
@@ -161,4 +163,41 @@ if (outageForm) {
     url.searchParams.set('decrescente', previous?.get('decrescente') ?? 'false');
     load(url);
   });
+}
+
+let offlineOnuRequest = 0;
+async function loadOfflineOnus() {
+  const body = document.getElementById('offline-onu-rows');
+  const button = document.querySelector('#offline-onu-download button');
+  if (button.getAttribute('aria-busy') === 'true') return;
+  const request = ++offlineOnuRequest;
+  document.getElementById('offline-onu-download-error').textContent = '';
+  button.disabled = true;
+  TableState.loading(body.id);
+  try {
+    const response = await fetch('/relatorios/onus-offline', { headers: { Accept: 'application/json' } });
+    if (!response.ok) throw new Error('Falha na consulta');
+    const result = await response.json();
+    if (request !== offlineOnuRequest) return;
+    const rows = document.createDocumentFragment();
+    for (const row of result.rows) {
+      const tr = document.createElement('tr');
+      for (const [value, sortValue] of [
+        [row.login], [row.olt], [row.position], [row.offlineSinceLabel, row.offlineSince],
+        [row.days ?? '—', row.days], [row.lastReadLabel, row.lastReadAt],
+      ]) {
+        const cell = tr.insertCell();
+        cell.textContent = value;
+        cell.title = value;
+        if (sortValue != null) cell.dataset.sortValue = sortValue;
+      }
+      rows.append(tr);
+    }
+    body.replaceChildren(rows);
+    TablePagination.reset('offline-onu-pagination');
+    TableState.done(body.id, 'Nenhuma ONU offline na última coleta.');
+    button.disabled = false;
+  } catch {
+    if (request === offlineOnuRequest) TableState.error(body.id, 'Não foi possível gerar o relatório. Tente novamente.');
+  }
 }

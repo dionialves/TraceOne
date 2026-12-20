@@ -4,7 +4,7 @@
   const date = n => n == null ? '—' : new Date(Number(n)).toLocaleString('pt-BR');
   function overviewFields(client) {
     const c = client.latest, data = c?.data || {}, seen = client.lastSeen || {};
-    return [['MAC', c?.mac || seen.mac || '-'], ['Login', client.login || '-'],
+    return [['MAC', client.provisional_mac || c?.mac || seen.mac || '-'], ['Login', client.login || '-'],
       ['IP (última coleta)', data['ip-address'] || '-'], ['Tempo conectado', data.uptime || '-']];
   }
   const historyMetric = (n, unit) => n == null ? '—' : format(n, unit);
@@ -61,7 +61,7 @@
     const severity = c?.data.connectionSeverity;
     const status = severity == null ? 'unknown' : severity === 0 ? 'normal' : severity === 3 ? 'critical' : 'attention';
     const mac = client.provisional_mac || c?.mac || client.lastSeen?.mac || '-';
-    return { client: client.login || mac, mac,
+    return { client: client.login || mac, mac, operational: client.status || null,
       ap: c?.data.apName || client.lastSeen?.host_name || client.lastSeen?.host_id || null,
       apId: c?.host_id || client.lastSeen?.host_id || null, observed: c?.observed_to ?? null,
       status, statusLabel: severity == null ? '-' : (c?.data.connectionDiagnosis?.label || ['Normal', 'Atenção', 'Ruim', 'Crítico'][severity] || '-'), signal: c?.data.metrics?.signal?.mean ?? null, snr: c?.data.metrics?.['signal-to-noise']?.mean ?? null,
@@ -73,11 +73,12 @@
     if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1;
     return direction * (typeof left === 'number' ? left - right : String(left).localeCompare(String(right), 'pt-BR', { numeric:true, sensitivity:'base' }));
   }
-  function filterClients(clients, selectedClients, statuses, groups = new Set(), loginStatus = null, macs = new Set()) {
+  function filterClients(clients, selectedClients, statuses, groups = new Set(), loginStatus = null, macs = new Set(), operational = new Set()) {
     return clients.filter(client => {
       const values = tableValues(client);
       return (!selectedClients.size || selectedClients.has(client.id))
         && (!statuses.size || statuses.has(values.status))
+        && (!operational.size || operational.has(values.operational))
         && (!macs.size || macs.has(values.mac))
         && (!loginStatus || Boolean(client.login) === (loginStatus === 'linked'))
         && (!groups.size || (client.groups || []).some(group => groups.has(group.id)));
@@ -147,6 +148,7 @@
       const macs = [...new Set(clients.map(client => tableValues(client).mac))].filter(mac => mac !== '-').sort();
       setupPicker('mac', macs.map(mac => [mac, mac]), 'Todos os MACs', 'MACs selecionados');
     }
+    setupPicker('operational', [['UP','UP'], ['DOWN','DOWN']], 'Todos os status', 'status selecionados');
     setupPicker('status', [['normal','Normal'], ['attention','Atenção'], ['critical','Crítico'], ['unknown','Sem informação']], 'Todas as conexões', 'condições selecionadas');
   }
   const tableFormat = (value, unit = '') => value == null ? '-' : format(value, unit);
@@ -204,7 +206,7 @@
   });
   function render() {
     const macs = macColumn ? marked('mac') : new Set();
-    const visible = filterClients(clients, marked('client'), marked('status'), marked('group'), loginStatus, macs)
+    const visible = filterClients(clients, marked('client'), marked('status'), marked('group'), loginStatus, macs, marked('operational'))
       .sort((a, b) => compareClients(a, b, sortKey, direction));
     const pagination = paginateClients(visible, clientPage); clientPage = pagination.page;
     clientRows.replaceChildren(...pagination.rows.map(client => {
@@ -228,6 +230,10 @@
         cell.textContent = v.mac;
         row.append(cell);
       }
+      const state = document.createElement('td');
+      state.textContent = v.operational || '—';
+      state.dataset.operational = v.operational || '';
+      row.append(state);
       const values = [v.ap || '-', v.observed == null ? '-' : date(v.observed), v.statusLabel,
         tableFormat(v.signal, 'dBm'), tableFormat(v.snr, 'dB'), tableFormat(v.ccq, '%'), tableFormat(v.latency, 'ms'), tableFormat(v.loss, '%')];
       const cells = values.map(value => {
@@ -275,6 +281,8 @@
     $('radio-details').replaceChildren(description(client));
     const connection = tableValues(client);
     $('radio-summary-status').textContent = connection.statusLabel;
+    $('radio-summary-operational').textContent = connection.operational || '—';
+    $('radio-summary-operational').dataset.operational = connection.operational || '';
     for (const [key, severity] of [['signal', connection.signal == null ? null : client.latest?.data.signalSeverity],
       ['status', client.latest?.data.connectionSeverity]]) {
       $('radio-summary-' + key).dataset.severity = severity ?? 'unknown';

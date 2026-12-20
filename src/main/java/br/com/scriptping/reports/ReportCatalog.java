@@ -19,7 +19,14 @@ final class ReportCatalog {
         "Grupos e hosts com pelo menos 30 perdas de ping em um minuto.",
         MONITORING, "file", "outage-report-dialog", "outageReportDialog", "ROLE_ADMIN", 20);
 
-    private static final List<Report> REPORTS = List.of(BACKUP_SUMMARY, OUTAGES);
+    private static final Category FIBER = new Category("rede-fibra", "Rede de Fibra", "network",
+        "Acompanhe a situação das ONUs cadastradas nas OLTs.");
+
+    static final Report OFFLINE_ONUS = new Report("onus-offline", "ONUs offline",
+        "ONUs offline na última coleta e quantidade de dias desde a primeira leitura DOWN.",
+        FIBER, "file", "offline-onu-dialog", "offlineOnuDialog", "ROLE_ADMIN", 30);
+
+    private static final List<Report> REPORTS = List.of(BACKUP_SUMMARY, OUTAGES, OFFLINE_ONUS);
 
     private ReportCatalog() {}
 

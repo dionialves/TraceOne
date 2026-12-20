@@ -119,6 +119,23 @@ class IxcClientTests {
         }
     }
 
+    @Test void radioDirectoryReturnsOnlyActiveLoginsIncludingThoseWithoutMac() throws Exception {
+        HttpResponse<String> response = mock(HttpResponse.class);
+        when(response.statusCode()).thenReturn(200);
+        when(response.body()).thenReturn("""
+            {"total":3,"registros":[
+              {"mac":"AA:BB:CC:DD:EE:01","login":"alice","ativo":"S"},
+              {"mac":"AA:BB:CC:DD:EE:01","login":"inactive","ativo":"N"},
+              {"mac":"","login":"no-mac","ativo":"S"}]}
+            """);
+        when(http.send(any(HttpRequest.class), org.mockito.ArgumentMatchers.<HttpResponse.BodyHandler<String>>any()))
+            .thenReturn(response);
+        var directory = client.findActiveRadioLogins();
+        assertEquals(java.util.Set.of("alice", "no-mac"), directory.activeLogins());
+        assertEquals(1, directory.logins().size());
+        assertEquals("alice", directory.logins().getFirst().pppoe);
+    }
+
     @Test void validatesTheContractBelongingToAnActiveLogin() throws Exception {
         HttpResponse<String> login = mock(HttpResponse.class);
         HttpResponse<String> contract = mock(HttpResponse.class);
