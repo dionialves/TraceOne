@@ -34,6 +34,14 @@ public class OltMonitoring {
     }
 
     public Dashboard read(String hostId, String requestedInterface) {
+        return read(hostId, requestedInterface, true);
+    }
+
+    public Dashboard readTraffic(String hostId, String requestedInterface) {
+        return read(hostId, requestedInterface, false);
+    }
+
+    private Dashboard read(String hostId, String requestedInterface, boolean includeEquipmentMetrics) {
         if (!zabbix.configured()) throw new IllegalStateException("Integração Zabbix indisponível.");
         var metrics = new LinkedHashMap<String, List<Item>>();
         var traffic = new LinkedHashMap<String, Traffic>();
@@ -50,7 +58,7 @@ public class OltMonitoring {
                 if (previous == null || item.clock() > previous.clock()) port.directions().put(direction, item);
                 continue;
             }
-            if (requestedInterface != null) continue;
+            if (!includeEquipmentMetrics || requestedInterface != null) continue;
             String category = category(key, item.name(), item.units(), row.path("snmp_oid").asText());
             if (category != null) metrics.computeIfAbsent(category, ignored -> new ArrayList<>()).add(item);
         }

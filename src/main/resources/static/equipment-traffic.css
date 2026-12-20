@@ -1,0 +1,55 @@
+.equipment-traffic-card {
+  min-width: 0;
+  padding: 14px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: none;
+}
+.equipment-traffic-card h3 { margin: 0; font-size: 12px; }
+.equipment-traffic-card [data-history] { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+.equipment-traffic-card [data-history]:empty { display: none; }
+.interface-traffic-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.interface-traffic-heading h3 { margin: 0; }
+.interface-traffic-picker { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; font-size: 13px; }
+.interface-traffic-picker select {
+  width: 196px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 5px 8px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text);
+  font: inherit;
+}
+.interface-traffic-picker select:focus-visible { outline: 2px solid var(--focus); }
+.interface-traffic-plot { position: relative; }
+.interface-traffic-guide {
+  position: absolute;
+  border-left: 1px dashed var(--muted);
+  pointer-events: none;
+}
+.interface-traffic-plot canvas { display: block; width: 100%; height: 319px; margin-top: 8px; }
+.interface-traffic-plot canvas[hidden] { display: none; }
+.equipment-traffic-card [data-values] { display: flex; flex-wrap: wrap; gap: 3px 8px; }
+.equipment-traffic-card [data-values] {
+  font-size: 10px;
+}
+.equipment-traffic-card [data-values] { margin: 10px 0 0; }
+.interface-traffic-dot {
+  display: inline-block;
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  margin-right: 4px;
+  background: var(--interface-traffic-color);
+}
+

@@ -1,0 +1,26 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:fragment="resources">
+    <link rel="stylesheet" href="/equipment-traffic.css?v=1">
+    <script src="/equipment-traffic.js?v=1" defer></script>
+  </th:block>
+</head>
+<body>
+<article class="equipment-traffic-card" data-chart="traffic" th:fragment="chart(url)" th:data-url="${url}">
+  <div class="interface-traffic-heading">
+    <h3>Tráfego por interface</h3>
+    <div class="interface-traffic-picker">
+      <label for="interface-traffic-interface">Interface</label>
+      <select id="interface-traffic-interface" disabled></select>
+    </div>
+  </div>
+  <div class="interface-traffic-plot">
+    <canvas hidden width="960" height="319" role="img" aria-label="Tráfego nas últimas 24 horas"></canvas>
+    <span class="interface-traffic-guide" aria-hidden="true" hidden></span>
+  </div>
+  <p data-values aria-live="polite">Consultando tráfego…</p>
+  <p data-history></p>
+</article>
+</body>
+</html>

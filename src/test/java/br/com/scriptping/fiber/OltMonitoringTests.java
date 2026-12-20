@@ -37,6 +37,10 @@ class OltMonitoringTests {
         assertThat(initial.metrics().get("cpu")).containsExactly(
             new OltMonitoring.Series("CPU utilization", "%", "34.25", 100, List.of()));
 
+        var ap = monitoring.readTraffic("42", null);
+        assertThat(ap.selectedInterface()).isEqualTo("15");
+        assertThat(ap.metrics()).containsOnlyKeys("traffic");
+
         var result = monitoring.read("42", "15");
 
         assertThat(result.interfaces()).containsExactly(
@@ -45,7 +49,7 @@ class OltMonitoringTests {
         assertThat(result.metrics().get("traffic").getFirst().points())
             .containsExactly(new OltMonitoring.Point(101, 7), new OltMonitoring.Point(102, 8));
         long latestStart = Instant.now().minus(Duration.ofHours(24)).getEpochSecond();
-        verify(zabbix, times(2)).numericHistory(eq(3), eq(List.of("1", "2")),
+        verify(zabbix, times(3)).numericHistory(eq(3), eq(List.of("1", "2")),
             longThat(since -> since >= earliestStart && since <= latestStart));
         verify(zabbix, never()).numericHistory(eq(0), anyList(), anyLong());
     }

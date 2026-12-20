@@ -2,6 +2,7 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const root = document.querySelector('[data-host-id]');
+  window.EquipmentTrafficChart?.init(document.querySelector('[data-chart="traffic"]'));
   const base = '/api/hosts/' + encodeURIComponent(root.dataset.hostId);
   let ccqLabel = root.dataset.manufacturer === 'Ubiquiti' ? 'CCQ' : 'TX CCQ';
   const signalPolicy = window.HostSignal.policy();

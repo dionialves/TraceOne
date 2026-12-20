@@ -105,40 +105,8 @@
 .olt-panel [data-history] { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 .olt-panel [data-history]:empty { display: none; }
 
-.olt-traffic-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.olt-traffic-heading h3 { margin: 0; }
-.olt-interface { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; font-size: 13px; }
-.olt-interface select {
-  width: 196px;
-  min-width: 0;
-  max-width: 100%;
-  padding: 5px 8px;
-  background: var(--panel-bg);
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  color: var(--text);
-  font: inherit;
-}
-.olt-interface select:focus-visible { outline: 2px solid var(--focus); }
-.olt-traffic-plot { position: relative; }
-.olt-traffic-guide {
-  position: absolute;
-  border-left: 1px dashed var(--muted);
-  pointer-events: none;
-}
-.olt-traffic-plot canvas { width: 100%; height: 319px; }
-[data-chart="traffic"] [data-values], .olt-legend { display: flex; flex-wrap: wrap; gap: 3px 8px; }
-[data-chart="traffic"] [data-values], .olt-legend {
-  font-size: 10px;
-}
-[data-chart="traffic"] [data-values] { margin: 10px 0 0; }
-.olt-series-dot, .olt-legend li::before {
+.olt-legend { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 10px; }
+.olt-legend li::before {
   display: inline-block;
   content: '';
   width: 7px;

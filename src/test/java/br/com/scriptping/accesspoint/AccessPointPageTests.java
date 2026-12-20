@@ -1,6 +1,7 @@
 package br.com.scriptping.accesspoint;
 
 import br.com.scriptping.security.SecurityConfiguration;
+import br.com.scriptping.fiber.OltMonitoring;
 import br.com.scriptping.users.UserRepository;
 import br.com.scriptping.users.UserService;
 import br.com.scriptping.zabbix.*;
@@ -24,6 +25,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 class AccessPointPageTests {
     @Autowired MockMvc mvc;
     @MockitoBean AccessPointService service;
+    @MockitoBean OltMonitoring monitoring;
     @MockitoBean UserRepository users;
     @MockitoBean UserService userService;
 
@@ -81,6 +83,9 @@ class AccessPointPageTests {
             .andExpect(content().string(not(containsString("id=\"weak-clients\""))))
             .andExpect(content().string(containsString("Disponibilidade Operacional")))
             .andExpect(content().string(containsString("signal-distribution")))
+            .andExpect(content().string(containsString("data-url=\"/api/ap/42/monitoramento\"")))
+            .andExpect(content().string(containsString("Tráfego por interface")))
+            .andExpect(content().string(containsString("/equipment-traffic.js")))
             .andExpect(content().string(containsString("Tempo conectado")))
             .andExpect(content().string(not(containsString("interface-search"))))
             .andExpect(content().string(not(containsString("wireless-search"))))
@@ -94,6 +99,20 @@ class AccessPointPageTests {
             .andExpect(content().string(not(containsString("ap-sort-available"))))
             .andExpect(content().string(not(containsString("id=\"ap-config-dialog\""))))
             .andExpect(content().string(not(containsString("Configurar Access Point:"))));
+    }
+
+    @Test void readsZabbixTrafficForRegisteredAccessPoint() throws Exception {
+        when(service.pageHost("42")).thenReturn(new Host("42", "AP", "192.0.2.42", List.of()));
+        when(monitoring.readTraffic("42", null)).thenReturn(new OltMonitoring.Dashboard(
+            Map.of(), List.of(new OltMonitoring.Interface("2", "wlan1")), "2", false));
+        mvc.perform(get("/api/ap/42/monitoramento")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.selectedInterface").value("2"))
+            .andExpect(jsonPath("$.interfaces[0].name").value("wlan1"));
+        when(monitoring.readTraffic("42", "1")).thenReturn(new OltMonitoring.Dashboard(
+            Map.of(), List.of(new OltMonitoring.Interface("1", "ether1")), "1", false));
+        mvc.perform(get("/api/ap/42/monitoramento").param("interfaceId", "1"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.selectedInterface").value("1"));
+        verify(service, times(2)).pageHost("42");
     }
 
     @Test void importsSelectedHostsUsingThePageForm() throws Exception {

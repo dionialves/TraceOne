@@ -50,7 +50,7 @@ class AccessPointTests {
         authentication = new br.com.scriptping.hosts.HostAuthentication(hosts, secrets, List.of(provider));
         connections = new br.com.scriptping.hosts.HostConnections(hosts, secrets);
         service = new AccessPointService(repository, inventory, List.of(provider), authentication, connections, hosts);
-        mvc = MockMvcBuilders.standaloneSetup(new AccessPointController(service)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new AccessPointController(service, mock(br.com.scriptping.fiber.OltMonitoring.class))).build();
     }
     @Test void validatesEntireSelectionAndPersistsWithoutDuplicates() {
         assertThrows(ResponseStatusException.class, () -> service.define(List.of("42", "unknown")));

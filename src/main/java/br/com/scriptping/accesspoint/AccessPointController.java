@@ -1,5 +1,6 @@
 package br.com.scriptping.accesspoint;
 
+import br.com.scriptping.fiber.OltMonitoring;
 import java.util.*;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
@@ -12,7 +13,11 @@ import org.springframework.web.server.ResponseStatusException;
 @Controller
 public class AccessPointController {
     private final AccessPointService service;
-    public AccessPointController(AccessPointService service) { this.service = service; }
+    private final OltMonitoring monitoring;
+    public AccessPointController(AccessPointService service, OltMonitoring monitoring) {
+        this.service = service;
+        this.monitoring = monitoring;
+    }
     @GetMapping("/ap")
     public String index(Model model, Authentication authentication) {
         if (authentication.getAuthorities().stream().anyMatch(role -> role.getAuthority().equals("ROLE_ADMIN"))) {
@@ -62,6 +67,16 @@ public class AccessPointController {
         @RequestParam(required = false) String selectedInterface) {
         var snapshot = service.read(id, section, selectedInterface);
         return fresh(snapshot);
+    }
+    @GetMapping("/api/ap/{id}/monitoramento") @ResponseBody
+    public ResponseEntity<?> monitoring(@PathVariable String id,
+        @RequestParam(required = false) String interfaceId) {
+        service.pageHost(id);
+        try {
+            return fresh(monitoring.readTraffic(id, interfaceId));
+        } catch (RuntimeException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Não foi possível consultar o Zabbix.", ex);
+        }
     }
     @GetMapping("/api/ap/{id}/panel/latest") @ResponseBody
     public ResponseEntity<?> panelLatest(@PathVariable String id) { return fresh(service.panelReadings(id)); }

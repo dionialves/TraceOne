@@ -34,7 +34,7 @@
     </div>
     <span th:if="${notice}" th:text="${notice}" data-notification="success" hidden></span>
     <span th:if="${error}" th:text="${error}" data-notification="error" hidden></span>
-    <section id="olt-monitoring" th:data-url="@{/olt/{id}/monitoramento(id=${olt.id})}" th:data-availability-url="@{/api/hosts/{id}/availability(id=${olt.id},minutes=1440)}"
+    <section id="olt-monitoring" th:data-availability-url="@{/api/hosts/{id}/availability(id=${olt.id},minutes=1440)}"
              th:with="hasOnuCollection=${onuData != null and olt.lastScan != null}" aria-label="Indicadores da OLT">
       <div class="olt-summary">
         <section th:replace="~{availability-components :: metrics}"></section>
@@ -50,21 +50,7 @@
         <article th:replace="~{fiber-olt :: metricCard('uptime', 'Uptime')}"></article>
       </div>
       <div class="olt-network-charts">
-        <article class="olt-panel" data-chart="traffic">
-          <div class="olt-traffic-heading">
-            <h3>Tráfego por interface</h3>
-            <div class="olt-interface">
-              <label for="olt-traffic-interface">Interface</label>
-              <select id="olt-traffic-interface" disabled></select>
-            </div>
-          </div>
-          <div class="olt-traffic-plot">
-            <canvas hidden width="960" height="319" role="img" aria-label="Tráfego nas últimas 24 horas"></canvas>
-            <span class="olt-traffic-guide" aria-hidden="true" hidden></span>
-          </div>
-          <p data-values aria-live="polite">—</p>
-          <p data-history></p>
-        </article>
+        <article th:replace="~{equipment-traffic :: chart(@{/olt/{id}/monitoramento(id=${olt.id})})}"></article>
         <th:block th:if="${hasOnuCollection}">
           <section class="olt-panel olt-pon-chart" aria-labelledby="olt-pon-title">
             <div class="olt-pon-heading">
@@ -228,6 +214,6 @@
   </th:block>
 </template>
 <th:block th:if="${isAdmin}" th:insert="~{host-dialog :: dialogs}"></th:block>
-<script th:src="@{/olt-monitoring.js(v=24)}" defer></script>
+<script th:src="@{/olt-monitoring.js(v=25)}" defer></script>
 </body>
 </html>
