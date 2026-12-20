@@ -41,10 +41,11 @@ test('pointer, touch, keyboard and exit control shared tooltip', () => {
   const [svg, tooltip] = container.children;
   svg.listeners.pointermove({clientX:100,clientY:100});
   assert.equal(tooltip.hidden, false);
-  assert.equal(tooltip.children[1].children[1].textContent, '100,00%');
-  assert.equal(tooltip.children[2].children[1].textContent, '90,00%');
+  assert.equal(tooltip.children[0].children[1].textContent, '10 medições');
+  assert.equal(tooltip.children[1].children[0].children[1].textContent, '100,00%');
+  assert.equal(tooltip.children[1].children[1].children[1].textContent, '90,00%');
   svg.listeners.pointerdown({clientX:420,clientY:100,pointerType:'touch'});
-  assert.equal(tooltip.children[1].children[1].textContent, 'Sem dados');
+  assert.equal(tooltip.children[1].children[0].children[1].textContent, 'Sem dados');
   svg.listeners.pointermove({clientX:780,clientY:300});
   svg.listeners.pointerleave(); assert.equal(tooltip.hidden, true);
   svg.listeners.keydown({key:'Home',preventDefault(){}}); assert.equal(tooltip.hidden, false);

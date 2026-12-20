@@ -1,6 +1,10 @@
 <!doctype html>
 <html xmlns:th="http://www.thymeleaf.org"><head>
-<th:block th:fragment="base"><link rel="stylesheet" href="/style.css?v=20261207-client-column-widths"><script src="/table-pagination.js?v=20261129-large-pages" defer></script><script src="/table-sort.js?v=20261127-opt-out" defer></script><script src="/table-state.js?v=20261127" defer></script><script src="/modal-tabs.js?v=20261120" defer></script></th:block>
+<th:block th:fragment="base"><link rel="stylesheet" href="/style.css?v=20261220-chart-tooltip-sizing"><script src="/table-pagination.js?v=20261129-large-pages" defer></script><script src="/table-sort.js?v=20261127-opt-out" defer></script><script src="/table-state.js?v=20261127" defer></script><script src="/modal-tabs.js?v=20261120" defer></script></th:block>
+<th:block th:fragment="chartTooltips">
+  <link rel="stylesheet" href="/chart-tooltip.css?v=3">
+  <script src="/chart-tooltip.js?v=3" defer></script>
+</th:block>
 <link th:fragment="actions" rel="stylesheet" href="/buttons.css?v=20261213-button-gap">
 <link th:fragment="filters" rel="stylesheet" href="/query-filters.css?v=20261208-tooltips">
 <link th:fragment="layout" rel="stylesheet" href="/page-layout.css?v=20261208-page-spacing">

@@ -2,6 +2,7 @@
 (() => {
   'use strict';
   const format = window.AvailabilityView.format;
+  const tooltips = window.ChartTooltip;
   function chartEmpty(container, message) {
     container.replaceChildren();
     const empty = document.createElement('p'); empty.className = 'diagnostic-chart-empty';
@@ -59,9 +60,8 @@
       const cursor = node('line', {x1:0,x2:0,y1:24,y2:bottom,stroke:color,visibility:'hidden','stroke-dasharray':'3 4'});
       const dot = node('circle', {cx:0,cy:0,r:3,fill:color,visibility:'hidden'});
       const lossDot = node('circle', {cx:0,cy:0,r:3,fill:'#f59e0b',visibility:'hidden'});
-      const tooltip = document.createElement('div'); tooltip.className = 'diagnostic-chart-tooltip'; tooltip.hidden = true;
-      tooltip.setAttribute('role','status');
-      const show = index => {
+      const tooltip = tooltips.create();
+      const show = (index, pointer) => {
         this.index = Math.max(0, Math.min(points.length - 1, index));
         const point = points[this.index], px = x((point.from + point.to) / 2);
         cursor.setAttribute('x1',px); cursor.setAttribute('x2',px); cursor.setAttribute('visibility','visible');
@@ -69,16 +69,24 @@
         dot.setAttribute('cx',px); dot.setAttribute('cy',y(point[key] || 0));
         lossDot.setAttribute('visibility',point.loss == null ? 'hidden' : 'visible');
         lossDot.setAttribute('cx',px); lossDot.setAttribute('cy',lossY(point.loss || 0));
-        tooltip.textContent = `${date(point.from)} — ${date(point.to)} · Latência: ${format(point.latency, ' ms')} · Perda: ${format(point.loss, '%')}`;
-        tooltip.hidden = false;
-        tooltip.style.left = Math.max(8,Math.min(px,width - Math.min(280,width - 16))) + 'px';
+        tooltips.render(tooltip, {
+          from: point.from, to: point.to, count: tooltips.measurementCount(point.metrics),
+          partial: point.partial,
+          rows: [
+            {label:'Latência', color, value:format(point[key], unit)},
+            {label:'Perda de pacotes', color:'#f59e0b', value:format(point.loss, '%')},
+          ],
+        });
+        const bounds = svg.getBoundingClientRect();
+        tooltips.position(tooltip, pointer?.clientX ?? bounds.left + px / width * bounds.width,
+          pointer?.clientY ?? bounds.top + 24);
       };
       const hide = () => { tooltip.hidden = true; cursor.setAttribute('visibility','hidden'); dot.setAttribute('visibility','hidden'); lossDot.setAttribute('visibility','hidden'); };
       svg.addEventListener('pointermove', event => {
         const bounds = svg.getBoundingClientRect();
         const at = report.from + ((event.clientX - bounds.left) * width / bounds.width - left) / (right - left) * (report.to - report.from);
         const index = points.findIndex(p => p.to > at);
-        show(index < 0 ? points.length - 1 : index);
+        show(index < 0 ? points.length - 1 : index, event);
       });
       svg.addEventListener('pointerleave',hide);
       svg.addEventListener('focus', () => show(this.index));

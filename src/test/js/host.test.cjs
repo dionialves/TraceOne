@@ -9,6 +9,7 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
     setAttribute(key, value) { this[key] = value; }
+    getBoundingClientRect() { return {left:0, top:0, width:760, height:178}; }
     showModal() { this.open = true; }
     close() { this.open = false; this.onclose?.(); }
     focus() { this.focused = true; }
@@ -71,11 +72,12 @@ async function surface({ clipboard = { writeText:async () => {} }, ping = false,
       ] : url.endsWith('/wireless') ? wirelessClients : url.includes('/traffic?') ? (trafficRows ? trafficRows() : [{ 'rx-bits-per-second':'2400', 'tx-bits-per-second':'1200' }]) : [{ identity:'Router', frequency:'5540', channel:'5540 MHz / 20mhz' }];
       return { ok:true, json:async () => ({ measuredAt:sampleAt, rows, warning:'' }) };
     },
-    window:{ notify:(...notification) => notifications.push(notification), addEventListener:(name, fn) => { events[name] = fn; }, HostTraffic:require('../../main/resources/static/host-traffic.js'), HostHistoryCharts:{ createRealtime:container => ({ clear() { container.report = null; }, update(report) { container.report = report; } }), clear() { historyClearCount++; }, update(report) { elements['availability-chart'].report = report; } } },
+    window:{ innerWidth:1280, innerHeight:800, notify:(...notification) => notifications.push(notification), addEventListener:(name, fn) => { events[name] = fn; }, HostTraffic:require('../../main/resources/static/host-traffic.js'), HostHistoryCharts:{ createRealtime:container => ({ clear() { container.report = null; }, update(report) { container.report = report; } }), clear() { historyClearCount++; }, update(report) { elements['availability-chart'].report = report; } } },
   };
   vm.runInNewContext(require('node:fs').readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/availability-view.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-signal.js', 'utf8'), context);
+  vm.runInNewContext(fs.readFileSync('src/main/resources/static/chart-tooltip.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host.js', 'utf8'), context);
   await flush();
   if (monitorLive) {
@@ -431,8 +433,9 @@ test('wireless traffic fills absent values and missed collection intervals with 
   }
   plot.getBoundingClientRect = () => ({ left:0, width:760 });
   plot.onmousemove({ clientX:748 });
-  assert.equal(ui.elements['wireless-traffic-download'].textContent, 'Download 0 bps');
-  assert.equal(ui.elements['wireless-traffic-upload'].textContent, 'Upload 0 bps');
+  const tooltip = ui.elements['wireless-traffic-chart'].children[1];
+  assert.equal(tooltip.children[1].children[0].children[1].textContent, '0 bps');
+  assert.equal(tooltip.children[1].children[1].children[1].textContent, '0 bps');
 });
 
 test('wireless modal uses the same directional rates as the quality diagnosis', async () => {
@@ -718,8 +721,10 @@ test('interface graph uses smooth lines, gradients and time-based inspection', a
   const guide = svg.children.find(node => node.class === 'host-live-guide');
   assert.equal(Math.round(guide.x1), 250);
   assert.equal(guide.visibility, 'visible');
-  assert.match(ui.elements['interface-traffic-time'].textContent, /\d{2}\/\d{2}\/\d{4}.*\d{2}:\d{2}:\d{2}/);
-  assert.equal(ui.elements['interface-tooltip-download'].textContent, 'Download 2,4 kbps');
+  const tooltip = ui.elements['traffic-chart'].children[1];
+  assert.match(tooltip.children[0].children[0].children[0].textContent, /\d{2}\/\d{2}\/\d{4}.*\d{2}:\d{2}:\d{2}/);
+  assert.equal(tooltip.children[1].children[0].children[0].children[1].textContent, 'Download');
+  assert.equal(tooltip.children[1].children[0].children[1].textContent, '2,4 kbps');
   svg.onmouseleave();
-  assert.equal(ui.elements['interface-traffic-tooltip'].hidden, true);
+  assert.equal(tooltip.hidden, true);
 });

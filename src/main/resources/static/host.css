@@ -256,7 +256,6 @@
 .host-live-chart text { fill:var(--muted); font-size:10px; }
 .host-live-grid { stroke:var(--border); }
 .host-live-guide { stroke:var(--muted); pointer-events:none; }
-.host-live-chart .diagnostic-chart-tooltip { background:var(--panel-bg); color:var(--text); border-color:var(--border); }
 #interface-live-state { color:var(--muted); font-size:12px; margin:4px 0 0; }
 #interface-live-state:empty { display:none; }
 @media(max-width:360px) {

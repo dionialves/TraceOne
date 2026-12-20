@@ -114,34 +114,6 @@
   const number = value => value == null ? 'Sem dados' : Number(value).toLocaleString('pt-BR', { maximumFractionDigits:2 });
   const tableRadioNumber = value => Number(value).toLocaleString('pt-BR', { maximumFractionDigits:0 });
   const radioNumber = value => Number(value).toLocaleString('pt-BR', { minimumFractionDigits:2, maximumFractionDigits:2 });
-  function chart(container, title, samples, series, unit) {
-    const box = document.createElement('div'); box.className = 'host-chart';
-    const heading = document.createElement('h3'); heading.textContent = title; box.append(heading);
-    const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 600 170'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', title);
-    const values = samples.flatMap(p => series.map(s => p[s.key])).filter(Number.isFinite);
-    const max = unit === '%' ? 100 : Math.max(1, ...values) * 1.1;
-    for (const s of series) {
-      let path = '', connected = false;
-      samples.forEach((point, i) => {
-        if (!Number.isFinite(point[s.key])) { connected = false; return; }
-        const x = 12 + i / Math.max(1, samples.length - 1) * 576, y = 150 - point[s.key] / max * 130;
-        path += `${connected ? 'L' : 'M'}${x},${y} `; connected = true;
-        const dot = document.createElementNS(ns, 'circle'); dot.setAttribute('cx', x); dot.setAttribute('cy', y);
-        dot.setAttribute('r', '2'); dot.setAttribute('fill', s.color); svg.append(dot);
-      });
-      const line = document.createElementNS(ns, 'path'); line.setAttribute('d', path);
-      line.setAttribute('fill', 'none'); line.setAttribute('stroke', s.color); line.setAttribute('stroke-width', '2'); svg.append(line);
-      const legend = document.createElement('p'); legend.style.color = s.color;
-      legend.textContent = unit === 'bits/s'
-        ? `${s.label}: ${window.HostTraffic.format(samples.at(-1)?.[s.key])} · escala 0–${window.HostTraffic.format(max)}`
-        : `${s.label}: ${number(samples.at(-1)?.[s.key])} ${unit} · escala 0–${number(max)} ${unit}`; box.append(legend);
-    }
-    box.append(svg);
-    const range = document.createElement('p');
-    range.textContent = samples.length ? `${new Date(samples[0].at).toLocaleString('pt-BR')} — ${new Date(samples.at(-1).at).toLocaleString('pt-BR')}` : 'Aguardando amostras';
-    box.append(range); container.replaceChildren(box);
-  }
   let lastPingAt = null, lastBucketLoss = null;
   function equipmentState() {
     const age = lastPingAt == null ? Infinity : Date.now() - lastPingAt;
@@ -610,9 +582,8 @@
     traffic = [...traffic, { at, rx:null, tx:null }].slice(-120);
     interfaceChart();
   }
-  const liveChartTime = new Intl.DateTimeFormat('pt-BR', { dateStyle:'short', timeStyle:'medium' });
-  function createLiveChart({ chartId, tooltipId, tooltipFields, series, axis, gap = Infinity }) {
-    const container = $(chartId), tooltip = $(tooltipId);
+  function createLiveChart({ chartId, series, axis, gap = Infinity }) {
+    const container = $(chartId), tooltip = window.ChartTooltip.create();
     let svg = null, pointer = null, cursor = null;
     return (samples, reset = false) => {
       if (reset) {
@@ -706,16 +677,14 @@
         guide.setAttribute('x1', position);
         guide.setAttribute('x2', position);
         guide.setAttribute('visibility', 'visible');
-        $(tooltipFields[0]).textContent = liveChartTime.format(point.at);
-        series.forEach(({key, label, format}, index) => {
-          $(tooltipFields[index + 1]).textContent = `${label} ${format(point[key])}`;
+        window.ChartTooltip.render(tooltip, {
+          from:point.at,
+          rows:series.map(({key, label, color, format}) => ({label, color, value:format(point[key])})),
         });
-        tooltip.hidden = false;
-        const tooltipWidth = tooltip.offsetWidth || 0;
-        const preferred = position + tooltipWidth + 12 <= width ? position + 12 : position - tooltipWidth - 12;
-        tooltip.style.left = `${Math.max(0, preferred)}px`;
+        const bounds = svg.getBoundingClientRect();
+        window.ChartTooltip.position(tooltip, bounds.left + position / width * bounds.width, pointer?.clientY ?? bounds.top + 12);
       };
-      const inspectPointer = clientX => {
+      const inspectPointer = ({clientX}) => {
         const bounds = svg.getBoundingClientRect();
         const position = Math.min(right, Math.max(left, (clientX - bounds.left) / bounds.width * width));
         const at = first + (position - left) / (right - left) * (last - first);
@@ -725,7 +694,7 @@
       };
       svg.onmousemove = event => {
         cursor = null;
-        pointer = event.clientX;
+        pointer = {clientX:event.clientX, clientY:event.clientY};
         inspectPointer(pointer);
       };
       svg.onmouseleave = dismiss;
@@ -757,19 +726,16 @@
     { key:upload, label:'Upload', color:'var(--success)', format:interfaceRate },
   ];
   const interfacePlot = createLiveChart({
-    chartId:'traffic-chart', tooltipId:'interface-traffic-tooltip',
-    tooltipFields:['interface-traffic-time', 'interface-tooltip-download', 'interface-tooltip-upload'],
+    chartId:'traffic-chart',
     series:trafficSeries('rx', 'tx'),
   });
   const wirelessTrafficPlot = createLiveChart({
-    chartId:'wireless-traffic-chart', tooltipId:'wireless-traffic-tooltip',
-    tooltipFields:['wireless-traffic-time', 'wireless-traffic-download', 'wireless-traffic-upload'],
+    chartId:'wireless-traffic-chart',
     series:trafficSeries('download', 'upload'),
   });
   const signalValue = (value, unit) => Number.isFinite(value) ? radioNumber(value) + unit : '—';
   const wirelessQualityPlot = createLiveChart({
-    chartId:'wireless-quality-chart', tooltipId:'wireless-quality-tooltip',
-    tooltipFields:['wireless-quality-time', 'wireless-quality-signal', 'wireless-quality-ccq'],
+    chartId:'wireless-quality-chart',
     series:[
       { key:'signal', label:'Sinal', color:'var(--cyan)', format:value => signalValue(value, ' dBm') },
       { key:'ccq', label:ccqLabel, color:'var(--success)', format:value => signalValue(value, '%'), percent:true },

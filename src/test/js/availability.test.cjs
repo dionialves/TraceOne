@@ -36,6 +36,7 @@ function surface(search = '', groupTable = false) {
     pickerChange = onChange;
     return {dispose() {}};
   };
+  vm.runInNewContext(fs.readFileSync('src/main/resources/static/chart-tooltip.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/availability-chart.js', 'utf8'), context);
   let chart;
   context.AvailabilityChart.Chart = class { constructor() { chart = this; } update() {} clear() {} };

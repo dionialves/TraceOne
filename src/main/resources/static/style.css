@@ -610,7 +610,7 @@ footer time {
 .host-policy h2 {
   font-size: 18px;
 }
-.chart-card svg {
+.chart-card :where(#availability-chart, #latency-chart, #loss-chart) > svg {
   display: block;
   width: 100%;
   height: auto;
@@ -656,7 +656,7 @@ footer time {
   .chart-card {
     padding: 12px;
   }
-  .chart-card svg {
+  .chart-card :where(#availability-chart, #latency-chart, #loss-chart) > svg {
     min-height: 140px;
   }
 }
@@ -841,7 +841,7 @@ main.settings-page { max-width: none; margin: 0; }
 .availability-page .availability-grid strong { font-size:30px; }
 .availability-page button { cursor:pointer; padding:9px 12px; background:#102b40; color:#e2e8f0; border:1px solid #294258; border-radius:6px; font:inherit; }
 .availability-page button:disabled { opacity:.4; cursor:default; }
-.availability-page #availability-chart svg { display:block; width:100%; min-height:180px; }
+.availability-page #availability-chart > svg { display:block; width:100%; min-height:180px; }
 .availability-page .hosts-table td { font-variant-numeric:tabular-nums; }
 .availability-page :focus-visible { outline:2px solid var(--cyan); outline-offset:3px; }
 @media(max-width:700px) { .availability-filters label { flex:1; min-width:160px; } .availability-page h1 { font-size:30px; } }
@@ -857,14 +857,9 @@ main.settings-page { max-width: none; margin: 0; }
 .availability-timeseries .healthy-key { color:var(--teal); }
 .availability-timeseries .technical-key { color:var(--cyan); }
 .availability-timeseries #availability-chart { position:relative; min-height:300px; }
-.availability-timeseries #availability-chart svg { width:100%; height:auto; display:block; touch-action:pan-y; }
+.availability-timeseries #availability-chart > svg { width:100%; height:auto; display:block; touch-action:pan-y; }
 .availability-timeseries .availability-gridline { stroke:#294252; stroke-opacity:.55; stroke-width:1; }
 .availability-timeseries .availability-axis { fill:#abc0d5; font-size:11px; }
-.availability-timeseries .availability-tooltip { position:absolute; pointer-events:none; z-index:2; background:#071824; border:1px solid #29485d; border-radius:9px; padding:14px; width:270px; max-width:calc(100% - 8px); color:#f1f5f9; font-size:13px; }
-.availability-timeseries .availability-tooltip[hidden] { display:none; }
-.availability-timeseries .availability-tooltip p { margin:0 0 12px; color:#b6c7da; font-size:12px; }
-.availability-timeseries .availability-tooltip div { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-top:10px; }
-.availability-timeseries .availability-tooltip strong { font-size:14px; color:#f1f5f9; font-variant-numeric:tabular-nums; }
 @media(max-width:600px) { .availability-timeseries { padding:16px; } .availability-timeseries .availability-chart-heading h2 { font-size:17px; } }
 
 /* Zabbix inventory workspace */

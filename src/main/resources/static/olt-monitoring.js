@@ -12,9 +12,8 @@
   });
   const tooltip = document.getElementById('olt-chart-tooltip');
   const trafficGuide = panel.querySelector('.olt-traffic-guide');
-  const trafficTimeFormat = new Intl.DateTimeFormat('pt-BR', {
-    dateStyle: 'short', timeStyle: 'medium',
-  });
+  const trafficTooltip = window.ChartTooltip.create();
+  panel.append(trafficTooltip);
   let tooltipTarget;
   let trafficPlot;
 
@@ -22,6 +21,7 @@
     tooltipTarget?.removeAttribute('aria-describedby');
     tooltipTarget = null;
     tooltip.hidden = true;
+    trafficTooltip.hidden = true;
     trafficGuide.hidden = true;
   }
 
@@ -92,7 +92,25 @@
     `${part.firstElementChild.textContent} ${part.lastElementChild.textContent}`)));
   const trafficCard = panel.querySelector('[data-chart="traffic"]');
   const trafficCanvas = trafficCard.querySelector('canvas');
-  bindTooltip(trafficCanvas, trafficLegend, true);
+  trafficCanvas.tabIndex = 0;
+  function showTraffic(event) {
+    const pointer = event.type.startsWith('pointer') ? event : null;
+    const reading = trafficLegend(pointer);
+    if (!reading) { hideTooltip(); return; }
+    if (tooltipTarget && tooltipTarget !== trafficCanvas) {
+      tooltipTarget.removeAttribute('aria-describedby');
+      tooltip.hidden = true;
+      tooltipTarget = null;
+    }
+    window.ChartTooltip.render(trafficTooltip, reading);
+    const bounds = trafficCanvas.getBoundingClientRect();
+    window.ChartTooltip.position(trafficTooltip, pointer?.clientX ?? bounds.right,
+      pointer?.clientY ?? bounds.top);
+    tooltipTarget = trafficCanvas;
+  }
+  for (const type of ['pointerenter', 'pointermove', 'focus']) trafficCanvas.addEventListener(type, showTraffic);
+  for (const type of ['pointerleave', 'blur']) trafficCanvas.addEventListener(type, hideTooltip);
+  trafficCanvas.addEventListener('keydown', event => { if (event.key === 'Escape') hideTooltip(); });
   window.addEventListener('scroll', hideTooltip, { capture: true, passive: true });
   window.addEventListener('resize', hideTooltip);
 
@@ -285,18 +303,14 @@
       trafficGuide.style.height = `${bottom - top}px`;
     }
     trafficGuide.hidden = !pointer;
-    const content = document.createElement('div');
-    const time = document.createElement('strong');
-    time.textContent = trafficTimeFormat.format(clock * 1000);
-    const legend = valueLegend(series.map(line => {
-      const value = plottedValue(line.points, clock);
-      return `${line.name}: ${value == null ? 'Sem amostra' : display(value, line.units)}`;
-    }));
-    series.forEach((line, index) => {
-      legend.children[index].style.setProperty('--donut-series-color', `var(${seriesColor(line)})`);
-    });
-    content.append(time, legend);
-    return content;
+    return {
+      from: clock * 1000,
+      rows: series.map(line => {
+        const value = plottedValue(line.points, clock);
+        return {label:line.name, color:`var(${seriesColor(line)})`,
+          value:value == null ? 'Sem amostra' : display(value, line.units)};
+      }),
+    };
   }
 
   function drawHistory(canvas, card, series, start, end) {

@@ -3,7 +3,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title th:text="|${title} • TraceOne|"></title>
   <th:block th:replace="~{shell :: security}"></th:block>
-  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: base}"></th:block><th:block th:replace="~{design-system :: chartTooltips}"></th:block>
   <th:block th:replace="~{design-system :: layout}"></th:block>
   <th:block th:replace="~{design-system :: filters}"></th:block>
   <th:block th:replace="~{design-system :: actions}"></th:block>
@@ -15,12 +15,12 @@
   </th:block>
   <link rel="stylesheet" href="/availability.css?v=20261206-equipment-metrics">
   <th:block th:if="${olt != null}"><link th:replace="~{design-system :: donutStyles}"></th:block>
-  <link th:if="${olt != null}" rel="stylesheet" href="/diagnostics.css?v=20261206-chart-legends">
+  <link th:if="${olt != null}" rel="stylesheet" href="/diagnostics.css?v=20261220-chart-tooltip-sizing">
   <link th:if="${olt != null}" rel="stylesheet" href="/olt-monitoring.css?v=43">
   <link th:if="${olt != null}" rel="stylesheet" href="/equipment-heading.css?v=20261220-unified">
   <script th:if="${olt != null}" src="/availability-view.js?v=20261206-equipment-metrics" defer></script>
-  <script th:if="${olt != null}" src="/availability-chart.js?v=20261111-host-9" defer></script>
-  <script th:if="${olt != null}" src="/host-history.js?v=20261206-wireless-details" defer></script>
+  <script th:if="${olt != null}" src="/availability-chart.js?v=20261220-chart-tooltip" defer></script>
+  <script th:if="${olt != null}" src="/host-history.js?v=20261220-chart-tooltip" defer></script>
   <script th:if="${olt != null}" src="/availability-tooltips.js" defer></script>
   <th:block th:if="${olt != null or clients != null}" th:insert="~{design-system :: hostMenus}"></th:block>
   <script src="/shell.js?v=20261204-olt-active" defer></script>

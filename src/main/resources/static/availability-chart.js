@@ -1,18 +1,20 @@
 /* Shared SVG renderer: counts determine percentages; absent observations remain gaps. */
 (function (root) {
   'use strict';
+  const tooltips = typeof module !== 'undefined' ? require('./chart-tooltip.js') : root.ChartTooltip;
   const NS = 'http://www.w3.org/2000/svg';
   const colors = { technical: '#00D1FF', operational: '#14B8A6' };
   function aggregate(report, minutes) {
     if (report.grouping) return report.series.map(p => ({...p, ...p.metrics,
-      totalPings: p.metrics.totalPings ?? ((p.metrics.healthy||0)+(p.metrics.degraded||0)+(p.metrics.lost||0)+(p.metrics.errors||0))}));
+      totalPings: tooltips.measurementCount(p.metrics)}));
     const step = minutes * 60000, buckets = new Map();
     for (let at = Math.floor(report.from / step) * step; at < report.to; at += step)
-      buckets.set(at, { from: Math.max(at, report.from), to: Math.min(at + step, report.to), healthy: 0, degraded: 0, lost: 0 });
+      buckets.set(at, { from: Math.max(at, report.from), to: Math.min(at + step, report.to), healthy: 0, degraded: 0, lost: 0, totalPings: 0 });
     for (const point of report.series) {
       const bucket = buckets.get(Math.floor(point.from / step) * step);
       if (!bucket) continue;
       for (const key of ['healthy', 'degraded', 'lost']) bucket[key] += point.metrics[key] || 0;
+      bucket.totalPings += tooltips.measurementCount(point.metrics) ?? 0;
     }
     return [...buckets.values()].map(b => {
       const total = b.healthy + b.degraded + b.lost;
@@ -230,14 +232,7 @@
       const guide = node('line', {y1: top, y2: bottom, stroke: '#cbd5e1', 'stroke-dasharray': '4 5'}, null, focus);
       const dots = {};
       for (const key of ['technical', 'operational']) dots[key] = node('circle', {r: 4.5, fill: colors[key], stroke: '#e2e8f0', 'stroke-width': 1.5}, null, focus);
-      const tooltip = document.createElement('div'); tooltip.className = 'availability-tooltip'; tooltip.hidden = true;
-      tooltip.setAttribute('role', 'status'); tooltip.setAttribute('aria-live', 'polite');
-      const time = document.createElement('p'); tooltip.append(time);
-      const values = {};
-      for (const [key, label] of [['technical', 'Técnica'], ['operational', 'Operacional']]) {
-        const row = document.createElement('div'), name = document.createElement('span'), value = document.createElement('strong');
-        name.style.color = colors[key]; name.textContent = '● ' + label; row.append(name, value); tooltip.append(row); values[key] = value;
-      }
+      const tooltip = tooltips.create();
       container.replaceChildren(svg, tooltip);
       const hide = () => { focus.setAttribute('visibility', 'hidden'); tooltip.hidden = true; this.index = null; this.selection = null; };
       const show = (index, px, py) => {
@@ -245,20 +240,20 @@
         this.index = index; this.selection = {at: p.from, px, py};
         const at = x((p.from + p.to) / 2);
         guide.setAttribute('x1', at); guide.setAttribute('x2', at); focus.setAttribute('visibility', 'visible');
-        const date = at => new Date(at).toLocaleString('pt-BR', {timeZone:'America/Sao_Paulo'});
-        time.textContent = `${date(p.from)} – ${date(p.to)}${p.partial ? ' · Intervalo parcial' : ''}${p.totalPings != null ? ' · '+p.totalPings.toLocaleString('pt-BR')+' medições' : ''}`;
+        tooltips.render(tooltip, {
+          from: p.from, to: p.to, count: p.totalPings, partial: p.partial,
+          rows: [['technical', 'Técnica'], ['operational', 'Operacional']].map(([key, label]) => ({
+            label, color: colors[key], value: p[key] == null ? 'Sem dados'
+              : p[key].toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%',
+          })),
+        });
         for (const key of ['technical', 'operational']) {
-          values[key].textContent = p[key] == null ? 'Sem dados' : p[key].toLocaleString('pt-BR', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '%';
           dots[key].setAttribute('visibility', p[key] == null ? 'hidden' : 'visible');
           dots[key].setAttribute('cx', at); dots[key].setAttribute('cy', y(p[key] || 0));
         }
-        tooltip.hidden = false;
-        const rect = tooltip.getBoundingClientRect(), bounds = container.getBoundingClientRect();
-        const targetX = px == null ? at / width * bounds.width : px;
-        const targetY = py == null ? 30 : py;
-        tooltip.style.left = Math.max(4, Math.min(bounds.width - rect.width - 4,
-          targetX + 16 + rect.width > bounds.width ? targetX - rect.width - 16 : targetX + 16)) + 'px';
-        tooltip.style.top = Math.max(4, Math.min(bounds.height - rect.height - 4, targetY + 12)) + 'px';
+        const bounds = svg.getBoundingClientRect();
+        tooltips.position(tooltip, bounds.left + (px ?? at / width * bounds.width),
+          bounds.top + (py ?? 30));
       };
       const move = event => {
         const rect = svg.getBoundingClientRect(), px = (event.clientX - rect.left) / rect.width * width;

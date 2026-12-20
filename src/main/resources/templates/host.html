@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
 <head>
-  <th:block th:replace="~{shell :: security}"></th:block><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title th:text="${host.name() + ' • TraceOne'}">Host</title><th:block th:replace="~{design-system :: base}"></th:block><link rel="stylesheet" href="/availability.css?v=20261206-equipment-metrics"><link rel="stylesheet" href="/diagnostics.css?v=20261206-chart-legends"><link rel="stylesheet" href="/host.css?v=20261206-ap-dashboard"><script src="/shell.js?v=20261129-submenu" defer></script><script src="/availability-view.js?v=20261206-equipment-metrics" defer></script><script src="/availability-tooltips.js" defer></script><script src="/availability-chart.js?v=20261111-host-9" defer></script><script src="/host-history.js?v=20261206-wireless-details" defer></script><script src="/host-traffic.js" defer></script><script src="/host-signal.js?v=20261111-host-6" defer></script><script src="/host-wireless-tooltip.js?v=20261117-ubiquiti" defer></script><script src="/host.js?v=20261220-unified" defer></script><th:block th:replace="~{design-system :: layout}"></th:block><th:block th:replace="~{design-system :: actions}"></th:block><script src="/ap-latency.js?v=20261206-compact-diagnostic" defer></script><link rel="stylesheet" href="/ap-latency.css?v=20261206-filter-alignment"><th:block th:replace="~{design-system :: hostMenus}"></th:block><th:block th:replace="~{design-system :: dialogStyles}"></th:block><script src="/ap-actions.js?v=20261220-panel-order" defer></script><link rel="stylesheet" href="/ap-actions.css?v=20261220-unified"><th:block th:replace="~{host-dialog :: resources}"></th:block></head>
+  <th:block th:replace="~{shell :: security}"></th:block><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title th:text="${host.name() + ' • TraceOne'}">Host</title><th:block th:replace="~{design-system :: base}"></th:block><th:block th:replace="~{design-system :: chartTooltips}"></th:block><link rel="stylesheet" href="/availability.css?v=20261206-equipment-metrics"><link rel="stylesheet" href="/diagnostics.css?v=20261220-chart-tooltip-sizing"><link rel="stylesheet" href="/host.css?v=20261206-ap-dashboard"><script src="/shell.js?v=20261129-submenu" defer></script><script src="/availability-view.js?v=20261206-equipment-metrics" defer></script><script src="/availability-tooltips.js" defer></script><script src="/availability-chart.js?v=20261220-chart-tooltip" defer></script><script src="/host-history.js?v=20261220-chart-tooltip" defer></script><script src="/host-traffic.js" defer></script><script src="/host-signal.js?v=20261111-host-6" defer></script><script src="/host-wireless-tooltip.js?v=20261117-ubiquiti" defer></script><script src="/host.js?v=20261220-chart-tooltip" defer></script><th:block th:replace="~{design-system :: layout}"></th:block><th:block th:replace="~{design-system :: actions}"></th:block><script src="/ap-latency.js?v=20261206-compact-diagnostic" defer></script><link rel="stylesheet" href="/ap-latency.css?v=20261206-filter-alignment"><th:block th:replace="~{design-system :: hostMenus}"></th:block><th:block th:replace="~{design-system :: dialogStyles}"></th:block><script src="/ap-actions.js?v=20261220-panel-order" defer></script><link rel="stylesheet" href="/ap-actions.css?v=20261220-unified"><th:block th:replace="~{host-dialog :: resources}"></th:block></head>
 <body class="availability-dashboard diagnostics-dashboard"><aside th:replace="~{shell :: sidebar('ap')}"></aside><div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
 <main class="page-content availability-page host-page" th:attr="data-host-id=${host.id()},data-management-ip=${host.ip()},data-manufacturer=${manufacturer},data-can-delete-ap=${isAdmin ? 'true' : 'false'}">
 <div class="host-hero"><div><p class="eyebrow">ACCESS POINT</p><div class="ap-title-row"><h1 th:text="${host.name()}"></h1></div><div class="host-meta"><p>IP: <strong th:text="${host.ip()}"></strong></p><p id="host-updated">Última leitura válida: —</p></div><div th:if="${isAdmin}"><div th:replace="~{design-system :: equipmentPanelControls(~{host :: panelActions})}"><th:block th:fragment="panelActions">
@@ -33,11 +33,6 @@
       <div><dt>Upload</dt><dd id="interface-upload">—</dd></div>
     </dl>
     <div id="traffic-chart" class="host-live-chart">
-      <div id="interface-traffic-tooltip" class="diagnostic-chart-tooltip" hidden>
-        <strong id="interface-traffic-time"></strong>
-        <div id="interface-tooltip-download"></div>
-        <div id="interface-tooltip-upload"></div>
-      </div>
     </div>
     <p id="interface-live-state" role="status" aria-live="polite"></p>
   </section>
@@ -77,11 +72,6 @@
       <div><dt>Upload</dt><dd id="wireless-upload">—</dd></div>
     </dl>
     <div id="wireless-traffic-chart" class="host-live-chart">
-      <div id="wireless-traffic-tooltip" class="diagnostic-chart-tooltip" hidden>
-          <strong id="wireless-traffic-time"></strong>
-          <div id="wireless-traffic-download"></div>
-          <div id="wireless-traffic-upload"></div>
-        </div>
     </div>
     <p id="wireless-traffic-state" role="status"></p>
   </section>
@@ -93,11 +83,6 @@
         <div><dt><span data-ccq-label th:text="${manufacturer == 'Ubiquiti' ? 'CCQ' : 'TX CCQ'}">TX CCQ</span> médio</dt><dd id="wireless-current-ccq">—</dd></div>
       </dl>
       <div id="wireless-quality-chart" class="host-live-chart">
-        <div id="wireless-quality-tooltip" class="diagnostic-chart-tooltip" hidden>
-          <strong id="wireless-quality-time"></strong>
-          <div id="wireless-quality-signal"></div>
-          <div id="wireless-quality-ccq"></div>
-        </div>
       </div>
     </section>
     <section aria-labelledby="wireless-ping-title">

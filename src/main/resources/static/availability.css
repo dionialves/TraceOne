@@ -213,7 +213,6 @@
  .availability-page .availability-grid .metric-icon { width:34px; height:34px; }
 }
 
-.diagnostic-chart-tooltip { position:absolute; top:8px; max-width:min(280px,calc(100% - 16px)); padding:10px 12px; border:1px solid #315066; border-radius:8px; background:#102a3df5; color:#f1f5f9; font-size:12px; line-height:1.6; pointer-events:none; z-index:2; box-shadow:0 4px 12px #0003; }
 .diagnostic-chart-empty { display:flex; justify-content:center; align-items:center; gap:10px; min-height:210px; margin:0; color:#94a3b8; font-size:13px; }
 .diagnostic-chart-empty svg { width:22px; height:22px; }
 

@@ -21,6 +21,7 @@ function surface() {
         Chart:class { constructor() { primary = this; } clear() { this.report = null; } update(report) { this.report = report; } draw() {} } }, addEventListener() {} },
     Date,
   };
+  vm.runInNewContext(fs.readFileSync('src/main/resources/static/chart-tooltip.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/host-history.js', 'utf8'), context);
   return { elements, primary, charts:context.window.HostHistoryCharts };
 }

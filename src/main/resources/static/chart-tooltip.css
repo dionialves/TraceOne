@@ -1,0 +1,28 @@
+/* Temporal legend for SVG, canvas and live charts. */
+.chart-tooltip {
+  position: fixed;
+  inset: auto;
+  z-index: 30;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(330px, calc(100vw - 16px));
+  max-width: min(440px, calc(100vw - 16px));
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--panel-bg);
+  color: var(--text);
+  font: 15px/1.4 var(--font-ui);
+  pointer-events: none;
+  box-shadow: 0 4px 12px #0003;
+}
+.chart-tooltip[hidden] { display: none; }
+.chart-tooltip-header { padding-bottom: 13px; border-bottom: 1px solid var(--border-strong); }
+.chart-tooltip-time { font-size: 16px; }
+.chart-tooltip-time > strong { min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.chart-tooltip-detail { margin-top: 7px; color: var(--muted); font-size: 14px; }
+.chart-tooltip-series { display: grid; gap: 9px; padding-top: 14px; }
+.chart-tooltip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; }
+.chart-tooltip-label { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.chart-tooltip-dot { flex: 0 0 9px; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.chart-tooltip-row strong { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; }
