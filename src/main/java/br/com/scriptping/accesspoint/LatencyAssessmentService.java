@@ -62,16 +62,17 @@ public class LatencyAssessmentService {
     public synchronized void release(String host, String owner) { reservations.remove(host, owner); }
     public List<Target> targets(String host) { return prepare(host).targets(); }
     public Prepared prepare(String host) {
-        return prepare(host, false);
-    }
-
-    public Prepared prepareScheduled(String host) {
-        return prepare(host, true);
-    }
-
-    private Prepared prepare(String host, boolean scheduled) {
         var ap = aps.host(host);
-        var snapshot = scheduled ? aps.read(host, "wireless", null, false) : aps.read(host, "wireless", null);
+        return prepare(ap, aps.read(host, "wireless", null), false);
+    }
+
+    public Prepared prepareScheduled(String host, br.com.scriptping.equipment.EquipmentProvider.Snapshot snapshot) {
+        return prepare(aps.host(host), snapshot, true);
+    }
+
+    private Prepared prepare(br.com.scriptping.zabbix.Host ap,
+            br.com.scriptping.equipment.EquipmentProvider.Snapshot snapshot, boolean scheduled) {
+        String host = ap.id();
         if (snapshot.warning() != null && !snapshot.warning().isBlank())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, snapshot.warning());
         // The scheduled radio collection also uses this preparation. Capture overview once per assessment.

@@ -32,7 +32,7 @@ class RadioClientAssessmentTaskTests {
         details = new ArrayList<>(); context = new ScheduledTask.Context("execution", details::add);
         when(latency.ready()).thenReturn(true);
         when(aps.list()).thenReturn(List.of(ap("one", true), ap("two", true)));
-        when(latency.prepareScheduled(anyString())).thenAnswer(c -> prepared(c.getArgument(0), true));
+        when(latency.prepareScheduled(anyString(), any())).thenAnswer(c -> prepared(c.getArgument(0), true));
         when(aps.read(anyString(), eq("wireless"), isNull(), eq(false))).thenAnswer(c -> snapshot());
         when(latency.startScheduled(any(), eq(30), eq("task:execution"))).thenAnswer(c -> view(c.getArgument(0), false));
         when(latency.read(anyString(), anyString(), eq("task:execution"))).thenAnswer(c -> view(prepared(c.getArgument(0), true), true));
@@ -80,7 +80,7 @@ class RadioClientAssessmentTaskTests {
         assertThat(details.stream().filter(d -> d.state().equals("COMPLETED"))).hasSize(2);
     }
     @Test void failedApDoesNotStopRemainingInventory() throws Exception {
-        when(latency.prepareScheduled("one")).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
+        when(aps.read("one", "wireless", null, false)).thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
         assertThat(task.execute(Map.of(), context).partial()).isTrue();
         verify(clients).persistCollection(argThat(b -> b.host().equals("two")));
         verify(latency).release("one", "task:execution");
@@ -88,9 +88,10 @@ class RadioClientAssessmentTaskTests {
     }
     @Test void unavailableIxcPreservesObservationsButReportsMissingLatency() throws Exception {
         when(aps.list()).thenReturn(List.of(ap("one", true)));
-        when(latency.prepareScheduled("one")).thenAnswer(c -> prepared("one", false));
+        when(latency.prepareScheduled(eq("one"), any())).thenAnswer(c -> prepared("one", false));
         when(latency.read(anyString(), anyString(), anyString())).thenAnswer(c -> view(prepared("one", false), true));
-        assertThat(task.execute(Map.of(), context).partial()).isTrue();
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
+        assertThat(details.getLast().state()).isEqualTo("COMPLETED");
         var batch = org.mockito.ArgumentCaptor.forClass(RadioCollection.Batch.class);
         verify(clients).persistCollection(batch.capture());
         assertThat(batch.getValue().samples().getFirst().observedLogins()).isEmpty();
@@ -105,27 +106,74 @@ class RadioClientAssessmentTaskTests {
         verify(latency, never()).reserve("two", "task:execution"); verifyNoInteractions(clients);
         assertThat(details.getLast().state()).isEqualTo("INTERRUPTED");
     }
-    @Test void unavailableCollectorStopsBeforeQueryingInventory() {
+    @Test void unavailableCollectorStillCollectsWirelessAndCompletes() throws Exception {
         when(latency.ready()).thenReturn(false);
-        assertThatThrownBy(() -> task.execute(Map.of(), context)).isInstanceOf(IllegalStateException.class);
-        verify(aps, never()).list(); verifyNoInteractions(clients);
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
+        var batches = org.mockito.ArgumentCaptor.forClass(RadioCollection.Batch.class);
+        verify(clients, times(2)).persistCollection(batches.capture());
+        for (var batch : batches.getAllValues()) {
+            assertThat(batch.samples()).hasSize(30);
+            assertThat(batch.tests()).isEmpty();
+        }
+        verify(latency, never()).startScheduled(any(), anyInt(), anyString());
+        assertThat(details.getLast().state()).isEqualTo("COMPLETED");
+        assertThat(details.getLast().message()).contains("latência incompleta ou indisponível");
     }
-    @Test void failureToPersistIsReportedAndDoesNotRepeatMeasurements() throws Exception {
+    @Test void failureToPersistIsReportedAfterConnectionWithoutRepeatingMeasurements() throws Exception {
         doThrow(new IllegalStateException("database offline")).when(clients).persistCollection(any());
-        assertThatThrownBy(() -> task.execute(Map.of(), context)).isInstanceOf(IllegalStateException.class);
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
         verify(latency, times(2)).startScheduled(any(), eq(30), anyString());
         verify(latency).release("one", "task:execution"); verify(latency).release("two", "task:execution");
-        assertThat(details.stream().filter(d -> d.state().equals("FAILED"))).hasSize(2);
+        assertThat(details.stream().filter(d -> d.state().equals("COMPLETED") && d.message().contains("gravação"))).hasSize(2);
     }
     @Test void staleSnapshotsCannotManufactureHistoricalCoverage() throws Exception {
         when(aps.list()).thenReturn(List.of(ap("one", true)));
         var stale = snapshot();
-        when(aps.read(anyString(), eq("wireless"), isNull(), eq(false))).thenAnswer(call ->
+        when(aps.read(anyString(), eq("wireless"), isNull(), eq(false))).thenReturn(stale,
             new EquipmentProvider.Snapshot(stale.measuredAt() + 1, stale.rows(), null));
-        assertThat(task.execute(Map.of(), context).partial()).isTrue();
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
+        assertThat(details.getLast().state()).isEqualTo("COMPLETED");
         var batch = org.mockito.ArgumentCaptor.forClass(RadioCollection.Batch.class);
         verify(clients).persistCollection(batch.capture());
         assertThat(batch.getValue().samples()).hasSize(1);
+    }
+    @Test void incompleteClientLatencyDoesNotChangeSuccessfulApStatus() throws Exception {
+        when(aps.list()).thenReturn(List.of(ap("one", true)));
+        when(latency.read(anyString(), anyString(), anyString())).thenAnswer(c -> {
+            var result = new LatencyAssessmentService.Result(prepared("one", true).targets().getLast(),
+                List.of(new ClientPingSessions.Point(now.get(), 2d, 0d, "SUCCESS")));
+            return new LatencyAssessmentService.View("one", 100000, now.get(), List.of(result), 30, false, true);
+        });
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
+        assertThat(details.getLast().state()).isEqualTo("COMPLETED");
+        assertThat(details.getLast().message()).contains("latência incompleta");
+        verify(clients).persistCollection(argThat(b -> b.samples().size() == 30
+            && b.tests().size() == 1 && b.tests().getFirst().data().get("total").equals(1)));
+    }
+    @Test void lossOfWirelessReadAfterConnectionDoesNotFailTheApOrOverwriteHistory() throws Exception {
+        when(aps.list()).thenReturn(List.of(ap("one", true)));
+        when(aps.read("one", "wireless", null, false)).thenReturn(snapshot())
+            .thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
+        assertThat(details.getLast().state()).isEqualTo("COMPLETED");
+        verifyNoInteractions(clients);
+        verify(latency).release("one", "task:execution");
+    }
+    @Test void wirelessWarningFromConnectedApReportsSuccessWithoutOverwritingHistory() throws Exception {
+        when(aps.list()).thenReturn(List.of(ap("one", true)));
+        when(aps.read("one", "wireless", null, false)).thenReturn(
+            new EquipmentProvider.Snapshot(now.get(), List.of(), "Consulta wireless incompleta."));
+        assertThat(task.execute(Map.of(), context).partial()).isFalse();
+        assertThat(details.getLast().state()).isEqualTo("COMPLETED");
+        assertThat(details.getLast().message()).contains("Consulta wireless incompleta");
+        verifyNoInteractions(clients);
+    }
+    @Test void allConnectionFailuresFailTheTask() {
+        when(aps.read(anyString(), eq("wireless"), isNull(), eq(false)))
+            .thenThrow(new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT));
+        assertThatThrownBy(() -> task.execute(Map.of(), context)).isInstanceOf(IllegalStateException.class);
+        assertThat(details.stream().filter(d -> d.state().equals("FAILED"))).hasSize(2);
+        verifyNoInteractions(clients);
     }
     @Test void unavailableAndBusyApsAreReportedWithoutChangingClientRecords() {
         when(aps.list()).thenReturn(List.of(ap("one", false), ap("two", true)));

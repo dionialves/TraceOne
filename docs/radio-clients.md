@@ -6,9 +6,9 @@ Leituras do painel e avaliações manuais não alteram `access_point.last_collec
 
 ## Coleta agendada
 
-A tarefa verifica se o coletor ICMP está saudável e percorre os APs ativos em
-sequência. Em cada AP, a primeira leitura define a lista de MACs e permite buscar
-os logins no IXC em lote. São feitas 30 rodadas wireless, com cadência alvo de
+A tarefa percorre os APs ativos em sequência. Em cada AP, a primeira leitura
+confirma a conexão, define a lista de MACs e permite buscar os logins no IXC em
+lote. A indisponibilidade do coletor ICMP não impede a coleta wireless. São feitas 30 rodadas wireless, com cadência alvo de
 um segundo e sem sobrepor requisições ao mesmo AP. Em paralelo, o coletor envia
 até 30 pings por cliente com um único login e um único IPv4 válido no IXC.
 
@@ -23,8 +23,14 @@ consolidada por MAC em `radio_collection` e atualiza
 `access_point.last_collected_at`. A linha contém métricas wireless, diagnóstico
 e ICMP. O último retrato wireless continua em `access_point` para o painel do
 equipamento. Uma descoberta bem-sucedida sem clientes também atualiza o horário.
-Falha no AP ou na gravação preserva o horário anterior. O Agendador registra
-o resultado por AP e continua com os próximos equipamentos.
+Falha no AP ou na gravação preserva o horário anterior. O Agendador considera
+o AP concluído assim que a conexão é confirmada pela primeira leitura, mesmo
+com erros de clientes, amostras incompletas, indisponibilidade do ICMP/IXC ou
+falha posterior de gravação. Os detalhes e logs registram o que não foi coletado
+ou gravado. Apenas APs cuja avaliação não pôde ser iniciada são classificados
+como falha; se alguns desses APs falharem, a execução global fica parcial,
+e se todos falharem, a execução falha. A interrupção da tarefa continua sendo
+registrada separadamente.
 
 O MAC identifica o cadastro e reúne todo o seu histórico. Um login confirmado
 pelo IXC atualiza esse cadastro. Coletas sem um login inequívoco preservam o

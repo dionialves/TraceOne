@@ -39,10 +39,9 @@ public class RadioClientAssessmentTask implements ScheduledTask {
     }
     @Override public Outcome execute(Map<String, String> parameters, Context context) throws Exception {
         validate(parameters);
-        if (!latency.ready()) throw new IllegalStateException("Coletor indisponível; nenhuma avaliação iniciada.");
         var inventory = aps.list().stream().filter(ap -> "ACTIVE".equals(ap.status())).toList();
         if (inventory.isEmpty()) return Outcome.completed("Nenhum AP cadastrado para avaliação.");
-        int done = 0, partial = 0, failed = 0;
+        int done = 0, failed = 0;
         for (var ap : inventory) context.report().accept(new Detail(ap.hostId(), ap.name(), "PENDING", "Aguardando processamento."));
         for (var ap : inventory) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
@@ -50,31 +49,56 @@ public class RadioClientAssessmentTask implements ScheduledTask {
             try {
                 if (!ap.available()) throw new IllegalStateException("AP indisponível no inventário importado.");
                 var result = assess(ap, context.executionId());
-                if (result.partial()) partial++; else done++;
-                context.report().accept(new Detail(ap.hostId(), ap.name(), result.partial() ? "PARTIAL" : "COMPLETED", result.message()));
+                done++;
+                context.report().accept(new Detail(ap.hostId(), ap.name(), "COMPLETED", result));
             } catch (InterruptedException interrupted) {
                 context.report().accept(new Detail(ap.hostId(), ap.name(), "INTERRUPTED", "Processamento interrompido."));
                 throw interrupted;
             } catch (Exception error) {
+                if (Thread.currentThread().isInterrupted()) {
+                    context.report().accept(new Detail(ap.hostId(), ap.name(), "INTERRUPTED", "Processamento interrompido."));
+                    throw new InterruptedException();
+                }
                 failed++;
                 LoggerFactory.getLogger(getClass()).warn("Radio assessment execution={} ap={} failed", context.executionId(), ap.hostId(), error);
                 String message = error instanceof ResponseStatusException status
                     && status.getStatusCode().value() == 409 ? "AP ocupado por outra avaliação; nenhuma medição interrompida."
-                    : !ap.available() ? "AP indisponível no inventário importado." : "Falha na consulta, medição ou gravação. Consulte os logs.";
+                    : !ap.available() ? "AP indisponível no inventário importado." : "Não foi possível iniciar a avaliação no AP. Consulte os logs.";
                 context.report().accept(new Detail(ap.hostId(), ap.name(), "FAILED", message));
             }
         }
         if (failed == inventory.size()) throw new IllegalStateException("Não foi possível avaliar nenhum AP. Consulte os detalhes por AP.");
-        return new Outcome(partial + failed > 0, inventory.size() + " APs: " + done + " concluídos, "
-            + partial + " com ressalvas e " + failed + " com falha.");
+        return new Outcome(failed > 0, inventory.size() + " APs: " + done + " concluídos e " + failed + " com falha.");
     }
-    private Outcome assess(AccessPointService.Row ap, String executionId) throws InterruptedException {
+
+    private String assess(AccessPointService.Row ap, String executionId) throws InterruptedException {
         String owner = "task:" + executionId;
         latency.reserve(ap.hostId(), owner);
+        try {
+            // A returned live reading confirms that the AP was contacted, even when the provider
+            // reports an incomplete wireless query. Do not classify later collection errors as AP failures.
+            var initial = aps.read(ap.hostId(), "wireless", null, false);
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            try {
+                return assessConnected(ap, executionId, owner, initial);
+            } catch (RuntimeException error) {
+                if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+                LoggerFactory.getLogger(getClass()).warn("Radio assessment execution={} ap={} connected but collection incomplete",
+                    executionId, ap.hostId(), error);
+                return "Conexão com o AP realizada. Não foi possível finalizar a coleta ou gravação. Consulte os logs.";
+            }
+        } finally {
+            latency.release(ap.hostId(), owner);
+        }
+    }
+
+    private String assessConnected(AccessPointService.Row ap, String executionId, String owner,
+            EquipmentProvider.Snapshot initial) throws InterruptedException {
+        if (initial.warning() != null && !initial.warning().isBlank())
+            return "Conexão com o AP realizada. " + initial.warning();
         LatencyAssessmentService.View view = null;
         try {
-            var prepared = latency.prepareScheduled(ap.hostId());
-            var initial = prepared.snapshot();
+            var prepared = latency.prepareScheduled(ap.hostId(), initial);
             var targets = new LinkedHashMap<String, List<IxcClient.Login>>();
             for (var row : initial.rows()) {
                 String mac = connectedMac(row);
@@ -86,14 +110,21 @@ public class RadioClientAssessmentTask implements ScheduledTask {
             if (prepared.targets().size() == 1) {
                 clients.persistCollection(new RadioCollection.Batch(executionId, ap.hostId(), ap.name(),
                     clock.millis(), List.of(), List.of(), List.of(), initial, prepared.ixcAvailable()));
-                return Outcome.completed("Nenhum cliente wireless conectado.");
+                return "Nenhum cliente wireless conectado.";
             }
 
             var discovered = new LinkedHashMap<String, RadioCollection.Sample>();
             observe(discovered, initial, targets);
             var samples = new LinkedHashMap<String, RadioCollection.Sample>();
             EquipmentProvider.Snapshot latest = initial;
-            view = latency.startScheduled(prepared, SAMPLES, owner);
+            boolean latencyFailure = false;
+            try {
+                if (latency.ready()) view = latency.startScheduled(prepared, SAMPLES, owner);
+                else latencyFailure = true;
+            } catch (RuntimeException error) {
+                latencyFailure = true;
+                LoggerFactory.getLogger(getClass()).warn("Não foi possível iniciar a medição ICMP do AP {}", ap.hostId(), error);
+            }
             long nextRead = clock.millis() + INTERVAL_MS;
             boolean readFailure = false;
             for (int round = 0; round < SAMPLES; round++) {
@@ -112,34 +143,38 @@ public class RadioClientAssessmentTask implements ScheduledTask {
                     readFailure = true;
                 }
             }
-            while (!view.completed() && !view.failed()) {
+            while (view != null && !view.completed() && !view.failed()) {
                 if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-                view = latency.read(ap.hostId(), view.id(), owner);
+                try {
+                    view = latency.read(ap.hostId(), view.id(), owner);
+                } catch (RuntimeException error) {
+                    latencyFailure = true;
+                    LoggerFactory.getLogger(getClass()).warn("Não foi possível consultar a medição ICMP do AP {}", ap.hostId(), error);
+                    break;
+                }
                 if (!view.completed() && !view.failed()) sleeper.sleep(INTERVAL_MS);
             }
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             if (latest == initial) throw new IllegalStateException("Nenhuma rodada wireless válida.");
 
             var captured = List.copyOf(samples.values());
-            var measured = latency.measurements(view);
+            var measured = view == null ? List.<RadioCollection.Latency>of() : latency.measurements(view);
             var batch = new RadioCollection.Batch(executionId, ap.hostId(), ap.name(), clock.millis(),
                 List.copyOf(discovered.values()), captured, measured, withLogins(latest, targets), prepared.ixcAvailable());
             clients.persistCollection(batch);
             var counts = new HashMap<String, Integer>();
             captured.forEach(sample -> counts.merge(sample.mac(), 1, Integer::sum));
             long complete = counts.values().stream().filter(count -> count == SAMPLES).count();
-            boolean partial = !prepared.ixcAvailable() || readFailure || view.failed() || complete < targets.size()
-                || prepared.targets().stream().skip(1).anyMatch(target -> target.warning() != null)
-                || view.results().stream().anyMatch(result -> result.target().warning() != null
-                    || result.samples().stream().filter(point -> point.loss() != null).count() < SAMPLES);
-            return new Outcome(partial, targets.size() + " clientes identificados; " + counts.size() + " com leitura wireless; "
+            boolean incompleteLatency = latencyFailure || (view != null && (view.failed()
+                || view.results().stream().anyMatch(result -> result.target().warning() == null
+                    && result.samples().stream().filter(point -> point.loss() != null).count() < SAMPLES)));
+            return targets.size() + " clientes identificados; " + counts.size() + " com leitura wireless; "
                 + complete + " com 30 amostras; " + measured.size() + " com medição ICMP."
                 + (!prepared.ixcAvailable() ? " Consulta ao IXC indisponível." : "")
                 + (readFailure ? " Houve rodadas wireless sem leitura válida." : "")
-                + (view.failed() ? " Avaliação de latência incompleta." : ""));
+                + (incompleteLatency ? " Avaliação de latência incompleta ou indisponível." : "");
         } finally {
-            try { if (view != null) latency.stop(ap.hostId(), view.id(), owner); }
-            finally { latency.release(ap.hostId(), owner); }
+            if (view != null) latency.stop(ap.hostId(), view.id(), owner);
         }
     }
 
