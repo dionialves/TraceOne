@@ -16,6 +16,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 public class MapPingController {
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.scriptping.availability.AvailabilitySettings settings;
+    private br.com.scriptping.availability.AvailabilitySettings.Values config() {
+        return settings==null ? br.com.scriptping.availability.AvailabilitySettings.seed() : settings.current();
+    }
     private final ZabbixService inventory;
     private final NamedParameterJdbcTemplate jdbc;
 
@@ -24,9 +29,9 @@ public class MapPingController {
         this.jdbc = jdbc;
     }
 
-    public record State(String id, String state, Long measuredAt, Double latencyMs) {
+    public record State(String id, String state, Long measuredAt, Double latencyMs, boolean warning) {
         public State(String id, String state, Long measuredAt) {
-            this(id, state, measuredAt, null);
+            this(id, state, measuredAt, null, false);
         }
     }
 
@@ -46,7 +51,7 @@ public class MapPingController {
                         ROW_NUMBER() OVER (PARTITION BY host_id,target ORDER BY measured_at DESC,id DESC) AS rn
                     FROM ping_sample WHERE host_id IN (:ids) AND measured_at >= :since AND measured_at <= :now
                 ) recent WHERE rn=1
-                """, Map.of("ids", hosts.stream().map(host -> host.id()).toList(), "since", now - 60000, "now", now), rs -> {
+                """, Map.of("ids", hosts.stream().map(host -> host.id()).toList(), "since", now - config().seconds("pingAge"), "now", now), rs -> {
                     var sample = new PingSample(rs.getLong("id"), rs.getString("host_id"), rs.getString("target"),
                         rs.getLong("measured_at"), (Double) rs.getObject("latency"), rs.getString("error"));
                     var host = byId.get(sample.hostId());
@@ -55,11 +60,12 @@ public class MapPingController {
         }
         var result = hosts.stream().map(host -> {
             var sample = latest.get(host.id());
-            String state = sample == null || now - sample.measuredAt() > 10000
+            String state = sample == null || now - sample.measuredAt() > config().seconds("stale")
                 ? "unknown" : sample.outcome() == PingSample.SUCCESS ? "online"
                 : sample.outcome() == PingSample.LOSS ? "offline" : "unknown";
             return new State(host.id(), state, sample == null ? null : sample.measuredAt(),
-                "online".equals(state) ? sample.latency() : null);
+                "online".equals(state) ? sample.latency() : null,
+                "online".equals(state) && sample.latency() >= (settings==null ? config() : settings.at(sample.measuredAt())).get("warning"));
         }).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }

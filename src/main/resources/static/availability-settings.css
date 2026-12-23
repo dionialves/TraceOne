@@ -1,0 +1,157 @@
+.availability-settings {
+  container: availability / inline-size;
+  font-variant-numeric: tabular-nums;
+}
+.availability-settings :is(.version-picker, .field-caption) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.availability-settings .version-picker { flex-wrap: wrap; }
+.availability-settings .version-picker select { max-width: 100%; }
+.availability-settings [role=alert], .range-preview p { color: var(--error); }
+.availability-settings [role=status] { color: var(--success); }
+.availability-settings .page-heading { margin-bottom: 0; gap: 12px; }
+.availability-note {
+  margin: 0 0 18px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.availability-settings .collector-warning {
+  color: var(--warning);
+  background: var(--warning-bg);
+  padding: 10px 12px;
+  border-radius: 6px;
+}
+#availability-config section + section { margin-top: 32px; }
+#availability-config h2 .ui-icon {
+  color: var(--focus);
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+#availability-config h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--text) 35%, transparent);
+  padding-bottom: 12px;
+  margin-bottom: 18px;
+}
+#availability-config .zabbix-actions {
+  position: sticky;
+  margin-top: 24px;
+  z-index: 3;
+}
+#availability-config :is(input, select, .field-help) { scroll-margin-bottom: 120px; }
+#availability-changes { color: var(--muted); font-size: 12px; }
+.availability-settings h3 { font-size: 14px; margin: 0 0 14px; }
+.availability-group h3 { color: var(--focus); font-size: 13px; }
+.availability-group + .availability-group {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+.availability-fields, .availability-rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 22px;
+}
+.availability-fields.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.availability-rule { position: relative; padding: 0 8px; }
+.availability-rule + .availability-rule::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 -11px;
+  border-left: 1px solid var(--border);
+}
+.availability-rule .pair { gap: 10px; }
+.availability-settings .field-caption {
+  gap: 6px;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.availability-field { display: flex; flex-direction: column; }
+.availability-field > small { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.field-control { position: relative; margin-top: auto; }
+.availability-settings .settings-panel .field-control :is(input[type=number], select) {
+  height: 38px;
+  width: 100%;
+  min-width: 0;
+  font-size: 13px;
+  text-align: left;
+}
+.availability-settings .settings-panel .field-control input[type=number]:has(+ .field-unit) {
+  padding-right: 44px;
+  appearance: textfield;
+}
+.field-control input:has(+ .field-unit)::-webkit-inner-spin-button { appearance: none; }
+.availability-settings .settings-panel .field-control :is(input, select):focus,
+.field-help:focus-visible {
+  border-color: var(--primary-hover);
+  outline: 2px solid color-mix(in srgb, var(--primary-hover) 32%, transparent);
+}
+.field-unit {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.field-help { position: relative; display: inline-flex; color: var(--muted); cursor: help; }
+.availability-settings .field-help .ui-icon { width: 14px; height: 14px; flex-basis: 14px; }
+.field-help small {
+  visibility: hidden;
+  position: absolute;
+  z-index: 2;
+  bottom: 100%;
+  left: var(--help-left, 0);
+  width: max-content;
+  max-width: min(320px, 80vw);
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-bg);
+  color: var(--text);
+  font-size: 12px; font-weight: 400; line-height: 1.5;
+}
+.field-help:is(:hover, :focus):not([data-dismissed]) small { visibility: visible; }
+.range-preview { margin-top: 16px; font-size: 12px; }
+.range-bar {
+  height: 4px;
+  border-radius: 4px;
+  background: linear-gradient(to right, var(--success) 33.33%, var(--warning) 33.33% 66.67%, var(--error) 66.67%);
+}
+.range-preview dl { margin: 12px 0 0; }
+.range-preview dl > div, .range-preview dt { display: flex; align-items: center; gap: 8px; }
+.range-preview dl > div { justify-content: space-between; margin-top: 8px; }
+.range-preview dt::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+}
+.range-preview dl > :nth-child(2) dt::before { background: var(--warning); }
+.range-preview dl > :last-child dt::before { background: var(--error); }
+.range-preview dd { margin: 0; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
+@container availability (max-width: 910px) {
+  .availability-rules { grid-template-columns: 1fr; gap: 32px; }
+  .availability-rule { padding: 0; }
+  .availability-rule + .availability-rule::before {
+    inset: -16px 0 auto;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+  .availability-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container availability (max-width: 560px) {
+  #availability-changes { flex-basis: 100%; }
+  section > .availability-fields, .availability-group .availability-fields { grid-template-columns: 1fr; }
+}
+@container availability (max-width: 300px) {
+  .availability-rule .pair { grid-template-columns: 1fr; }
+}

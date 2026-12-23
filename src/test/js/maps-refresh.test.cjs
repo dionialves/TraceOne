@@ -11,6 +11,7 @@ function setup() {
   let resolve, reject;
   const pending = new Promise((yes, no) => { resolve = yes; reject = no; });
   const context = vm.createContext({
+    document: {body: {dataset: {mapRefresh: 60000}}},
     $: id => id === 'refresh-map' ? button : status,
     current: { layout: { nodes: [{ hostId: '1' }] } }, editing: false,
     mapView: 'incidents', generation: 1, timer: 7, states: new Map(), summaryFailed: false,

@@ -1,5 +1,7 @@
 package br.com.scriptping.cleanup;
 
+import br.com.scriptping.availability.AvailabilitySettings;
+
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
@@ -9,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.dao.QueryTimeoutException;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -22,11 +23,13 @@ public class RawCleanup {
     private final long retentionMillis;
     private final int batchSize;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AvailabilitySettings settings;
     public RawCleanup(CleanupStore store, CleanupQueue queue,
-        @Value("${monitor.cleanup-enabled:true}") boolean enabled,
-        @Value("${monitor.keep-raw:no}") boolean keepRaw,
-        @Value("${monitor.raw-retention-minutes:2880}") long minutes,
-        @Value("${monitor.cleanup-batch-size:1000}") int batchSize) {
+        @Value("#{availabilitySettings.current().flag('cleanup')}") boolean enabled,
+        @Value("#{availabilitySettings.current().flag('keepRaw')}") boolean keepRaw,
+        @Value("#{availabilitySettings.number('retention')}") long minutes,
+        @Value("#{availabilitySettings.number('cleanupBatch')}") int batchSize) {
         if (minutes < 1 || batchSize < 1 || batchSize > 10000)
             throw new IllegalArgumentException("Expected positive retention and batch size 1..10000");
         this.store = store;
@@ -37,16 +40,18 @@ public class RawCleanup {
         this.batchSize = batchSize;
     }
 
-    @Scheduled(cron = "0 0 * * * *", scheduler = "cleanupScheduler")
     public void cleanup() {
-        if (enabled) cleanup(keepRaw ? System.currentTimeMillis() - retentionMillis : Long.MAX_VALUE);
+        if (settings != null) {
+            var v=settings.current();
+            if (v.flag("cleanup")) cleanup(v.flag("keepRaw") ? System.currentTimeMillis()-v.number("retention")*60000L : Long.MAX_VALUE);
+        } else if (enabled) cleanup(keepRaw ? System.currentTimeMillis() - retentionMillis : Long.MAX_VALUE);
     }
 
     public void cleanup(long cutoff) {
         queue.drain(enqueue -> {
             long cursor = store.cursor();
-            // Receipts protect the 48-hour ingestion replay window plus seven days.
-            long receiptsBefore = System.currentTimeMillis() - Duration.ofDays(9).toMillis();
+            // Receipt retention must exceed the configured replay window.
+            long receiptsBefore = System.currentTimeMillis() - Duration.ofDays((settings==null ? AvailabilitySettings.seed() : settings.current()).number("receipts")).toMillis();
             enqueue.accept(() -> receipts(enqueue, receiptsBefore));
             enqueue.accept(() -> planRaw(enqueue, cutoff, cursor));
         });
@@ -61,11 +66,13 @@ public class RawCleanup {
     }
 
     private void receipts(Consumer<Runnable> enqueue, long cutoff) {
+        int batchSize=settings==null ? this.batchSize : settings.number("cleanupBatch");
         if (store.deleteReceipts(cutoff, batchSize) == batchSize)
             enqueue.accept(() -> receipts(enqueue, cutoff));
     }
 
     private void discover(Consumer<Runnable> enqueue, long cursor, long start, long end, long window) {
+        int batchSize=settings==null ? this.batchSize : settings.number("cleanupBatch");
         long until = start + Math.min(end - start, window);
         List<Long> ids;
         try {

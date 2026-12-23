@@ -34,6 +34,48 @@ import br.com.scriptping.aggregation.MinuteAggregationScheduled;
 @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
 class DashboardTests {
 
+    @Autowired AvailabilitySettings settings;
+
+    @Test
+    void adminCanSaveAndRecoverThePreviousLimits() throws Exception {
+        var request=post("/configuracao/disponibilidade")
+            .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+            .param("revision",Long.toString(settings.state().revision()));
+        settings.current().values().forEach((k,v) -> request.param(k,k.equals("critical") ? "25" : v.toString()));
+        mvc.perform(request).andExpect(status().is3xxRedirection());
+        assertThat(settings.current().number("critical")).isEqualTo(25);
+        mvc.perform(get("/configuracao/disponibilidade").param("restore","1"))
+            .andExpect(status().isOk()).andExpect(model().attributeExists("versions","restore"));
+    }
+
+    @Test
+    @org.springframework.security.test.context.support.WithMockUser(roles="USER")
+    void settingsRequireAdmin() throws Exception {
+        mvc.perform(get("/configuracao/disponibilidade")).andExpect(status().isForbidden());
+        mvc.perform(post("/configuracao/disponibilidade")
+            .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+            .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void settingsRenderOneStickySaveForAllFiveSections() throws Exception {
+        var html=mvc.perform(get("/configuracao/disponibilidade")).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(html).contains("Coleta ICMP","Classificação","Indicadores","Retenção de dados","Avançado",
+            "name=\"critical\"","name=\"_csrf\"").doesNotContain("role=\"tablist\"");
+        assertThat(settings.current().values()).hasSize(40);
+        settings.current().values().keySet().forEach(key ->
+            assertThat(html).as(key).containsOnlyOnce("name=\"" + key + "\""));
+        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(41);
+        assertThat(html).contains("icons.svg#help", "Essa consulta não envia um novo ping.");
+        assertThat(html).containsOnlyOnce("<footer class=\"zabbix-actions\">")
+            .containsOnlyOnce("</svg>Salvar")
+            .contains("Cancelar alterações", "name=\"revision\"", "id=\"availability-config\"");
+        assertThat(html).contains("Agregação e publicação",
+            "Saúde e validade das leituras", "Atualização da página e do mapa", "Consultas e histórico",
+            "Armazenamento", "Limpeza", "Atenção ≥", "Normal ≤", "Normal ≥", "/availability-settings.js");
+    }
+
     @Test
     void mapPeriodOptionsAreRenderedWithTwentyFourHoursSelected() throws Exception {
         var html = mvc.perform(get("/mapas")).andExpect(status().isOk())

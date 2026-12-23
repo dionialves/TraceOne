@@ -4,7 +4,7 @@
 
 Routiva usa Java 21, Spring Boot 3.5.7, JDBC e PostgreSQL (H2 nos testes). `ZabbixService` carrega hosts e grupos pelo `ZabbixClient`; não há cadastro local independente. Antes desta implementação, `tick()` criava uma tarefa Java e um subprocesso `ping` para cada tentativa. Um conjunto `running` impedia sobreposição por host, e o semáforo incluía espera pelo banco. O intervalo efetivo aumentava quando timeout superava a cadência.
 
-O app recebe os lotes e grava pings brutos em `ping_sample` junto ao recibo da entrega. O ACK depende somente desse commit. A agregação agendada a cada 60 segundos lê os pings em páginas e atualiza `ping_minute`, resumos de hora/dia e alterações incrementais do painel. Os gráficos continuam consultando os resumos.
+O app recebe os lotes e grava pings brutos em `ping_sample` junto ao recibo da entrega. O ACK depende somente desse commit. A agregação agendada lê os pings em páginas e atualiza `ping_minute`, resumos de hora/dia e alterações incrementais do painel. Os gráficos continuam consultando os resumos.
 
 O novo fluxo é inventário Java → gRPC → heap de agendamento Go → fila de envio → socket ICMP → recepção independente → resultados → lotes limitados → stream gRPC → consumidor Java → transação JDBC → ACK. O Go usa SQLite local para a fila de entrega; não acessa o PostgreSQL do app. `PingProbe` mantém somente o tipo de resultado legado e um adaptador que informa erro de coleta; não executa testes ICMP.
 
@@ -16,7 +16,7 @@ Fonte única: `src/main/proto/collector.proto`, pacote `routiva.collector.v1`, v
 
 `Connect` é bidirecional. O primeiro comando deve conter configuração em até 10 segundos. Snapshots substituem atomicamente o inventário; upsert/remove permitem alterações individuais e `enabled=false` remove o agendamento. O backend envia snapshots após sincronização Zabbix e reconexão. IP inválido ou IPv6 não é coletado nesta etapa. Remoção para novos envios; tentativas já admitidas podem terminar com destino original. Alterações de IP preservam a separação dos históricos.
 
-Intervalo permitido: 100 ms–1 hora; timeout: 100 ms–60 s. Padrões: 1000/1500 ms. Até 10.000 hosts configuráveis por instância. A configuração preserva a fase dos hosts inalterados. O limite de latência também acompanha a configuração e a tentativa, preservando a política em retransmissões após reinício do Java.
+Intervalo permitido: 100 ms–1 hora; timeout: 100 ms–60 s. Os valores são definidos em Configuração → Disponibilidade. Até 10.000 hosts configuráveis por instância. A configuração preserva a fase dos hosts inalterados. O limite de latência também acompanha a configuração e a tentativa, preservando a política em retransmissões após reinício do Java.
 
 Os timestamps são Unix **nanoseconds**. O minuto da agregação usa `scheduled_at / 1.000.000`, nunca o horário de chegada. `sent_at` e `received_at` ficam zerados quando não aplicáveis. O RTT é uma subtração de `time.Time` com relógio monotônico. A sequência lógica identifica lacunas; o payload usa marcador e token de 64 bits, validando também origem e sequência do Echo Reply. O kernel pode reescrever o ID ICMP de sockets datagram; ele não é usado como identidade de aplicação.
 
@@ -31,16 +31,11 @@ O agendador central usa heaps de hosts e prazos, sem goroutine por host/tentativ
 | Fila de envio | 1.024 tentativas |
 | Pendências | 100.000 |
 | Eventos internos | 32.768 |
-| `COLLECTOR_RESULT_BUFFER` | 32.768 resultados |
-| `COLLECTOR_BATCH_SIZE` | 500 (máximo 5.000) |
-| `COLLECTOR_FLUSH_MS` | 100 ms |
-| `COLLECTOR_SPOOL_MAX_MIB` | 256 MiB de payloads pendentes |
-| `COLLECTOR_SPOOL_MAX_AGE_HOURS` | 24 horas (máximo 48) |
 | `COLLECTOR_SPOOL_PATH` | `/var/lib/routiva/queue.db` |
 | Fila Java | 64 entregas, um consumidor e créditos limitados pela janela |
 | Prazo de ACK | 30 s |
 
-O lote é enviado ao atingir tamanho ou prazo. Uma conexão Java por coletor, com janela negociada de até 32 lotes em trânsito (padrão do app: 16; clientes antigos: 1). O ACK é posterior ao commit dos pings brutos e do recibo de recebimento, independentemente da análise. A recepção gRPC usa controle manual de fluxo; callbacks não executam SQL. Java repete falhas de persistência a cada segundo mantendo o mesmo lote. Reconexão usa espera exponencial com jitter de aproximadamente 500 ms até 30 s, seguida de snapshot do inventário. O servidor encerra a sessão sem ACK em 30 s; a persistência pendente pode terminar depois disso e a retransmissão será idempotente.
+O coletor aguarda os limites do PostgreSQL enviados pelo app no metadado gRPC `x-routiva-limits` antes de iniciar a fila. O lote é enviado ao atingir tamanho ou prazo. Uma conexão Java por coletor, com janela negociada de até 32 lotes em trânsito (padrão do app: 16; clientes antigos: 1). O ACK é posterior ao commit dos pings brutos e do recibo de recebimento, independentemente da análise. A recepção gRPC usa controle manual de fluxo; callbacks não executam SQL. Java repete falhas de persistência a cada segundo mantendo o mesmo lote. Reconexão usa espera exponencial com jitter de aproximadamente 500 ms até 30 s, seguida de snapshot do inventário. O servidor encerra a sessão sem ACK em 30 s; a persistência pendente pode terminar depois disso e a retransmissão será idempotente.
 
 `collector_batch` guarda o recibo na mesma transação dos pings individuais. A análise posterior atualiza os resumos, rollups e alterações do painel em outra transação. Reenvios do mesmo lote não somam novamente. Recibos são retidos por sete dias além da janela de aceitação de resultados (até 48 horas). Lotes permanentemente inválidos são rejeitados integralmente: o motivo é persistido no recibo e registrado em log antes do ACK; não bloqueiam os lotes seguintes. Falhas temporárias de banco continuam sendo repetidas.
 

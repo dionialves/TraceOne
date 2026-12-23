@@ -15,7 +15,7 @@ Média = soma das latências / quantidade de respostas. Nunca se faz média simp
 `ping_aggregation_progress` mantém `raw_cursor_id` (último ID bruto consumido), `cursor_id` (revisão monotônica dos resumos), o limite de trabalho da execução, o horário de processamento e o limite de minutos completos consolidados. Os IDs brutos podem ser menores que a revisão após a transição da agregação direta; a seleção usa exclusivamente o cursor bruto. Não contém pings nem objetos serializados.
 
 1. Capturar o limite de IDs confirmados sob `ping_ingestion_guard`, usando uma transação curta. Todos os escritores devem respeitar esse bloqueio antes de alocar IDs; gravações externas e reutilização/alteração de IDs não são suportadas.
-2. Selecionar até `INDICATORS_AGGREGATION_PAGE_SIZE` novos IDs até esse limite. A seleção não filtra por horário: seis horas pendentes continuam elegíveis.
+2. Selecionar até o limite configurado de novos IDs até esse limite. A seleção não filtra por horário: seis horas pendentes continuam elegíveis.
 3. Ler a página de pings e agrupar suas contribuições por minuto.
 4. Somar as contribuições nos resumos existentes ou criar os ausentes; atualizar também as consolidações por hora/dia.
 5. Atualizar o cursor na mesma transação. `FOR UPDATE` na linha de progresso serializa somente agregadores. A ingestão bruta e a limpeza não precisam desse bloqueio. Rollback desfaz resumos, consolidações e cursor juntos; repetir um lote não duplica valores.
@@ -37,7 +37,7 @@ O status de coleta considera a última medição nos resumos recentes, com toler
 
 O esquema cria `ping_minute` e `ping_aggregation_progress` automaticamente. Na primeira execução o cursor começa em zero e agrega todos os pings ainda disponíveis no banco, em lotes. Não precisa de backfill manual. Dados brutos já excluídos não podem ser recuperados de checkpoints antigos por esta implementação.
 
-A limpeza respeita a retenção configurada em minutos quando PING_KEEP_RAW=yes, mas só apaga pings cujo ID já foi processado. Isso protege atrasos de seis horas ou mais. Uma parada prolongada da agregação pode aumentar o uso de disco; monitore os eventos de falha e o cursor. Os resumos por minuto e as consolidações por hora/dia não expiram. O limite de retenção das amostras brutas não limita as consultas históricas. Os IDs permanecem monotônicos mesmo quando todos os pings já processados foram limpos.
+A limpeza respeita a retenção configurada em minutos quando a retenção está ativa, mas só apaga pings cujo ID já foi processado. Isso protege atrasos de seis horas ou mais. Uma parada prolongada da agregação pode aumentar o uso de disco; monitore os eventos de falha e o cursor. Os resumos por minuto e as consolidações por hora/dia não expiram. O limite de retenção das amostras brutas não limita as consultas históricas. Os IDs permanecem monotônicos mesmo quando todos os pings já processados foram limpos.
 
 Na inicialização, `schema.sql` exclui automaticamente as cinco tabelas aposentadas: `analytics_checkpoint_part`, `analytics_checkpoint`, `analytics_checkpoint_block`, `analytics_checkpoint_guard` e `host_latency_policy`. A exclusão usa `IF EXISTS`, na ordem das dependências e sem `CASCADE`; pode ser repetida sem afetar as seis tabelas ativas. Os checkpoints antigos e limites por host são excluídos definitivamente. O limite atual permanece em cada amostra (`ping_sample.latency_limit`).
 
@@ -45,12 +45,7 @@ Na implantação, execute apenas uma versão da aplicação por banco. Não mant
 
 ## Configuração
 
-```dotenv
-INDICATORS_AGGREGATION_INTERVAL_MS=60000
-INDICATORS_AGGREGATION_PAGE_SIZE=10000
-```
-
-O tamanho deve estar entre 1 e 100000. O intervalo deve ser positivo. As antigas variáveis `INDICATORS_INCREMENTAL_*` e `INDICATORS_CHECKPOINT_INTERVAL_MS` não são usadas.
+Configure a frequência e o tamanho dos lotes em Configuração → Disponibilidade → Indicadores.
 
 ## Operação
 

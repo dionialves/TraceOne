@@ -22,6 +22,8 @@ function surface(search = '', groupTable = false) {
   }
   const elements = new Proxy({}, {get(target, key) { return target[key] ||= new Element(); }});
   elements['.availability-page'].dataset.groupTable = String(groupTable);
+  Object.assign(elements['.availability-page'].dataset, {days: '731', fresh: '180000', refresh: '10000'});
+  elements.period.value = '2880';
   elements.period.options = ['5','15','30','60','180','360','720','1440','2880','10080','43200','129600','259200','525600','1051200'].map(value=>({value}));
   const requests = [], timers = new Map(); let serial = 0;
   const location = {search, pathname:'/disponibilidade', href: 'http://localhost/disponibilidade' + search};

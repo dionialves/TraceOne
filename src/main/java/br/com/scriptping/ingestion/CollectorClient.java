@@ -1,5 +1,7 @@
 package br.com.scriptping.ingestion;
 
+import br.com.scriptping.availability.AvailabilitySettings;
+
 import br.com.scriptping.zabbix.Host;
 import br.com.scriptping.IpAddress;
 import br.com.scriptping.collector.proto.*;
@@ -42,12 +44,33 @@ public class CollectorClient implements HealthIndicator {
     private final long interval, timeout;
     private final boolean enabled;
     private final BlockingQueue<Delivery> queue = new ArrayBlockingQueue<>(64);
-    @Value("${collector.send-window:16}")
-    private int sendWindow = 16;
-    @Value("${collector.persistence-max-results:5000}")
-    private int maxGroupResults = 5000;
-    @Value("${collector.persistence-wait-ms:100}")
-    private long groupWaitMs = 100;
+    private volatile int sendWindow, maxGroupResults;
+    private volatile long groupWaitMs;
+    private AvailabilitySettings settings;
+    private AvailabilitySettings.Values applied;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    void configure(AvailabilitySettings settings) {
+        this.settings=settings;
+        apply(settings.current());
+    }
+
+    private void apply(AvailabilitySettings.Values v) {
+        sendWindow=v.number("sendWindow");
+        maxGroupResults=v.number("maxResults");
+        groupWaitMs=v.number("waitMs");
+    }
+
+    @org.springframework.context.event.EventListener
+    public synchronized void changed(AvailabilitySettings.Changed event) {
+        apply(event.next());
+        if (!connected) return;
+        if (java.util.stream.Stream.of("sendWindow","spool","spoolAge","buffer","collectorBatch","flush")
+            .anyMatch(k -> event.previous().number(k)!=event.next().number(k))) {
+            disconnect(generation,"Atualização do coletor");
+        } else refreshClientPings();
+    }
+
     private volatile long committedGroups, lastGroupBatches, lastDatabaseNanos, lastCommitNanos;
     private volatile long lastQueueNanos, lastLockNanos, lastInsertNanos;
     private final ScheduledExecutorService control = Executors.newSingleThreadScheduledExecutor();
@@ -108,8 +131,8 @@ public class CollectorClient implements HealthIndicator {
         @Value("${collector.tls-key:}") String key,
         @Value("${collector.executable:}") String executable,
         @Value("${collector.enabled:true}") boolean enabled,
-        @Value("${monitor.interval-ms:1000}") long interval,
-        @Value("${monitor.timeout-ms:1500}") long timeout
+        @Value("#{availabilitySettings.number('interval')}") long interval,
+        @Value("#{availabilitySettings.number('timeout')}") long timeout
     ) {
         if (
             interval < 100 || interval > 3600000 || timeout < 100 || timeout > 60000
@@ -121,6 +144,7 @@ public class CollectorClient implements HealthIndicator {
         this.key = key;
         this.executable = executable;
         this.enabled = enabled;
+        apply(AvailabilitySettings.seed());
         this.interval = interval;
         this.timeout = timeout;
     }
@@ -147,6 +171,10 @@ public class CollectorClient implements HealthIndicator {
     }
 
     private void sendConfiguration() {
+        applied=settings==null ? null : settings.active();
+        long interval=applied==null ? this.interval : applied.number("interval");
+        long timeout=settings==null ? this.timeout : settings.number("timeout");
+        double limit=applied==null ? store.latencyLimit() : applied.get("critical");
         var config = Configuration.newBuilder().setReplace(true);
         for (Host host : hosts)
             if (pingable(host)) config.addHosts(
@@ -156,11 +184,11 @@ public class CollectorClient implements HealthIndicator {
                     .setIntervalMs(interval)
                     .setTimeoutMs(timeout)
                     .setEnabled(true)
-                    .setLatencyLimitMs(store.latencyLimit())
+                    .setLatencyLimitMs(limit)
             );
         if (clientPings != null) {
             clientPingRevision = clientPings.revision();
-            config.addAllHosts(clientPings.configurations(interval, timeout, store.latencyLimit(), config.getHostsCount()));
+            config.addAllHosts(clientPings.configurations(interval, timeout, limit, config.getHostsCount()));
         }
         commands.onNext(Command.newBuilder().setProtocolVersion(1).setConfig(config).build());
     }
@@ -170,6 +198,7 @@ public class CollectorClient implements HealthIndicator {
         try {
             synchronized (this) {
                 if (!connected && System.nanoTime() >= nextConnect) connect();
+                if (connected && settings!=null && applied!=settings.active()) sendConfiguration();
                 if (connected && clientPings != null && clientPings.revision() != clientPingRevision) sendConfiguration();
             }
             if (channel != null && connected) {
@@ -214,6 +243,12 @@ public class CollectorClient implements HealthIndicator {
         long current = ++generation;
         var headers = new Metadata();
         headers.put(Metadata.Key.of("x-routiva-window", Metadata.ASCII_STRING_MARSHALLER), Integer.toString(sendWindow));
+        if (settings!=null) {
+            var v=settings.current();
+            String limits=java.util.stream.Stream.of("spool","spoolAge","buffer","collectorBatch","flush")
+                .map(k -> Integer.toString(v.number(k))).collect(java.util.stream.Collectors.joining(","));
+            headers.put(Metadata.Key.of("x-routiva-limits", Metadata.ASCII_STRING_MARSHALLER),limits);
+        }
         commands = CollectorGrpc.newStub(channel)
             .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers)).connect(
             new ClientResponseObserver<Command, Batch>() {

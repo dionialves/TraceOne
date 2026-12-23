@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuração de disponibilidade • TraceOne</title>
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <link rel="stylesheet" href="/zabbix-settings.css?v=20261203-standard-modal">
+  <link rel="stylesheet" href="/availability-settings.css?v=help">
+  <script src="/availability-settings.js?v=sticky-save" defer></script>
+  <th:block th:replace="~{design-system :: actions}"></th:block>
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+</head>
+<body>
+<aside th:replace="~{shell :: sidebar('availability-settings')}"></aside>
+<div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
+<main class="page-content settings-page availability-settings">
+  <div class="page-heading">
+    <div><p class="eyebrow">CONFIGURAÇÃO</p><h1>Disponibilidade</h1></div>
+  </div>
+  <p class="availability-note">
+    Alterações na classificação e no intervalo de ping entram em vigor no próximo minuto. As medições anteriores mantêm as regras originais.
+  </p>
+  <p role="alert" th:if="${error}" th:text="${error}"></p>
+  <p role="status" th:if="${feedback}" th:text="${feedback}"></p>
+  <p th:if="${pending}" th:text="|Nova regra programada para ${pending} (horário de Brasília).|"></p>
+  <form method="get" class="version-picker" th:if="${versions.size()>1}">
+    <label for="restore">Histórico de classificação</label>
+    <select id="restore" name="restore"><option th:each="v : ${versions}" th:value="${v.key}" th:text="${v.value}" th:selected="${v.key == restore}"></option></select>
+    <button class="system-button" type="submit">Carregar limites</button>
+  </form>
+  <p id="restore-notice" th:if="${restore != null}">Confira os limites carregados e salve para aplicá-los como nova versão.</p>
+  <form id="availability-config" class="settings-panel" method="post" th:action="@{/configuracao/disponibilidade}">
+    <input type="hidden" name="revision" th:value="${revision}">
+    <section th:with="fields=${sections['Coleta ICMP']}">
+      <h2><svg th:replace="~{shell :: icon('pulse')}"></svg>Coleta ICMP</h2>
+      <div class="availability-fields pair">
+        <th:block th:replace="~{availability-settings-fields :: controls('interval,timeout',true)}"></th:block>
+      </div>
+    </section>
+    <section th:with="fields=${sections['Classificação']}">
+      <h2><svg th:replace="~{shell :: icon('layers')}"></svg>Classificação</h2>
+      <div class="availability-rules">
+        <th:block th:replace="~{availability-settings-fields :: rule('Latência','warning,critical','Atenção ≥','Crítico >')}"></th:block>
+        <th:block th:replace="~{availability-settings-fields :: rule('Perda de pacotes','normalLoss,criticalLoss','Normal ≤','Crítico ≥')}"></th:block>
+        <th:block th:replace="~{availability-settings-fields :: rule('Disponibilidade','normalAvailability,criticalAvailability','Normal ≥','Crítico <')}"></th:block>
+      </div>
+    </section>
+    <section th:with="fields=${sections['Indicadores']}">
+      <h2><svg th:replace="~{shell :: icon('chart-column')}"></svg>Indicadores</h2>
+      <th:block th:replace="~{availability-settings-fields :: group('Agregação e publicação','aggregation,batch,aggregationDelay,publication,publicationDelay,tolerance')}"></th:block>
+      <th:block th:replace="~{availability-settings-fields :: group('Saúde e validade das leituras','window,stale,popAge')}"></th:block>
+      <th:block th:replace="~{availability-settings-fields :: group('Atualização da página e do mapa','refresh,mapRefresh,pingRefresh,pingAge')}"></th:block>
+      <th:block th:replace="~{availability-settings-fields :: group('Consultas e histórico','period,pageSize,days,points')}"></th:block>
+    </section>
+    <section th:with="fields=${sections['Retenção de dados']}">
+      <h2><svg th:replace="~{shell :: icon('server')}"></svg>Retenção de dados</h2>
+      <th:block th:replace="~{availability-settings-fields :: group('Armazenamento','keepRaw,retention,replay,receipts')}"></th:block>
+      <th:block th:replace="~{availability-settings-fields :: group('Limpeza','cleanup,cleanupBatch,cleanupHours')}"></th:block>
+    </section>
+    <section th:with="fields=${sections['Avançado']}">
+      <h2><svg th:replace="~{shell :: icon('settings')}"></svg>Avançado</h2>
+      <p class="availability-note collector-warning">
+        Alterar a fila, o buffer ou a formação de lotes reinicia o coletor e pode interromper os pings por alguns segundos.
+      </p>
+      <div class="availability-fields">
+        <th:block th:replace="~{availability-settings-fields :: controls('spool,spoolAge,collectorBatch,flush,buffer,sendWindow,maxResults,waitMs',false)}"></th:block>
+      </div>
+    </section>
+    <footer class="zabbix-actions">
+      <span id="availability-changes" aria-live="polite"></span>
+      <button type="submit" form="availability-cancel" class="system-button">
+        <svg th:replace="~{shell :: icon('close')}"></svg>Cancelar alterações
+      </button>
+      <button type="submit" class="system-button system-button-primary">
+        <svg th:replace="~{shell :: icon('check')}"></svg>Salvar
+      </button>
+    </footer>
+  </form>
+  <form id="availability-cancel" method="get" action="/configuracao/disponibilidade"></form>
+</main></div>
+</body></html>

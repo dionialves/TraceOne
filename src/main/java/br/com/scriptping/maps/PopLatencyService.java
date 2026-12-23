@@ -9,10 +9,15 @@ import org.springframework.stereotype.Service;
 @Service
 public class PopLatencyService {
     private final NamedParameterJdbcTemplate jdbc;
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.scriptping.availability.AvailabilitySettings settings;
+    private br.com.scriptping.availability.AvailabilitySettings.Values config() {
+        return settings==null ? br.com.scriptping.availability.AvailabilitySettings.seed() : settings.current();
+    }
     private final double limit;
 
     public PopLatencyService(NamedParameterJdbcTemplate jdbc,
-        @Value("${monitor.latency-limit-ms:20}") double limit) {
+        @Value("#{availabilitySettings.active().get('critical')}") double limit) {
         this.jdbc = jdbc;
         this.limit = limit;
     }
@@ -33,11 +38,11 @@ public class PopLatencyService {
                     FROM ping_sample WHERE host_id IN (:ids) AND measured_at >= :since
                 ) latest WHERE rn=1
                 """, Map.of("ids", selected.stream().map(Host::id).toList(),
-                    "since", System.currentTimeMillis() - 90000), rs -> {
+                    "since", System.currentTimeMillis() - config().seconds("popAge")), rs -> {
                     Double value = (Double) rs.getObject("latency");
                     if (value != null && (!Double.isFinite(value) || value < 0)) value = null;
                     String id = rs.getString("host_id");
-                    readings.put(id, new Reading(id, "", value, state(value), rs.getLong("measured_at")));
+                    readings.put(id, new Reading(id, "", value, settings==null ? state(value) : settings.at(rs.getLong("measured_at")).latency(value), rs.getLong("measured_at")));
                 });
         }
         Map<String, Summary> result = new HashMap<>();
@@ -49,8 +54,9 @@ public class PopLatencyService {
     }
 
     String state(Double value) {
+        if (settings!=null) return settings.active().latency(value);
         return value == null ? "SEM_DADOS" : value > limit ? "CRITICO"
-            : value >= limit * 0.75 ? "ATENCAO" : "NORMAL";
+            : value >= config().get("warning") ? "ATENCAO" : "NORMAL";
     }
 
     Summary summarize(List<Host> hosts, Map<String, Reading> readings) {
@@ -63,7 +69,7 @@ public class PopLatencyService {
         var values = rows.stream().filter(r -> r.latency() != null).mapToDouble(Reading::latency).summaryStatistics();
         Double maximum = values.getCount() == 0 ? null : values.getMax();
         return new Summary(values.getCount() == 0 ? null : values.getAverage(), maximum,
-            (int) rows.stream().filter(r -> "CRITICO".equals(r.state())).count(), state(maximum),
+            (int) rows.stream().filter(r -> "CRITICO".equals(r.state())).count(), rows.stream().map(Reading::state).reduce("SEM_DADOS",br.com.scriptping.availability.PacketLossPolicy::worst),
             rows.stream().map(Reading::updatedAt).filter(Objects::nonNull).max(Long::compareTo).orElse(null),
             rows.stream().limit(3).toList());
     }

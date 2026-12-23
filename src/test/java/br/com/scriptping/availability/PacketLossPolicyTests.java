@@ -34,7 +34,7 @@ class PacketLossPolicyTests {
         assertThat(rules.windowQuality(1, 1000)).isEqualTo(
             Quality.ATENCAO
         );
-        rules.setMinimumCoverageRatio(2);
+        rules.setHourCriticalMinPercent(0);
         assertThatThrownBy(rules::validate).isInstanceOf(IllegalArgumentException.class);
     }
 }

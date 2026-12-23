@@ -15,7 +15,8 @@ CREATE INDEX IF NOT EXISTS idx_ping_time ON ping_sample (measured_at);
 CREATE INDEX IF NOT EXISTS idx_ping_time_id ON ping_sample (measured_at, id);
 
 ALTER TABLE ping_sample
-ADD COLUMN IF NOT EXISTS latency_limit DOUBLE PRECISION NOT NULL DEFAULT 20;
+ADD COLUMN IF NOT EXISTS latency_limit DOUBLE PRECISION;
+ALTER TABLE ping_sample ALTER COLUMN latency_limit DROP DEFAULT;
 
 -- Nullable additions preserve all historical samples and existing queries.
 ALTER TABLE ping_sample
@@ -640,3 +641,23 @@ CREATE INDEX IF NOT EXISTS idx_fiber_onu_position ON fiber_onu(host_id, onu_inde
 CREATE INDEX IF NOT EXISTS idx_fiber_onu_serial_key ON fiber_onu(serial_key);
 CREATE INDEX IF NOT EXISTS idx_fiber_onu_history_owner
     ON fiber_onu_history(onu_id, collected_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS availability_settings (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    revision BIGINT NOT NULL,
+    settings TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS availability_policy_version (
+    revision BIGINT PRIMARY KEY,
+    valid_from BIGINT NOT NULL UNIQUE,
+    settings TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    created_by VARCHAR(255) NOT NULL
+);
+CREATE TABLE IF NOT EXISTS availability_settings_audit (
+    revision BIGINT PRIMARY KEY,
+    settings TEXT NOT NULL,
+    changed_at BIGINT NOT NULL,
+    changed_by VARCHAR(255) NOT NULL
+);
+ALTER TABLE ping_sample ADD COLUMN IF NOT EXISTS policy_revision BIGINT NOT NULL DEFAULT 1;

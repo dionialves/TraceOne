@@ -86,7 +86,7 @@ class MinuteAggregationTests extends MinuteTestSupport {
                 sql.executeQuery("SELECT id FROM ping_ingestion_guard WHERE id=1 FOR UPDATE").close();
             }
             try (var insert = writer.prepareStatement(
-                "INSERT INTO ping_sample(host_id,target,measured_at,latency) VALUES(?,?,?,?)")) {
+                "INSERT INTO ping_sample(host_id,target,measured_at,latency,latency_limit) VALUES(?,?,?,?,20)")) {
                 insert.setString(1, host.id());
                 insert.setString(2, host.ip());
                 insert.setLong(3, end - 10000);

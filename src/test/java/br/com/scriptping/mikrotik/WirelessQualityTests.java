@@ -107,7 +107,7 @@ class WirelessQualityTests {
             assertEquals(entry.getValue(), engine.update(entry.getKey(), List.of(row(entry.getKey())), 0).getFirst().get("quality"));
     }
     @Test void snrAndCcqBoundariesAndValidSampleWindows() {
-        for (String metric : List.of("signal-to-noise", "tx-ccq", "rx-ccq")) {
+        for (String metric : List.of("signal-to-noise", "tx-ccq")) {
             var values = metric.equals("signal-to-noise")
                 ? Map.of("30", "Normal", "29.9", "Atenção", "24.9", "Ruim", "14.9", "Crítico")
                 : Map.of("90", "Normal", "89.9", "Atenção", "79.9", "Ruim", "59.9", "Crítico");
@@ -159,14 +159,39 @@ class WirelessQualityTests {
     @Test void resetCounterSkipsIntervalAndInterruptsConfirmation() {
         var engine = engine();
         var input = row(null);
-        input.put("rx-ccq", "30");
+        input.put("tx-ccq", "30");
         long now = 0;
-        for (String bytes : List.of("0,0", "0,125000", "0,0", "0,125000", "0,250000")) {
+        for (String bytes : List.of("0,0", "125000,0", "0,0", "125000,0", "250000,0")) {
             input.put("bytes", bytes);
             var result = engine.update("ap", List.of(input), now).getFirst();
             assertEquals(now == 4000 ? "Crítico" : "Indisponível", result.get("quality"));
             now += 1000;
         }
+    }
+
+    @Test void rxCcqNeverAffectsQualityEvenWithSignificantRxTraffic() {
+        var engine = engine();
+        var input = row("-53.2");
+        input.put("signal-to-noise", "56.37");
+        input.put("tx-ccq", "97.8");
+        input.put("rx-ccq", "30");
+        input.put("tx-bits-per-second", "1000000");
+        input.put("rx-rate", "300Mbps");
+        for (int i = 0; i < 3; i++) {
+            input.put("bytes", "0," + i * 625000);
+            var result = engine.update("ap", List.of(input), i * 1000L).getFirst();
+            assertEquals("Normal", result.get("quality"));
+            assertEquals("Conexão dentro dos parâmetros.", result.get("quality-primary-reason"));
+            assertEquals("", result.get("critical-alert"));
+            assertFalse(result.get("quality-reason").contains("RX CCQ"));
+            assertNull(result.get("rx-ccq-severity"));
+            assertEquals("300.00", result.get("avg-rx-rate"));
+            if (i > 0) assertEquals(5000000, Double.parseDouble(result.get("rx-traffic-bps")));
+        }
+        var rxOnly = row(null);
+        rxOnly.put("rx-ccq", "99");
+        rxOnly.put("rx-bits-per-second", "5000000");
+        assertEquals("Indisponível", engine.update("other", List.of(rxOnly), 0).getFirst().get("quality"));
     }
 
     @Test void recoveryNeedsMarginAndSparseSamplesExpireByTime() {

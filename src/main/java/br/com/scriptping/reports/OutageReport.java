@@ -1,5 +1,7 @@
 package br.com.scriptping.reports;
 
+import br.com.scriptping.availability.AvailabilitySettings;
+
 import br.com.scriptping.hosts.HostRepository;
 import br.com.scriptping.hosts.ManagedHost;
 import java.time.Instant;
@@ -27,11 +29,13 @@ class OutageReport {
     private final JdbcTemplate jdbc;
     private final HostRepository hosts;
     private final ZoneId zone;
+    @org.springframework.beans.factory.annotation.Autowired
+    private AvailabilitySettings settings;
     private final long cadence;
 
     OutageReport(JdbcTemplate jdbc, HostRepository hosts,
                  @Value("${spring.jackson.time-zone:America/Sao_Paulo}") String zone,
-                 @Value("${monitor.interval-ms:1000}") long cadence) {
+                 @Value("#{availabilitySettings.number('interval')}") long cadence) {
         this.jdbc = jdbc;
         this.hosts = hosts;
         this.zone = ZoneId.of(zone);
@@ -90,6 +94,14 @@ class OutageReport {
             "SELECT complete_through FROM ping_aggregation_progress WHERE id=1", Long.class);
         long through = Math.min(until, complete);
         // Combine targets per host and minute so an IP change cannot count a host twice.
+        String cadenceSql=Long.toString(cadence);
+        if (settings!=null) {
+            var history=settings.state().history();
+            var sql=new StringBuilder("CASE ");
+            for (var v:history.descendingMap().values())
+                sql.append("WHEN minute_at >= ").append(v.start()).append(" THEN ").append(v.config().number("interval")).append(" ");
+            cadenceSql=sql.append("END").toString();
+        }
         var points = jdbc.query("""
             WITH host_minutes AS (
                 SELECT host_id, minute_at, SUM(healthy + degraded) AS replies, SUM(lost) AS losses
@@ -97,15 +109,15 @@ class OutageReport {
                 GROUP BY host_id, minute_at
             )
             SELECT host_id,
-                SUM(LEAST(60000, replies * ?)),
+                SUM(LEAST(60000, replies * (%s))),
                 SUM(CASE WHEN losses >= ? THEN
-                    LEAST(GREATEST(0, 60000 - replies * ?), losses * ?) ELSE 0 END),
+                    LEAST(GREATEST(0, 60000 - replies * (%s)), losses * (%s)) ELSE 0 END),
                 SUM(CASE WHEN losses >= ? THEN 1 ELSE 0 END),
                 SUM(CASE WHEN losses >= ? AND replies = 0 THEN 1 ELSE 0 END)
             FROM host_minutes
             GROUP BY host_id
-            """, (rs, n) -> new Point(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4),
-                rs.getLong(5)), since, through, cadence, MINIMUM_LOSSES, cadence, cadence,
+            """.formatted(cadenceSql,cadenceSql,cadenceSql), (rs, n) -> new Point(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4),
+                rs.getLong(5)), since, through, MINIMUM_LOSSES,
                 MINIMUM_LOSSES, MINIMUM_LOSSES);
 
         var inventory = (points.isEmpty() ? List.<ManagedHost>of() : hosts.all()).stream()

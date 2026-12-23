@@ -87,37 +87,31 @@ public class NetworkMapController {
                 AvailabilitySnapshotCache.MapMetric::metrics));
         return new MetricResponse(result.from(), result.to(), result.version(), result.builtAt(), result.elements().stream().filter(e -> !e.type().equals("host") || request.hosts().contains(e.id())).map(e -> {
             var m = e.metrics();
-            String latencyState = m.latency() == null ? "SEM_DADOS" : m.latency() > 20 ? "CRITICO" : m.latency() >= 15 ? "ATENCAO" : "NORMAL";
+            String latencyState = m.rating()==null ? lossPolicy.current().latency(m.latency()) : m.rating().latency();
             var members = selected.stream().filter(h -> e.type().equals("host") ? h.id().equals(e.id())
                 : h.groups().stream().anyMatch(g -> g.id().equals(e.id()))).toList();
             return new MetricElement(e.type(), e.id(), m.latency(), m.loss(), latencyState,
-                lossPolicy.windowQuality(m.lost(), m.total()).name(),
+                m.rating()==null ? lossPolicy.windowQuality(m.lost(), m.total()).name() : m.rating().loss(),
                 lossSummary(members, hostMetrics, sampleTimes),
-                e.availability(), availabilityState(e.availability()),
+                e.availability(), m.rating()==null ? lossPolicy.current().availability(e.availability()) : m.rating().availability(),
                 availabilitySummary(e.availability(), members, hostMetrics));
         }).toList());
     }
 
-    private static AvailabilitySummary availabilitySummary(Double average, List<Host> members,
+    private AvailabilitySummary availabilitySummary(Double average, List<Host> members,
         Map<String, br.com.scriptping.availability.HostAvailabilityService.Metrics> hostMetrics) {
         var rows = members.stream()
             .filter(host -> hostMetrics.containsKey(host.id()) && hostMetrics.get(host.id()).operational() != null)
             .map(host -> {
                 Double value = hostMetrics.get(host.id()).operational();
-                return new AvailabilityReading(host.name(), value, availabilityState(value));
+                return new AvailabilityReading(host.name(), value, hostMetrics.get(host.id()).rating()==null ? lossPolicy.current().availability(value) : hostMetrics.get(host.id()).rating().availability());
             })
             .sorted(java.util.Comparator.comparing(AvailabilityReading::value).thenComparing(AvailabilityReading::name))
             .toList();
         Double minimum = rows.isEmpty() ? null : rows.getFirst().value();
         int alerts = (int) rows.stream().filter(row -> !"NORMAL".equals(row.state())).count();
-        return new AvailabilitySummary(average, minimum, alerts, availabilityState(minimum),
+        return new AvailabilitySummary(average, minimum, alerts, rows.stream().map(AvailabilityReading::state).reduce("SEM_DADOS",PacketLossPolicy::worst),
             rows.stream().limit(3).toList());
-    }
-
-    private static String availabilityState(Double operational) {
-        if (operational == null) return "SEM_DADOS";
-        if (operational >= 99.9) return "NORMAL";
-        return operational >= 99.0 ? "ATENCAO" : "CRITICO";
     }
 
     private PopLatencyService.Summary lossSummary(List<Host> hosts,
@@ -125,7 +119,7 @@ public class NetworkMapController {
         var rows = hosts.stream().map(h -> {
             var m = metrics.get(h.id());
             return new PopLatencyService.Reading(h.id(), h.name(), m == null ? null : m.loss(),
-                m == null ? "SEM_DADOS" : lossPolicy.windowQuality(m.lost(), m.total()).name(), sampleTimes.get(h.id()));
+                m == null ? "SEM_DADOS" : m.rating()==null ? lossPolicy.windowQuality(m.lost(), m.total()).name() : m.rating().loss(), sampleTimes.get(h.id()));
         }).sorted(java.util.Comparator.comparing(PopLatencyService.Reading::latency,
             java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))
             .thenComparing(PopLatencyService.Reading::name)).toList();
@@ -136,8 +130,7 @@ public class NetworkMapController {
         }
         Double maximum = rows.stream().map(PopLatencyService.Reading::latency)
             .filter(java.util.Objects::nonNull).max(Double::compareTo).orElse(null);
-        String state = rows.stream().filter(r -> r.latency() != null).findFirst()
-            .map(PopLatencyService.Reading::state).orElse("SEM_DADOS");
+        String state = rows.stream().filter(r -> r.latency()!=null).map(PopLatencyService.Reading::state).reduce("SEM_DADOS",PacketLossPolicy::worst);
         return new PopLatencyService.Summary(lossPolicy.visiblePercentage(lost, total), maximum,
             (int) rows.stream().filter(r -> "ATENCAO".equals(r.state()) || "CRITICO".equals(r.state())).count(),
             state, rows.stream().map(PopLatencyService.Reading::updatedAt).filter(java.util.Objects::nonNull)

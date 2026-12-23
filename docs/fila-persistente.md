@@ -13,7 +13,7 @@ O limite permanece em **10.000 hosts ativos por coletor**. O intervalo dos pings
 
 Reenvios preservam a identidade e não duplicam pings nem contagens. O ACK não espera a análise, não consulta resumos e não exige o bloqueio de progresso. A fila local protege resultados ainda não recebidos; o PostgreSQL protege resultados recebidos ainda não analisados.
 
-`INDICATORS_AGGREGATION_INTERVAL_MS=60000` define a cadência padrão e `INDICATORS_AGGREGATION_PAGE_SIZE=10000` limita cada página transacional. As páginas do mesmo ciclo são processadas consecutivamente até alcançar o limite capturado. `MINUTE_BATCH_COMMITTED` e `MINUTE_AGGREGATION_COMPLETED` registram avanço e conclusão em `indicators.log`.
+O bloco Indicadores em Configuração → Disponibilidade define a cadência e o tamanho de cada página transacional. As páginas do mesmo ciclo são processadas consecutivamente até alcançar o limite capturado. `MINUTE_BATCH_COMMITTED` e `MINUTE_AGGREGATION_COMPLETED` registram avanço e conclusão em `indicators.log`.
 
 Resumos preservam respostas saudáveis/degradadas, perdas, erros internos, soma de latências e última medição. Mínimo/máximo são armazenados para novos minutos; ficam desconhecidos em minutos históricos sem extremos completos. Os gráficos existentes mantêm média ponderada e perda. Ausência de resposta não vira latência zero; erro de coleta não vira perda de rede.
 
@@ -22,13 +22,8 @@ Resumos preservam respostas saudáveis/degradadas, perdas, erros internos, soma 
 | Variável | Padrão | Efeito |
 |---|---:|---|
 | COLLECTOR_SPOOL_PATH | /var/lib/routiva/queue.db | Arquivo SQLite local |
-| COLLECTOR_SPOOL_MAX_MIB | 256 | Orçamento dos payloads pendentes; mínimo 1 MiB |
-| COLLECTOR_SPOOL_MAX_AGE_HOURS | 24 | Idade desde a entrada na fila; entre 1 e 48 horas |
-| COLLECTOR_BATCH_SIZE | 500 | Máximo de resultados no lote; até 5.000 |
-| COLLECTOR_FLUSH_MS | 100 | Prazo de fechamento do lote incompleto |
-| COLLECTOR_RESULT_BUFFER | 32768 | Resultados em RAM aguardando formação de lotes |
 
-O serviço Compose repassa os limites do `.env` ao coletor e usa o volume `collector_data`. O caminho no Compose é fixado em `/var/lib/routiva/queue.db`. No systemd, `StateDirectory=routiva` cria o diretório persistente. Na execução manual, exporte as variáveis no ambiente do processo Go e use um caminho gravável.
+O app envia os limites de fila e de formação de lotes por gRPC no início de cada conexão. O volume `collector_data` preserva o arquivo. Alterar esses parâmetros pode interromper brevemente a coleta.
 
 O orçamento de payload não é o consumo total de disco. Há overhead de páginas/índices; o arquivo principal tem teto aproximado de duas vezes o orçamento mais 4 MiB, com WAL adicional e checkpoints automáticos. Páginas apagadas são reutilizadas. Monitore também o espaço livre do volume.
 
@@ -38,13 +33,7 @@ Falhas de escrita mantêm o lote em formação para nova tentativa; os buffers e
 
 ## Janela e gravação de grupos
 
-| Variável do app | Padrão | Limites |
-|---|---:|---|
-| COLLECTOR_SEND_WINDOW | 16 | 1..32 lotes por stream |
-| COLLECTOR_PERSISTENCE_MAX_RESULTS | 5000 | 5000..20000 resultados por transação |
-| COLLECTOR_PERSISTENCE_WAIT_MS | 100 | 0..1000 ms para reunir o grupo |
-
-A janela usa metadados gRPC `x-routiva-window`, mantendo o protocolo e os arquivos antigos da fila. Clientes antigos que não enviam esse metadado recebem somente um lote por vez. Um app novo também funciona com coletor antigo, mas nesse caso o agrupamento normalmente terá apenas um lote e o ganho depende de atualizar o coletor.
+Em Configuração → Disponibilidade → Avançado, ajuste a janela de envio e os limites de persistência. O app transmite a janela em `x-routiva-window` e os limites do coletor em `x-routiva-limits`. Atualize os dois serviços juntos.
 
 Os limites de quantidade de lotes, resultados e tempo são aplicados juntos. A fila de recepção Java tem capacidade fixa de 64 entregas, e o controle manual gRPC libera novos créditos somente após o commit. Um lote que ultrapassaria o orçamento do grupo fica reservado para o próximo grupo. SQL nunca é executado no callback de recepção.
 
@@ -83,7 +72,7 @@ Aguarde o app concluir a inicialização e voltar a conectar. Depois atualize o 
 docker compose up -d --build --no-deps collector
 ```
 
-Isso evita reiniciar o coletor antes de uma inicialização longa do app. O inventário ainda precisa ser reenviado após o reinício do Go; a fila persistida permanece disponível. A ativação da janela pode ser confirmada por `WINDOW_NEGOTIATED window=16` e pelo health. Configurar `COLLECTOR_SEND_WINDOW=1` no app permite voltar ao envio sequencial, mantendo os formatos existentes.
+Isso evita reiniciar o coletor antes de uma inicialização longa do app. O inventário ainda precisa ser reenviado após o reinício do Go; a fila persistida permanece disponível. A ativação da janela pode ser confirmada por `WINDOW_NEGOTIATED window=16` e pelo health. Reduzir a janela de envio para um lote permite voltar ao envio sequencial, mantendo os formatos existentes.
 
 ## Caminho SQLite e diagnóstico
 
@@ -164,13 +153,8 @@ Não misture gravadores de versões diferentes. Os testes verificam a transiçã
 
 ## Limpeza incremental dos dados brutos
 
-O pacote `cleanup` agenda uma rodada a cada hora cheia. O planejador lê o cursor bruto confirmado e identifica os IDs elegíveis em páginas pelo índice de data e ID. A fila em memória executa os pacotes em sequência em uma thread dedicada. Cada exclusão confirma sua própria transação. A descoberta busca a próxima página após o commit e reduz pela metade a janela de tempo quando a consulta excede cinco segundos. O cursor e o corte de retenção ficam fixos durante toda a rodada, inclusive nas tentativas após timeout. Pings agregados depois desse cursor entram na próxima rodada horária.
+O agendador executa a limpeza no intervalo configurado. O planejador lê o cursor bruto confirmado e identifica os IDs elegíveis em páginas pelo índice de data e ID. A fila em memória executa os pacotes em sequência em uma thread dedicada. Cada exclusão confirma sua própria transação. A descoberta busca a próxima página após o commit e reduz pela metade a janela de tempo quando a consulta excede cinco segundos. O cursor e o corte de retenção ficam fixos durante toda a rodada, inclusive nas tentativas após timeout. Pings agregados depois desse cursor entram na próxima rodada.
 
-| Variável | Padrão | Efeito |
-|---|---|---|
-| PING_KEEP_RAW | no | Com no, todos os pings já agregados são elegíveis. Com yes, aplica o prazo desde a medição. |
-| PING_RAW_RETENTION_MINUTES | 2880 | Permanência em minutos quando a retenção está ativa. |
-| PING_CLEANUP_ENABLED | true | Habilita o agendamento. |
-| PING_CLEANUP_BATCH_SIZE | 1000 | Máximo de registros por exclusão, de 1 a 10.000. |
+A seção Retenção de dados controla a manutenção dos pings brutos, prazos e tamanho dos lotes.
 
-Após interrupção ou falha, a próxima rodada redescobre o trabalho pendente no banco. Os recibos de ingestão expiram após nove dias para proteger o replay. Os resumos por minuto permanecem disponíveis.
+Após interrupção ou falha, a próxima rodada redescobre o trabalho pendente no banco. Os recibos de ingestão expiram após o prazo configurado para proteger o replay. Os resumos por minuto permanecem disponíveis.

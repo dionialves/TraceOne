@@ -76,7 +76,11 @@ public class DiagnosticsController {
             .body(Map.of("message", Objects.requireNonNullElse(ex.getReason(), "Diagnóstico indisponível.")));
     }
 
-    public record Live(String id, Long measuredAt, Double ping, Double loss, String state) {}
+    public record Live(String id, Long measuredAt, Double ping, Double loss, String state, String pingState, String lossState) {
+        Live(String id, Long measuredAt, Double ping, Double loss, String state) {
+            this(id,measuredAt,ping,loss,state,null,null);
+        }
+    }
     @GetMapping("/api/diagnostics/groups/{id}/live")
     @ResponseBody
     public ResponseEntity<List<Live>> live(@PathVariable String id, @RequestParam(required = false) Long since,
@@ -90,7 +94,7 @@ public class DiagnosticsController {
         var samples = new HashMap<String, List<PingSample>>();
         jdbc.query("SELECT id,host_id,target,measured_at,latency,error FROM ping_sample WHERE host_id IN (:ids) AND measured_at >= :since ORDER BY measured_at DESC,id DESC",
             Map.of("ids", hosts.stream().map(h -> probes.getOrDefault(h.id(), h.id())).toList(),
-                "since", cutoff == null ? now - 60000 : Math.min(cutoff, now)), rs -> {
+                "since", cutoff == null ? now - config().seconds("pingAge") : Math.min(cutoff, now)), rs -> {
                 var sample = new PingSample(rs.getLong("id"), rs.getString("host_id"),
                     rs.getString("target"), rs.getLong("measured_at"), (Double) rs.getObject("latency"), rs.getString("error"));
                 samples.computeIfAbsent(sample.hostId(), key -> new ArrayList<>()).add(sample);
@@ -105,19 +109,36 @@ public class DiagnosticsController {
             Double loss = valid == 0 ? null : 100d * rows.stream().filter(s -> s.outcome() == 1).count() / valid;
             Double ping = rows.stream().filter(s -> s.outcome() == 0 && s.latency() != null)
                 .mapToDouble(s -> s.latency()).average().stream().boxed().findFirst().orElse(null);
-            boolean stale = now - latest.measuredAt() > 10000;
+            var segments = new HashMap<Long,br.com.scriptping.availability.HostAvailabilityService.Counts>();
+            for (var row : rows) {
+                long version=settings==null ? 0 : settings.state().at(row.measuredAt()).start();
+                var count=segments.computeIfAbsent(version,ignored -> new br.com.scriptping.availability.HostAvailabilityService.Counts());
+                if (row.outcome()==PingSample.SUCCESS) { count.h++; count.sum+=row.latency(); }
+                else if (row.outcome()==PingSample.LOSS) count.p++;
+            }
+            String pingState="SEM_DADOS", lossState="SEM_DADOS";
+            for (var entry:segments.entrySet()) {
+                var v=settings==null ? config() : settings.at(entry.getKey());
+                var m=entry.getValue().metrics();
+                pingState=br.com.scriptping.availability.PacketLossPolicy.worst(pingState,v.latency(m.latency()));
+                lossState=br.com.scriptping.availability.PacketLossPolicy.worst(lossState,v.loss(m.loss()));
+            }
+            boolean stale = now - latest.measuredAt() > config().seconds("stale");
             return new Live(h.id(), latest.measuredAt(), stale && cutoff == null ? null : ping, stale && cutoff == null ? null : loss,
-                stale ? "Coleta atrasada" : latest.outcome() == 0 ? "Respondendo" : latest.outcome() == 1 ? "Sem resposta" : "Falha na coleta");
+                stale ? "Coleta atrasada" : latest.outcome() == 0 ? "Respondendo" : latest.outcome() == 1 ? "Sem resposta" : "Falha na coleta",pingState,lossState);
         }).toList();
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
-    @org.springframework.beans.factory.annotation.Value("${monitor.latency-limit-ms:20}")
-    private double latencyLimit = 20;
-    @org.springframework.beans.factory.annotation.Value("${monitor.loss.hour-normal-max-percent:0.33}")
-    private double lossNormal = 0.33;
-    @org.springframework.beans.factory.annotation.Value("${monitor.loss.hour-critical-min-percent:1.0}")
-    private double lossCritical = 1.0;
+    @org.springframework.beans.factory.annotation.Autowired
+    private br.com.scriptping.availability.AvailabilitySettings settings;
+    private br.com.scriptping.availability.AvailabilitySettings.Values config() {
+        return settings==null ? br.com.scriptping.availability.AvailabilitySettings.seed() : settings.current();
+    }
+    private Limits limits() {
+        var v=settings==null ? config() : settings.active();
+        return new Limits(v.get("critical"),v.get("normalLoss"),v.get("criticalLoss"));
+    }
     public record Limits(double latency, double lossNormal, double lossCritical) {}
     public record Details(List<Host> hosts, Map<String, Map<String, String>> equipment,
         Map<String, Integer> incidents, Map<String, Map<Integer, Long>> incidentSeverities, String warning, Limits limits) {}
@@ -140,6 +161,6 @@ public class DiagnosticsController {
             });
         }
         catch (Exception ex) { warning += "Incidentes indisponíveis."; }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Details(hosts, equipment, incidents, incidentSeverities, warning, new Limits(latencyLimit, lossNormal, lossCritical)));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new Details(hosts, equipment, incidents, incidentSeverities, warning, limits()));
     }
 }

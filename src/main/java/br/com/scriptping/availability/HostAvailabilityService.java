@@ -16,7 +16,13 @@ public class HostAvailabilityService {
     }
 
     public record Metrics(long healthy, long degraded, long lost, Double technical,
-        Double operational, Double loss, Double degradation, Double latency, long errors) {
+        Double operational, Double loss, Double degradation, Double latency, long errors, PacketLossPolicy.Rating rating) {
+        public Metrics(long h,long d,long l,Double t,Double o,Double loss,Double degradation,Double latency,long errors) {
+            this(h,d,l,t,o,loss,degradation,latency,errors,null);
+        }
+        public Metrics rated(PacketLossPolicy.Rating value) {
+            return new Metrics(healthy,degraded,lost,technical,operational,loss,degradation,latency,errors,value);
+        }
         public long total() { return healthy + degraded + lost; }
         @com.fasterxml.jackson.annotation.JsonProperty("totalPings")
         public long totalPings() { return total() + errors; }

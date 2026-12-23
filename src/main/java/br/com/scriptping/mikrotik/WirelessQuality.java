@@ -10,8 +10,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class WirelessQuality {
     private static final Pattern NUMBER = Pattern.compile("^\\s*(-?\\d+(?:\\.\\d+)?)");
-    private static final String[] METRICS = {"signal", "signal-to-noise", "tx-ccq", "rx-ccq", "tx-rate", "rx-rate"};
-    private static final String[] LABELS = {"Sinal médio", "SNR médio", "TX CCQ médio", "RX CCQ médio"};
+    private static final String[] METRICS = {"signal", "signal-to-noise", "tx-ccq", "tx-rate", "rx-rate"};
+    private static final String[] LABELS = {"Sinal médio", "SNR médio"};
+    private static final int TX_CCQ = 2;
     private static final String[] LEVELS = {"Normal", "Atenção", "Ruim", "Crítico"};
     private final Map<String, Station> stations = new LinkedHashMap<>();
     private final double[][] limits;
@@ -49,7 +50,7 @@ public class WirelessQuality {
                 throw new IllegalArgumentException("Wireless thresholds must contain three descending values");
         }
         this.window = window; this.retention = retention;
-        limits = new double[][] {signal, snr, ccq, ccq};
+        limits = new double[][] {signal, snr, ccq};
     }
 
     private record Sample(long at, double value) {}
@@ -84,7 +85,7 @@ public class WirelessQuality {
 
     private static class Station {
         final Window[] samples = new Window[METRICS.length];
-        final Direction[] ccq = {new Direction(), new Direction()};
+        final Direction ccq = new Direction();
         final int[] radioSeverity = {-1, -1};
         Map<String, String> last;
         long seen, started;
@@ -162,19 +163,18 @@ public class WirelessQuality {
         return String.format(Locale.ROOT, "%.2f", value);
     }
 
-    private int assessCcq(int metric, Station station, Map<String, String> row, long now,
+    private int assessTxCcq(Station station, Map<String, String> row, long now,
             Double value, Double mean, List<String> reasons, List<String> alerts) {
-        String name = METRICS[metric];
-        String direction = metric == 2 ? "tx" : "rx";
-        var state = station.ccq[metric - 2];
-        Double bps = traffic(row, station, direction, now);
+        String name = METRICS[TX_CCQ];
+        var state = station.ccq;
+        Double bps = traffic(row, station, "tx", now);
         boolean significant = bps != null && bps >= significantBps;
         Double active = state.active.update(now, window * 1000L, significant ? value : null);
-        String label = direction.toUpperCase(Locale.ROOT);
+        String label = "TX";
         if (mean != null) reasons.add(label + " CCQ médio geral: " + format(mean) + "%");
         String activity = bps == null ? "sem medição" : significant ? "atividade significativa"
                 : bps < idleBps ? "ocioso" : "atividade baixa";
-        if (bps != null) row.put(direction + "-traffic-bps", Double.toString(bps));
+        if (bps != null) row.put("tx-traffic-bps", Double.toString(bps));
         reasons.add("Tráfego " + label + " atual: " + (bps == null ? activity : format(bps / 1000) + " kbps (" + activity + ")"));
         if (active == null) {
             state.interrupt();
@@ -188,9 +188,9 @@ public class WirelessQuality {
         }
 
         row.put("active-" + name, format(active));
-        int instant = level(metric, value);
+        int instant = level(TX_CCQ, value);
         if (instant == 3) alerts.add(label + " CCQ crítico agora: " + format(value) + "%");
-        int candidate = stableLevel(metric, active, state.severity);
+        int candidate = stableLevel(TX_CCQ, active, state.severity);
         int confirmed = 0;
         for (int threshold = 1; threshold <= 3; threshold++) {
             state.streak[threshold] = instant >= threshold
@@ -232,21 +232,24 @@ public class WirelessQuality {
                 s = new Station(now);
                 stations.put(key, s);
             } else if (now - s.seen > 3000) {
-                for (var direction : s.ccq) direction.interrupt();
+                s.ccq.interrupt();
                 if (now - s.seen >= window * 1000L) {
                     Arrays.fill(s.radioSeverity, -1);
                     s.started = now;
                 }
             }
             var row = new LinkedHashMap<>(raw);
+            // RX traffic is still used by the upload chart and total traffic tooltip, not by quality.
+            Double rxBps = traffic(raw, s, "rx", now);
+            if (rxBps != null) row.put("rx-traffic-bps", Double.toString(rxBps));
             int worst = -1;
             List<String> reasons = new ArrayList<>(), alerts = new ArrayList<>();
             for (int i = 0; i < METRICS.length; i++) {
                 String name = METRICS[i];
                 Double value = i == 0 ? signalDbm(raw) : numeric(raw.get(name));
                 if (i == 0 && value != null) row.put(name, format(value));
-                if (value != null && ((i >= 2 && value < 0) || ((i == 2 || i == 3) && value > 100))) value = null;
-                if (i >= 4 && value != null) {
+                if (value != null && ((i >= TX_CCQ && value < 0) || (i == TX_CCQ && value > 100))) value = null;
+                if (i > TX_CCQ && value != null) {
                     String rate = raw.get(name).toLowerCase(Locale.ROOT);
                     if (rate.contains("gbps")) value *= 1000;
                     else if (rate.contains("kbps")) value /= 1000;
@@ -255,9 +258,9 @@ public class WirelessQuality {
                 var samples = s.samples[i];
                 Double mean = samples.update(now, window * 1000L, value);
                 if (mean != null) row.put("avg-" + name, format(mean));
-                if (i == 2 || i == 3) {
-                    worst = Math.max(worst, assessCcq(i, s, row, now, value, mean, reasons, alerts));
-                } else if (i < 2) {
+                if (i == TX_CCQ) {
+                    worst = Math.max(worst, assessTxCcq(s, row, now, value, mean, reasons, alerts));
+                } else if (i < TX_CCQ) {
                     if (mean == null) {
                         s.radioSeverity[i] = -1;
                         continue;
@@ -280,13 +283,12 @@ public class WirelessQuality {
                 primary = "Conexão dentro dos parâmetros.";
                 summary = "Conexão estável.";
             } else if (worst > 0) {
-                for (String metric : List.of("signal", "signal-to-noise", "tx-ccq", "rx-ccq")) {
+                for (String metric : List.of("signal", "signal-to-noise", "tx-ccq")) {
                     if (!String.valueOf(worst).equals(row.get(metric + "-severity"))) continue;
                     primary = switch (metric) {
                         case "signal" -> "Sinal abaixo do recomendado.";
                         case "signal-to-noise" -> "SNR comprometido.";
-                        case "tx-ccq" -> "TX CCQ reduzido sob tráfego significativo.";
-                        default -> "RX CCQ reduzido sob tráfego significativo.";
+                        default -> "TX CCQ reduzido sob tráfego significativo.";
                     };
                     summary = metric.endsWith("ccq") ? "Degradação identificada sob tráfego." : primary;
                     break;

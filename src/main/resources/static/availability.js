@@ -8,7 +8,7 @@
   try { savedPeriod = localStorage.getItem(periodStorageKey); } catch {}
   const requestedPeriod = params.get('minutes') === '480' ? '720' : params.get('minutes');
   let recentPeriod = periods.includes(requestedPeriod) ? requestedPeriod
-    : periods.includes(savedPeriod) ? savedPeriod : '2880';
+    : periods.includes(savedPeriod) ? savedPeriod : periodSelect.value;
   const customPeriod = new Option('Personalizado', 'custom');
   periodSelect.add(customPeriod);
   function savePeriod() {
@@ -46,7 +46,7 @@
   const date=at=>new Date(at).toLocaleString('pt-BR', {timeZone:'America/Sao_Paulo'});
   let range = params.has('from') && params.has('to') ? [Number(params.get('from')), Number(params.get('to'))] : null;
   if (range && (!range.every(value => Number.isSafeInteger(value) && value % 60000 === 0) || range[0] < 0 || range[1] <= range[0]
-      || range[1] > Date.now() || range[1] - range[0] > 731 * 86400000)) range = null;
+      || range[1] > Date.now() || range[1] - range[0] > Number(main.dataset.days) * 86400000)) range = null;
   function historyError(message = '') {
     $('history-error').textContent = message;
     $('history-error').hidden = !message;
@@ -86,8 +86,8 @@
   }
   function applyRange(from, to) {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from ||
-        to > Date.now() || to - from > 731 * 86400000) {
-      historyError('Informe um período válido de até dois anos, com início anterior ao fim.');
+        to > Date.now() || to - from > Number(main.dataset.days) * 86400000) {
+      historyError('Informe um período válido de até ' + main.dataset.days + ' dias, com início anterior ao fim.');
       return;
     }
     const unchanged = range?.[0] === from && range[1] === to;
@@ -144,13 +144,13 @@
     AvailabilityView.times(r);
     for(const key of ['operational','technical','loss','latency']) $(key).textContent=AvailabilityView.format(r.total[key],key==='latency'?' ms':'%');
     $('last-measurement').textContent='Última medição: '+(r.lastSampleAt?date(r.lastSampleAt):'Sem medições');
-    const stale=r.evaluatedAt!=null&&Date.now()-r.evaluatedAt>180000;
+    const stale=r.evaluatedAt!=null&&Date.now()-r.evaluatedAt>Number(main.dataset.fresh);
     const catchingUp=r.load&&r.load.phase!=='COMPLETE';
     const state=range && r.total.technical != null ? 'HISTORICO' : catchingUp?'PROCESSANDO':stale?'ATRASADO':data.collectionStatus;
     const labels={HISTORICO:'Período histórico',PROCESSANDO:'Processando histórico pendente',RECEBENDO:'Coleta recebendo medições',PARCIAL:'Coleta parcial ou atrasada',SEM_HOSTS:'Nenhum host monitorado',SEM_DADOS:'Sem medições disponíveis',CARREGANDO:'Carregando indicadores',ATRASADO:'Indicadores desatualizados'};
     $('collection-state').textContent=labels[state]||'Estado da coleta indisponível';
     $('collection-state').dataset.state=state==='RECEBENDO'?'normal':state==='PARCIAL'||state==='ATRASADO'||state==='PROCESSANDO'?'warning':'neutral';
-    $('availability-status').textContent=stale?'A agregação dos indicadores está atrasada.':r.evaluatedAt?'':'Carregando indicadores…';
+    $('availability-status').textContent=stale?'A agregação dos indicadores está atrasada.':r.evaluatedAt ? (r.total?.rating?.versions > 1 ? 'Período com múltiplas regras. O estado considera a pior classificação por versão.' : '') : 'Carregando indicadores…';
     chart.update(r); performanceChart.update(r);
     if (!host) {
       AvailabilityView.table(data,
@@ -195,7 +195,7 @@
       $('availability-status').textContent=(error.name==='AbortError'?'A consulta demorou mais que o esperado.':error.message)+(data?' Exibindo os últimos dados recebidos.':'');
       $('collection-state').textContent='Estado da coleta indisponível';$('collection-state').dataset.state='neutral';
     } finally {clearTimeout(timeout);if (current === generation && (!range || !data && $('retry').hidden)) {
-      timer = setTimeout(() => refresh(), 10000);
+      timer = setTimeout(() => refresh(), Number(main.dataset.refresh));
     }}
   }
   document.querySelector('.availability-filters').addEventListener('submit', event => {

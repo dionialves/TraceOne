@@ -979,21 +979,21 @@ async function refresh(token, forceConnections = false) {
   draw();
   popSummary.render();
   updateMapOverview();
-  timer = setTimeout(() => refresh(token), 60000);
+  timer = setTimeout(() => refresh(token), Number(document.body.dataset.mapRefresh));
 }
 
 function pingStateFor(hostId) {
   const reading = pingStates.get(hostId);
-  return reading?.measuredAt != null && Date.now() - reading.measuredAt <= 10000 ? reading.state : 'unknown';
+  return reading?.measuredAt != null && Date.now() - reading.measuredAt <= Number(document.body.dataset.pingStale) ? reading.state : 'unknown';
 }
 function serverStatusFor(node) {
   const hosts = node.hostId ? [node.hostId] : node.groupId
     ? inventory.filter(host => host.groups?.some(group => group.id === node.groupId)).map(host => host.id) : [];
-  const readings = hosts.map(id => ({state: pingStateFor(id), latency: pingStates.get(id)?.latencyMs}));
+  const readings = hosts.map(id => ({state: pingStateFor(id), warning: pingStates.get(id)?.warning}));
   const state = editing || !readings.length ? 'unknown'
     : readings.some(reading => reading.state === 'offline') ? 'offline'
     : readings.some(reading => reading.state === 'unknown') ? 'unknown'
-    : readings.some(reading => Number.isFinite(reading.latency) && reading.latency >= 15) ? 'latency' : 'online';
+    : readings.some(reading => reading.warning) ? 'latency' : 'online';
   return state === 'latency' ? {color: '#fced4e', label: 'Latência elevada (ping)'} : MapSwitch.pingIndicator(state);
 }
 function updatePingIndicators() {
@@ -1026,7 +1026,7 @@ async function refreshPingState(token) {
   }
   if (token !== pingGeneration || editing) return;
   updatePingIndicators();
-  pingTimer = setTimeout(() => refreshPingState(token), 2000);
+  pingTimer = setTimeout(() => refreshPingState(token), Number(document.body.dataset.pingRefresh));
 }
 
 function openMap(map, edit = false, parents = []) {

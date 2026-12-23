@@ -1,9 +1,10 @@
 package br.com.scriptping.aggregation;
 
+import br.com.scriptping.availability.AvailabilitySettings;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /** Drain the committed backlog, with one transaction per batch. */
@@ -14,9 +15,11 @@ public class MinuteAggregationScheduled {
     private final MinuteAggregationService summaries;
     private final int pageSize;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private AvailabilitySettings settings;
     public MinuteAggregationScheduled(
         MinuteAggregationService summaries,
-        @Value("${indicators.aggregation.page-size:10000}")
+        @Value("#{availabilitySettings.number('batch')}")
         int pageSize
     ) {
         if (pageSize < 1 || pageSize > 100000)
@@ -28,11 +31,6 @@ public class MinuteAggregationScheduled {
         this.pageSize = pageSize;
     }
 
-    @Scheduled(
-        fixedRateString = "${indicators.aggregation.interval-ms:60000}",
-        initialDelayString = "${indicators.aggregation.initial-delay-ms:0}",
-        scheduler = "indicatorScheduler"
-    )
     public synchronized void aggregate() {
         long started = System.nanoTime();
 
@@ -43,7 +41,7 @@ public class MinuteAggregationScheduled {
             MinuteAggregationService.Batch batch;
 
             do {
-                batch = summaries.aggregate(boundary, pageSize, reference);
+                batch = summaries.aggregate(boundary, settings==null ? pageSize : settings.number("batch"), reference);
                 LOG.info(
                     "event=MINUTE_BATCH_COMMITTED cursor={} boundary={} pings={} summaries={} pending={}",
                     batch.cursor(),

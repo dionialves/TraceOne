@@ -13,11 +13,11 @@ class SampleBatchWriterImpl implements SampleBatchWriter {
 
     private static final int ROWS_PER_INSERT = 500;
     private static final String INSERT = """
-        INSERT INTO ping_sample(host_id, target, measured_at, latency, error, latency_limit,
+        INSERT INTO ping_sample(host_id, target, measured_at, latency, error, latency_limit, policy_revision,
             collector_id, attempt_id, batch_id, attempt_sequence, scheduled_at_ns, sent_at_ns,
             received_at_ns, rtt_ns, collection_status, error_code)
         """;
-    private static final String VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
+    private static final String VALUES = "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)";
 
     private final JdbcTemplate jdbc;
 
@@ -52,7 +52,7 @@ class SampleBatchWriterImpl implements SampleBatchWriter {
     // The H2 test database does not support PostgreSQL's targeted ON CONFLICT clause.
     private static void insertH2(Connection connection, List<Row> rows) throws SQLException {
         try (var statement = connection.prepareStatement(INSERT + """
-            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+            SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
             WHERE NOT EXISTS (SELECT 1 FROM ping_sample WHERE collector_id = ? AND attempt_id = ?)
             """)) {
             for (var row : rows) {
@@ -72,6 +72,7 @@ class SampleBatchWriterImpl implements SampleBatchWriter {
         statement.setObject(index++, row.latency(), Types.DOUBLE);
         statement.setString(index++, row.error());
         statement.setDouble(index++, row.latencyLimit());
+        statement.setLong(index++, row.policyRevision());
         statement.setString(index++, row.collectorId());
         statement.setLong(index++, row.attemptId());
         statement.setLong(index++, row.batchId());

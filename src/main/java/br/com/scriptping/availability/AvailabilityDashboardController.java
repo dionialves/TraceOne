@@ -13,10 +13,15 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public class AvailabilityDashboardController {
     private final AvailabilityDashboard dashboard;
+    @org.springframework.beans.factory.annotation.Autowired
+    private AvailabilitySettings settings;
+    private int number(String key) {
+        return (settings==null ? AvailabilitySettings.seed() : settings.current()).number(key);
+    }
     public AvailabilityDashboardController(AvailabilityDashboard dashboard) { this.dashboard = dashboard; }
     public record Response(List<Host.Group> groups, AvailabilityDashboard.View view) {}
     @GetMapping("/api/availability")
-    public ResponseEntity<Response> data(@RequestParam(defaultValue = "2880") int minutes,
+    public ResponseEntity<Response> data(@RequestParam(defaultValue = "#{availabilitySettings.number('period')}") int minutes,
         @RequestParam(defaultValue = "") String groupId) {
         if (!AvailabilityDashboard.MINUTES.contains(minutes))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período inválido");
@@ -47,7 +52,7 @@ public class AvailabilityDashboardController {
 
     @GetMapping("/api/availability/dashboard")
     public ResponseEntity<DashboardResponse> dashboard(
-        @RequestParam(defaultValue = "2880") int minutes,
+        @RequestParam(defaultValue = "#{availabilitySettings.number('period')}") int minutes,
         @RequestParam(defaultValue = "") String groupId,
         @RequestParam(defaultValue = "") String q,
         @RequestParam(defaultValue = "name") String sort,
@@ -61,7 +66,7 @@ public class AvailabilityDashboardController {
         @RequestParam(defaultValue = "") String hostId) {
         if (!AvailabilityDashboard.MINUTES.contains(minutes) || (from == null) != (to == null)
             || (from != null && (from < 0 || to <= from || from % 60_000 != 0 || to % 60_000 != 0
-                || to > System.currentTimeMillis() || to - from > 731L * 86_400_000))
+                || to > System.currentTimeMillis() || to - from > number("days") * 86_400_000L))
             || (bucket != null && !Set.of(0, 1, 5, 10, 15, 30, 60, 720, 1440, 2880).contains(bucket))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período ou agrupamento inválido");
         }
@@ -81,9 +86,10 @@ public class AvailabilityDashboardController {
             result = historical ? dashboard.historical(minutes, groupId, from, to, bucket)
                 : dashboard.query(minutes, groupId);
         }
+        int size=number("pageSize");
         var view = result.view();
         if (view == null) return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-            .body(new DashboardResponse(result.groups(), null, new Page(1, 1, 0, 0, 20), "CARREGANDO", null));
+            .body(new DashboardResponse(result.groups(), null, new Page(1, 1, 0, 0, size), "CARREGANDO", null));
         String query = normalize(q.strip());
         var candidates = groupTable ? result.groupRows() : view.hosts();
         var selected = new HashSet<>(Arrays.asList(tableGroups.split(",")));
@@ -91,10 +97,10 @@ public class AvailabilityDashboardController {
                 ? tableGroups.isEmpty() || selected.contains(r.id())
                 : normalize(r.name() + " " + r.ip() + " " + r.id()).contains(query))
             .sorted(comparator(sort, "desc".equals(direction))).toList();
-        int pages = Math.max(1, (rows.size() + 19) / 20), number = Math.max(1, Math.min(page, pages));
-        var subset = rows.subList((number - 1) * 20, Math.min(number * 20, rows.size()));
+        int pages = Math.max(1, (rows.size() + size - 1) / size), number = Math.max(1, Math.min(page, pages));
+        var subset = rows.subList((number - 1) * size, Math.min(number * size, rows.size()));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new DashboardResponse(result.groups(),
-            new AvailabilityDashboard.View(view.report(), subset), new Page(number, pages, rows.size(), candidates.size(), 20),
+            new AvailabilityDashboard.View(view.report(), subset), new Page(number, pages, rows.size(), candidates.size(), size),
             collectionStatus(view), null));
     }
     private static String collectionStatus(AvailabilityDashboard.View view) {

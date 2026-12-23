@@ -1,5 +1,7 @@
 package br.com.scriptping.ingestion;
 
+import br.com.scriptping.availability.AvailabilitySettings;
+
 import br.com.scriptping.IpAddress;
 import br.com.scriptping.collector.proto.Batch;
 import br.com.scriptping.collector.proto.Status;
@@ -10,7 +12,6 @@ import java.util.List;
 import java.util.HashSet;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -19,29 +20,18 @@ import org.springframework.transaction.annotation.Transactional;
 @DependsOnDatabaseInitialization
 public class SampleIngestionService {
 
-    private static final Duration REPLAY_WINDOW = Duration.ofHours(48);
-    private final double latencyLimit;
+    private final AvailabilitySettings settings;
     private final SampleIngestionRepository repository;
     private final CollectorBatchRepository receipts;
 
-    public SampleIngestionService(
-        SampleIngestionRepository repository,
-        CollectorBatchRepository receipts,
-        @Value("${monitor.latency-limit-ms:20}") double latencyLimit
-    ) {
-        if (
-            !Double.isFinite(latencyLimit) || latencyLimit <= 0 || latencyLimit > 60000
-        ) throw new IllegalArgumentException(
-            "monitor.latency-limit-ms deve estar entre 0 e 60000 ms."
-        );
-        this.latencyLimit = latencyLimit;
-        this.repository = repository;
-        this.receipts = receipts;
+    public SampleIngestionService(SampleIngestionRepository repository, CollectorBatchRepository receipts,
+        AvailabilitySettings settings) {
+        this.settings=settings;
+        this.repository=repository;
+        this.receipts=receipts;
     }
 
-    public double latencyLimit() {
-        return latencyLimit;
-    }
+    public double latencyLimit() { return settings.active().get("critical"); }
 
     /** Timing is published only after the Spring transaction has committed. */
     public static final class WriteResult {
@@ -69,7 +59,7 @@ public class SampleIngestionService {
         repository.lockIngestion();
         timing.lockNanos = System.nanoTime() - started;
         started = System.nanoTime();
-        long now = System.currentTimeMillis(), cutoff = now - REPLAY_WINDOW.toMillis();
+        long now = System.currentTimeMillis(), cutoff = now - Duration.ofHours(settings.number("replay")).toMillis();
         var identities = new HashSet<CollectorBatchKey>();
         var pendingReceipts = new ArrayList<CollectorBatchReceipt>();
         var rows = new ArrayList<Row>();
@@ -148,8 +138,9 @@ public class SampleIngestionService {
                 case ICMP_ERROR -> "Sem resposta ICMP";
                 default -> "Coletor: " + r.getStatus().name();
             };
+            var policy=settings.state().at(measured);
             rows.add(new Row(r.getHostId(), r.getTarget(), measured, latency, error,
-                r.getLatencyLimitMs() > 0 ? r.getLatencyLimitMs() : latencyLimit,
+                policy.start()==0 && r.getLatencyLimitMs()>0 ? r.getLatencyLimitMs() : policy.config().get("critical"), policy.revision(),
                 collector, r.getAttemptId(), batch.getBatchId(), r.getSequence(),
                 r.getScheduledAt(), r.getSentAt(), r.getReceivedAt(), r.getRttNs(),
                 r.getStatus().name(), r.getErrorCode()));

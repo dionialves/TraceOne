@@ -9,7 +9,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.web.server.ResponseStatusException;
 
 /** Relative dashboard reads use a published generation. Custom history uses its inventory. */
@@ -20,6 +19,8 @@ public class AvailabilitySnapshotCache {
     private final AvailabilitySnapshotRepository repository;
     private final ZabbixService monitor;
     private volatile Generation current;
+    @org.springframework.beans.factory.annotation.Autowired
+    private PacketLossPolicy policy;
 
     private record ViewKey(int minutes, String group) {}
     private static final class Generation {
@@ -73,8 +74,6 @@ public class AvailabilitySnapshotCache {
     }
 
     /** Independent scheduler: database reads never run on the aggregation thread. */
-    @Scheduled(fixedDelayString="${indicators.availability.interval-ms:60000}",
-        initialDelayString="${indicators.availability.initial-delay-ms:0}", scheduler="availabilityScheduler")
     public synchronized void refresh() {
         long started=System.nanoTime();
         try {
@@ -117,7 +116,7 @@ public class AvailabilitySnapshotCache {
             var hosts=generation.visibleHosts;
             var selected=groupId.isEmpty() ? hosts : hosts.stream()
                 .filter(h -> h.groups().stream().anyMatch(g -> groupIds.contains(g.id()))).toList();
-            view=generation.snapshot.view(minutes, selected);
+            view=generation.snapshot.view(minutes, selected, policy);
             // Bound derived views; the immutable per-host generation always remains available.
             synchronized (generation.views) {
                 var previous=generation.views.get(key);
@@ -155,7 +154,7 @@ public class AvailabilitySnapshotCache {
         if (generation == null) return null;
         var host = findHost(generation, hostId);
         var hosts = List.of(host);
-        var view = from == null && bucket == null ? generation.snapshot.view(minutes, hosts)
+        var view = from == null && bucket == null ? generation.snapshot.view(minutes, hosts, policy)
             : historicalView(generation, hosts, minutes, from, to, bucket, false).view();
         return new AvailabilityDashboard.HostView(host.name(), view);
     }
@@ -168,7 +167,7 @@ public class AvailabilitySnapshotCache {
         int automatic = AvailabilityPeriod.OPTIONS.stream().filter(p -> p.minutes() >= duration)
             .findFirst().orElse(AvailabilityPeriod.of(1051200)).bucketMinutes();
         int grouping = bucket == null ? automatic : bucket;
-        if (grouping > 0 && duration / grouping > 1500) {
+        if (grouping > 0 && duration / grouping > builder.maxPoints()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione um agrupamento maior para este período");
         }
         var option = new AvailabilityPeriod(duration, "", grouping, 0);
@@ -247,6 +246,8 @@ public class AvailabilitySnapshotCache {
         var totals = new LinkedHashMap<String, AvailabilitySnapshot.Observation>();
         groups.forEach(id -> totals.put("group:" + id, AvailabilitySnapshot.Observation.EMPTY));
         hosts.forEach(id -> totals.put("host:" + id, AvailabilitySnapshot.Observation.EMPTY));
+        var parts = new HashMap<String,Map<Long,AvailabilitySnapshot.Observation>>();
+        var averages = new HashMap<String,Map<Long,DoubleSummaryStatistics>>();
         var groupAvailability = new HashMap<String, DoubleSummaryStatistics>();
         var targets = new HashMap<String, Host>();
         generation.snapshot.hosts().forEach(h -> targets.put(h.id(), h));
@@ -259,10 +260,18 @@ public class AvailabilitySnapshotCache {
             var data = period.hosts().get(host.id());
             if (data == null || previous == null || !Objects.equals(previous.ip(), host.ip())
                 || host.acknowledgedIcmpProblem()) continue;
+            if (!hosts.contains(host.id()) && host.groups().stream().noneMatch(g -> groups.contains(g.id()))) continue;
             if (hosts.contains(host.id())) totals.put("host:" + host.id(), data.total());
+            var segments = policy == null ? Map.<Long,AvailabilitySnapshot.Observation>of() : policy.segments(data.points());
+            parts.put("host:" + host.id(),segments);
             Double availability = data.total().metrics().operational();
             host.groups().stream().map(Host.Group::id).distinct().filter(groups::contains).forEach(id -> {
                 String key = "group:" + id;
+                segments.forEach((version,obs) -> {
+                    parts.computeIfAbsent(key,k -> new HashMap<>()).merge(version,obs,AvailabilitySnapshot.Observation::plus);
+                    if (obs.metrics().operational()!=null) averages.computeIfAbsent(key,k -> new HashMap<>())
+                        .computeIfAbsent(version,k -> new DoubleSummaryStatistics()).accept(obs.metrics().operational());
+                });
                 totals.compute(key, (groupKey, total) -> total.plus(data.total()));
                 if (availability != null) {
                     groupAvailability.computeIfAbsent(key, groupKey -> new DoubleSummaryStatistics()).accept(availability);
@@ -278,6 +287,8 @@ public class AvailabilitySnapshotCache {
                 var statistics = groupAvailability.get(e.getKey());
                 availability = statistics == null ? null : statistics.getAverage();
             }
+            if (policy!=null) metrics=metrics.rated(policy.rate(parts.getOrDefault(e.getKey(),Map.of()),
+                averages.getOrDefault(e.getKey(),Map.of())));
             return new MapMetric(type, e.getKey().substring(separator + 1), metrics,
                 e.getValue().lastSampleAt(), availability);
         }).toList();
@@ -288,7 +299,7 @@ public class AvailabilitySnapshotCache {
     public HostAvailabilityService.Report host(String id, int minutes) {
         var generation=visibleGeneration();
         if (generation==null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Carregando indicadores");
-        return generation.snapshot.view(minutes, List.of(findHost(generation, id))).report();
+        return generation.snapshot.view(minutes, List.of(findHost(generation, id)), policy).report();
     }
 
     private Host findHost(Generation generation, String id) {

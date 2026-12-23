@@ -50,7 +50,9 @@ abstract class MinuteTestSupport {
         }
         context = new AnnotationConfigApplicationContext();
         context.register(TransactionConfiguration.class, MinuteAggregationService.class, RawCleanup.class, br.com.scriptping.cleanup.CleanupStore.class, br.com.scriptping.cleanup.CleanupQueue.class);
-        context.register(SampleIngestionService.class);
+        context.register(SampleIngestionService.class, AvailabilitySettings.class);
+        context.registerBean(org.springframework.transaction.support.TransactionTemplate.class,
+            () -> new org.springframework.transaction.support.TransactionTemplate(context.getBean(JpaTransactionManager.class)));
         context.registerBean(JdbcTemplate.class, () -> jdbc);
         context.registerBean("entityManagerFactory", LocalContainerEntityManagerFactoryBean.class, () -> {
             var factory = new LocalContainerEntityManagerFactoryBean();

@@ -20,6 +20,7 @@ import (
 	"routiva/collector/internal/spool"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -137,22 +138,41 @@ func run() (runErr error) {
 		return fmt.Errorf("ICMP socket: %w (check ping_group_range)", err)
 	}
 	auditLog.Event(slog.LevelInfo, "ICMP_READY", "ICMP socket opened")
-	queue, err := spool.Open(env("COLLECTOR_SPOOL_PATH", "/var/lib/routiva/queue.db"), int64(number("COLLECTOR_SPOOL_MAX_MIB", 256))<<20, time.Duration(number("COLLECTOR_SPOOL_MAX_AGE_HOURS", 24))*time.Hour)
+	defer socket.Close()
+	g := grpc.NewServer(append(options, grpc.MaxRecvMsgSize(4<<20))...)
+	defer g.Stop()
+	var reconfigure atomic.Bool
+	bootstrap := &configuredServer{
+		start: make(chan limits),
+		ready: make(chan struct{}),
+		restart: func() {
+			reconfigure.Store(true)
+			cancel()
+		},
+	}
+	pb.RegisterCollectorServer(g, bootstrap)
+	served := make(chan error, 1)
+	go func() { served <- g.Serve(listener) }()
+	select {
+	case bootstrap.active = <-bootstrap.start:
+	case err = <-served:
+		return err
+	case <-ctx.Done():
+		return nil
+	}
+	cfg := bootstrap.active
+	queue, err := spool.Open(env("COLLECTOR_SPOOL_PATH", "/var/lib/routiva/queue.db"), int64(cfg.spool)<<20, time.Duration(cfg.age)*time.Hour)
 	if err != nil {
 		return fmt.Errorf("open persistent queue: %w", err)
 	}
 	defer queue.Close()
-	e := engine.New(queue.ID, socket, number("COLLECTOR_RESULT_BUFFER", 32768))
-	batchSize := number("COLLECTOR_BATCH_SIZE", 500)
-	if batchSize > 5000 {
-		return fmt.Errorf("COLLECTOR_BATCH_SIZE must be <=5000")
-	}
-	s := server.New(e, batchSize, 0, time.Duration(number("COLLECTOR_FLUSH_MS", 100))*time.Millisecond)
+	e := engine.New(queue.ID, socket, cfg.buffer)
+	s := server.New(e, cfg.batch, 0, time.Duration(cfg.flush)*time.Millisecond)
 	s.Audit = auditLog
 	s.Queue = queue
 	auditLog.Event(slog.LevelInfo, "LIMITS", "Collector limits configured", "collector_id", e.ID, "max_batch_size", s.BatchSize, "spool_max_bytes", queue.MaxBytes, "spool_max_age_hours", queue.MaxAge.Hours(), "flush_ms", s.Flush.Milliseconds(), "result_buffer_capacity", cap(e.Results), "ack_timeout_ms", 30000)
-	g := grpc.NewServer(append(options, grpc.MaxRecvMsgSize(4<<20))...)
-	pb.RegisterCollectorServer(g, s)
+	bootstrap.delegate.Store(s)
+	close(bootstrap.ready)
 	engineDone := make(chan struct{})
 	go func() { e.Run(ctx); close(engineDone) }()
 	batchCtx, stopBatch := context.WithCancel(context.Background())
@@ -181,7 +201,7 @@ func run() (runErr error) {
 		g.Stop()
 	}()
 	slog.Info("collector started", "collector_id", e.ID, "listen", address)
-	err = g.Serve(listener)
+	err = <-served
 	stopping := ctx.Err() != nil
 	cancel()
 	<-shutdownDone
@@ -189,13 +209,22 @@ func run() (runErr error) {
 	stopBatch()
 	<-batchDone
 	auditLog.Event(slog.LevelInfo, "SHUTDOWN_COMPLETED", "Collector server stopped", "collector_id", e.ID, "remaining_buffer_units", s.Buffered(), "error", err)
+	if reconfigure.Load() {
+		return errReconfigure
+	}
 	if stopping {
 		return nil
 	}
 	return err
 }
+var errReconfigure = fmt.Errorf("collector limits changed")
+
 func main() {
-	if err := run(); err != nil {
+	err := run()
+	for err == errReconfigure {
+		err = run()
+	}
+	if err != nil {
 		slog.Error("collector stopped", "error", err)
 		os.Exit(1)
 	}

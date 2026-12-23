@@ -4,7 +4,7 @@ const vm=require('node:vm');
 const fs=require('node:fs');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../../main/resources/static/maps.js'),'utf8');
 function setup() {
-  const context=vm.createContext({pingStates:new Map(),pingGeneration:1,pingTimer:undefined,
+  const context=vm.createContext({document:{body:{dataset:{pingRefresh:2000,pingStale:10000}}},pingStates:new Map(),pingGeneration:1,pingTimer:undefined,
     inventory:[],current:{layout:{nodes:[{icon:'switch',hostId:'h'},{icon:'switch',hostId:'h'}]}},editing:false,
     MapSwitch:require('../../main/resources/static/map-switch.js'),
     $:()=>({querySelectorAll:()=>[]}),clearTimeout(){},setTimeout(fn,delay){context.delay=delay;return 1;},
@@ -40,7 +40,7 @@ test('server LEDs use fresh ping latency and distinguish timeout, collection err
   const {context,run}=setup();
   context.node={hostId:'h'};
   for (const [state,latency,color] of [['online',2,'#58bd83'],['online',15,'#fced4e'],['online',80,'#fced4e'],['offline',null,'#ff0000'],['unknown',null,'#687486']]) {
-    context.pingStates.set('h',{state,latencyMs:latency,measuredAt:Date.now()});
+    context.pingStates.set('h',{state,latencyMs:latency,warning:latency>=15,measuredAt:Date.now()});
     assert.equal(run('serverStatusFor(node).color'),color);
   }
   context.pingStates.set('h',{state:'online',latencyMs:2,measuredAt:Date.now()-11000});

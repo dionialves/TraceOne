@@ -78,8 +78,8 @@ public class MapHostSummaryController {
         try { incidents = zabbix.hostIncidentHistory(id, 5); }
         catch (Exception ex) { warnings.add("Histórico de incidentes indisponível."); }
         var result = new Summary(host.name(), null, status, active, activeSeverity, metrics, p95,
-            latency.state(metrics == null ? null : metrics.latency()),
-            metrics == null ? "SEM_DADOS" : loss.windowQuality(metrics.lost(), metrics.total()).name(),
+            metrics!=null && metrics.rating()!=null ? metrics.rating().latency() : latency.state(metrics == null ? null : metrics.latency()),
+            metrics == null ? "SEM_DADOS" : metrics.rating()!=null ? metrics.rating().loss() : loss.windowQuality(metrics.lost(), metrics.total()).name(),
             incidents, updatedAt, String.join(" ", warnings));
         cache.put(id, new Cached(now, result));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);

@@ -104,12 +104,14 @@ Referências: [Wireless](https://help.mikrotik.com/docs/spaces/ROS/pages/8978446
 
 A consulta existente da Registration Table atualiza uma janela móvel de 30 segundos
 por AP, interface e MAC, desde a primeira amostra. A categoria corresponde à pior
-condição válida entre sinal médio, SNR médio e CCQ sob tráfego em cada direção.
+condição válida entre sinal médio, SNR médio e TX CCQ sob tráfego significativo de TX.
+RX CCQ não participa do diagnóstico nem dos alertas de qualidade.
 Sem indicadores avaliáveis, a categoria é Indisponível.
 
 A coluna TX CCQ mostra a média geral. O diagnóstico da linha e os detalhes mostram
 também a média das amostras com tráfego significativo. No AP, TX corresponde ao
-download do cliente e RX ao upload. Cada direção usa sua taxa nativa ou o delta
+download do cliente e RX ao upload. O tráfego RX continua disponível nos gráficos
+e no total de tráfego, sem influenciar a qualidade. Cada direção usa sua taxa nativa ou o delta
 de seus próprios contadores em bytes e o intervalo entre leituras. Um contador
 que diminui inicia uma nova referência. TX/RX Rate são taxas de associação.
 

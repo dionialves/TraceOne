@@ -7,7 +7,7 @@ import static br.com.scriptping.availability.HostAvailabilityService.*;
 /** Immutable, durable generation. Raw sums preserve weighting for every host selection. */
 public record AvailabilitySnapshot(int format, String version, long builtAt, long to,
     IndicatorLoadStatus load, List<Host> hosts, Map<Integer, PeriodData> periods, Set<String> activeHostIds) {
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
 
     public AvailabilitySnapshot {
         activeHostIds = activeHostIds == null ? hosts.stream().map(Host::id).collect(java.util.stream.Collectors.toUnmodifiableSet()) : Set.copyOf(activeHostIds);
@@ -38,7 +38,10 @@ public record AvailabilitySnapshot(int format, String version, long builtAt, lon
     }
 
     public record HostPeriod(Observation total, List<Observation> points, long retainedFrom,
-        String status, boolean fresh, boolean collectorHealthy) {
+        String status, boolean fresh, boolean collectorHealthy, PacketLossPolicy.Rating rating) {
+        public HostPeriod(Observation total,List<Observation> points,long retainedFrom,String status,boolean fresh,boolean collectorHealthy) {
+            this(total,points,retainedFrom,status,fresh,collectorHealthy,null);
+        }
         public HostPeriod { points = List.copyOf(points); }
     }
 
@@ -51,6 +54,10 @@ public record AvailabilitySnapshot(int format, String version, long builtAt, lon
     }
 
     AvailabilityDashboard.View view(int minutes, List<Host> selection) {
+        return view(minutes,selection,null);
+    }
+
+    AvailabilityDashboard.View view(int minutes,List<Host> selection,PacketLossPolicy policy) {
         var period = periods.get(minutes);
         if (period == null) throw new IllegalArgumentException("Período inválido");
         var total = Observation.EMPTY;
@@ -70,7 +77,7 @@ public record AvailabilitySnapshot(int format, String version, long builtAt, lon
             total = total.plus(data.total);
             retainedFrom = Math.min(retainedFrom, data.retainedFrom);
             for (int i=0; i<points.length; i++) points[i] = points[i].plus(data.points.get(i));
-            if (activeHostIds.contains(host.id())) rows.add(new AvailabilityDashboard.Row(host.id(), host.name(), data.total.metrics(),
+            if (activeHostIds.contains(host.id())) rows.add(new AvailabilityDashboard.Row(host.id(), host.name(), data.total.metrics().rated(data.rating()),
                 host.ip(), host.groups(), data.status, data.fresh, data.collectorHealthy));
         }
         var series = new ArrayList<Point>();
@@ -80,7 +87,7 @@ public record AvailabilitySnapshot(int format, String version, long builtAt, lon
         }
         var option = AvailabilityPeriod.of(minutes);
         long observed = participants == 0 ? 0 : total.validMinutes*60_000L/participants;
-        var report = new Report(period.from, to, option.bucketMinutes()*60_000L, total.metrics(),
+        var report = new Report(period.from, to, option.bucketMinutes()*60_000L, policy==null ? total.metrics() : total.metrics().rated(policy.rate(Arrays.asList(points))),
             List.copyOf(series), version+":"+minutes+":"+selection.stream().map(Host::id).sorted().toList(),
             load.evaluatedAt(), total.lastSampleAt, retainedFrom, load, option.grouping(), observed);
         return new AvailabilityDashboard.View(report, List.copyOf(rows));

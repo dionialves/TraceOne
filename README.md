@@ -330,63 +330,21 @@ Clique no cabeçalho de qualquer coluna para ordenar; clique novamente para inve
 
 ## Coleta e apresentação da qualidade
 
-A coleta usa **1 ping por segundo por host** (`PING_INTERVAL_MS=1000`) no processo Go, com um socket ICMP compartilhado e recepção assíncrona. O intervalo é contado pelo horário planejado; timeout não bloqueia o próximo envio. O padrão de timeout é 1500 ms. Valores explícitos no `.env` continuam prevalecendo.
+Em **Configuração → Disponibilidade**, administradores ajustam coleta ICMP, classificação, indicadores, retenção e parâmetros avançados em uma única página. Na primeira inicialização, a aplicação importa os valores antigos disponíveis no ambiente e completa os campos pela migração. A partir daí, o PostgreSQL guarda a configuração e a auditoria de alterações. Preserve as tabelas de políticas junto com as medições nos backups.
 
-Java sincroniza o inventário por gRPC, recebe lotes e confirma depois do commit. A fila SQLite limitada e o reenvio após reinícios separam o motor da latência do banco. Não há execução de comandos externos de ping. Timeouts são perdas; erros internos e tentativas puladas ficam fora do denominador. Detalhes, limites, métricas e evidências de teste estão em [Operação do coletor](docs/coletor-icmp.md).
+Atualize app e coletor juntos. O coletor abre o serviço gRPC e aguarda os limites enviados pelo app no primeiro Connect. Durante essa etapa, a saúde informa `waiting_for_settings`. Alterar fila, buffer ou formação de lotes reinicia o motor de coleta e pode causar uma breve interrupção. As páginas já abertas recebem as novas preferências visuais ao serem recarregadas.
 
-Os dados originais continuam no PostgreSQL, com novas colunas opcionais para identidade, status e horários da tentativa. A limpeza horária remove os pings já agregados conforme a política de retenção. A capacidade do banco e das consultas agregadas não está certificada para 10.000 hosts.
+Toda mudança de classificação ou cadência começa no próximo minuto, em horário de Brasília. Cada resultado recebe a referência da versão pelo instante programado da tentativa. O limite de latência fica gravado na medição. Históricos legados sem versão usam a política inicial e mantêm as contagens existentes. A consulta divide os intervalos nas mudanças de vigência e utiliza resumos de menor granularidade quando necessário. Os percentuais e as médias continuam ponderados pelos totais. Para a classificação, prevalece o pior segmento. Restaurar limites cria uma nova vigência.
 
-As tabelas, colunas, filtros, ordenação e controles de atualização foram preservados. O cabeçalho permite atualizar agora ou escolher 5, 10, 15 ou 60 segundos, com preferência salva no navegador. Esse intervalo atualiza a tela; ele não muda o intervalo dos pings.
-
-## Regras de perda de pacotes
-
-A perda tem somente três níveis, aplicados às janelas móveis de **5 minutos, 1 hora e 8 horas**:
-
-| Percentual real de perda | Classificação | Cor |
-| --- | --- | --- |
-| Até **0,33%**, inclusive | NORMAL | Verde |
-| Acima de **0,33%** e abaixo de **1%** | ATENCAO | Amarelo |
-| **1% ou mais**, inclusive | CRITICO | Vermelho |
-
-O valor exato de 1% é crítico. A cor e o status usam a maior gravidade entre as três janelas. Nos grupos, vale o pior membro elegível, enquanto os percentuais apresentados usam os totais agregados de tentativas e perdas.
-
-O cálculo é `perdidos / tentativas concluídas elegíveis × 100`. Timeout conta como perda; erro interno e lacuna de coleta não contam como perda nem entram no denominador. Sem tentativas elegíveis, aparece `—`. Os percentuais reais são sempre exibidos e os limites são comparados **sem arredondamento**. Por exemplo, 1 perda em 300 tentativas representa aproximadamente 0,3333% e já é atenção, mesmo que a tela mostre 0,33%.
-
-Não existem mais regras especiais de perda por minuto, perdas consecutivas, recorrência, nível degradado ou espera de cinco minutos para recuperação. A classificação é recalculada pelos percentuais das janelas disponíveis. Uma janela histórica acima do limite continua mantendo o alerta até seu percentual baixar.
-
-As regras de **latência permanecem**: abaixo de 15 ms é normal, de 15 a 20 ms é amarelo e acima de 20 ms é vermelho. A maior gravidade entre latência e perda determina a cor final. Hosts sem IP válido ou com incidente ICMP reconhecido no Zabbix ficam cinza e são excluídos das estatísticas dos grupos. Sem dados para classificação, o estado é neutro.
-
-## Ajuste rápido no application.properties
-
-Os dois limites que definem os três níveis estão em `src/main/resources/application.properties`:
-
-```properties
-# Limite superior inclusivo do nível normal.
-monitor.loss.hour-normal-max-percent=0.33
-# Limite inferior inclusivo do nível crítico.
-monitor.loss.hour-critical-min-percent=1.0
-```
-
-Apesar do prefixo `hour-`, os dois valores se aplicam igualmente às janelas de **5 minutos, 1 hora e 8 horas**. Atenção é o intervalo entre esses limites. O limite normal deve ser maior ou igual a zero e menor que o crítico; o crítico deve ser no máximo 100. Configurações inválidas impedem a inicialização.
-
-As demais propriedades `monitor.loss.*` controlam a coleta e o diagnóstico, sem criar outros níveis ou gatilhos de perda. Para ajustar a cadência de coleta, use `PING_INTERVAL_MS`.
-
-A política de retenção usa as seguintes propriedades.
-
-```properties
-monitor.keep-raw=${PING_KEEP_RAW:no}
-monitor.raw-retention-minutes=${PING_RAW_RETENTION_MINUTES:2880}
-```
-
-Valores no `.env` prevalecem sobre esses dois padrões. Para mudar regras no properties, reconstrua a imagem: `docker compose up -d --build --wait app`. Para alterar só o `.env`, recrie o serviço com `docker compose up -d app`.
+Perda é a fração de tentativas válidas sem resposta. Erros internos e lacunas ficam fora do denominador. O estado do host combina a gravidade de perda e latência. A visão de disponibilidade do mapa utiliza a disponibilidade operacional e, nos grupos, a média dos hosts com dados.
 
 ### Agregação persistida e consultas dos indicadores
 
-O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resultados individuais em `ping_sample`, preservando os horários, status e limite de latência de cada tentativa. A cada 60 segundos, o agregador lê os novos IDs em páginas transacionais e atualiza `ping_minute`, rollups e alterações do painel. A ingestão não consulta nem atualiza resumos por lote.
+O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resultados individuais em `ping_sample`, preservando os horários, status e limite de latência de cada tentativa. Na cadência configurada, o agregador lê os novos IDs em páginas transacionais e atualiza `ping_minute`, rollups e alterações do painel. A ingestão não consulta nem atualiza resumos por lote.
 
 O cursor bruto `raw_cursor_id` e a revisão de resumos `cursor_id` permanecem separados. Cada página atualiza os resumos e o progresso na mesma transação. Lotes podem contribuir para o mesmo minuto, e pings atrasados corrigem minutos anteriores. O agregador drena imediatamente o limite capturado, sem esperar um minuto entre páginas. A limpeza incremental preserva pings ainda não processados e não bloqueia o progresso.
 
-As APIs consultam somente os resumos persistidos para o período e grupo solicitados, sem cache de indicadores ou publicação antecipada de todos os períodos. As séries são agrupadas diretamente no banco. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
+Períodos relativos consultam a última geração publicada. Consultas personalizadas leem os resumos persistidos. As séries são agrupadas diretamente no banco. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
 
 A primeira execução agrega automaticamente o histórico bruto ainda disponível. As cinco tabelas antigas de checkpoints e limites por host são excluídas automaticamente na inicialização; os pings, resumos, progresso, recibos e configurações são preservados. A interface informa processamento pendente e o limite consolidado. Consulte [agregação por minuto, consistência, migração e operação](docs/agregacao-por-minuto.md).
 
@@ -413,17 +371,11 @@ A rotação continua diária ou por tamanho, configurável pelas variáveis `IND
 | POSTGRES_DB | scriptping | Nome do banco |
 | POSTGRES_USER | scriptping | Usuário do banco |
 | POSTGRES_PASSWORD | obrigatório no Compose | Senha do banco |
-| PING_INTERVAL_MS | 1000 | Intervalo de disparo das coletas |
-| PING_TIMEOUT_MS | 1500 | Limite de espera por resposta |
 | COLLECTOR_ADDRESS | unix:///run/routiva/collector.sock | Endpoint gRPC local do Go |
-| INDICATORS_AGGREGATION_INTERVAL_MS | 60000 | Intervalo entre ciclos de agregação |
-| INDICATORS_AGGREGATION_PAGE_SIZE | 10000 | Máximo de pings por transação de agregação |
 | INDICATORS_LOG_PATH | logs/indicators.log | Caminho local; no Compose é fixado em /var/log/routiva/indicators.log |
 | INDICATORS_LOG_MAX_FILE_SIZE | 10MB | Tamanho para rotação de cada arquivo |
 | INDICATORS_LOG_MAX_HISTORY | 7 | Retenção dos arquivos arquivados, em dias |
 | INDICATORS_LOG_TOTAL_SIZE_CAP | 100MB | Limite total dos arquivos arquivados; não inclui o ativo |
-| PING_KEEP_RAW | no | Com yes, conserva os pings agregados pelo prazo configurado |
-| PING_RAW_RETENTION_MINUTES | 2880 | Prazo desde a medição quando PING_KEEP_RAW=yes |
 | SERVER_ADDRESS | 127.0.0.1 | Interface de escuta da aplicação |
 | PORT | 8080 | Porta web no modo Java local |
 | APP_BIND_ADDRESS | 0.0.0.0 | Interface publicada pelo Docker; use 127.0.0.1 com Nginx local |
@@ -459,7 +411,7 @@ O limite padrão é 20 ms e é definido nas configurações do aplicativo (maior
 
 Perdas recebem marcadores vermelhos no gráfico de latência, mesmo quando a média está normal. Perda total interrompe a curva de latência; ausência de dados recebe marcador cinza. Clique nos gráficos ou use o controle de minutos com as setas para consultar contagens, percentuais e erros internos. A página informa separadamente o horário do cálculo e o da última medição, a retenção limitada e processamentos com mais de três minutos. Falhas de consulta preservam os valores visíveis.
 
-API: `GET /api/hosts/{id}/availability?hours=24`, com totais, contagens, série temporal de 60 segundos, `version`, `evaluatedAt`, `lastSampleAt` e `retainedFrom`. Os pontos incluem `at`, `from`, `to`, `partial` e `provisional`; `metrics.errors` informa erros internos separados das perdas. A resposta usa `Cache-Control: no-store`. O limite global vem de `monitor.latency-limit-ms` (`PING_LATENCY_LIMIT_MS`, padrão 20 ms), sem ajuste por host. Cada amostra preserva o `latency_limit` vigente na coleta.
+API: `GET /api/hosts/{id}/availability?hours=24`, com totais, contagens, série temporal de 60 segundos, `version`, `evaluatedAt`, `lastSampleAt` e `retainedFrom`. Os pontos incluem `at`, `from`, `to`, `partial` e `provisional`; `metrics.errors` informa erros internos separados das perdas. A resposta usa `Cache-Control: no-store`. O limite global vem da versão de classificação do período. Cada amostra preserva o `latency_limit` vigente na coleta.
 
 
 Detalhes de implementação, limites, migração e validação: [Agregação por minuto](docs/agregacao-por-minuto.md).

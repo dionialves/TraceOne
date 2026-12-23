@@ -4,12 +4,10 @@
 
 `MinuteAggregationScheduled` continua consolidando pings em minutos, horas e dias,
 com `indicatorScheduler` exclusivo. Não chama mais o publicador do dashboard.
-O intervalo da agregação continua em `INDICATORS_AGGREGATION_INTERVAL_MS`.
+Configure os intervalos de agregação e publicação em Configuração → Disponibilidade → Indicadores.
 
 `AvailabilitySnapshotCache.refresh()` possui seu próprio `availabilityScheduler`, com
-uma thread, execução sincronizada e intervalo de 60 segundos **após concluir** cada ciclo.
-Configuração: `INDICATORS_AVAILABILITY_INTERVAL_MS` (60000) e
-`INDICATORS_AVAILABILITY_INITIAL_DELAY_MS` (0). Não há execuções sobrepostas nem uma fila
+uma thread e intervalo contado após concluir cada ciclo. Não há execuções sobrepostas nem uma fila
 de publicações atrasadas. Uma publicação lenta não ocupa a thread da agregação.
 Ambos ainda compartilham os recursos físicos do banco: separar threads não elimina disputa de I/O.
 

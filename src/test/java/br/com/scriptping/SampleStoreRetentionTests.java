@@ -158,7 +158,7 @@ class SampleStoreRetentionTests {
 
     private void insert(String hostId, long at, Double latency, String error) {
         jdbc.update(
-            "INSERT INTO ping_sample(host_id,target,measured_at,latency,error) VALUES(?,?,?,?,?)",
+            "INSERT INTO ping_sample(host_id,target,measured_at,latency,error,latency_limit) VALUES(?,?,?,?,?,20)",
             hostId,
             "127.0.0.1",
             at,

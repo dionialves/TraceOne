@@ -104,3 +104,15 @@ func TestStartupNeverDeletesRegularFileAtSocketPath(t *testing.T) {
 		t.Fatal(string(content), err)
 	}
 }
+
+func TestLimitsRequireCompleteValidatedMetadata(t *testing.T) {
+	for _, raw := range []string{"", "1,2", "1,49,1,1,1", "1,1,1,5001,1", "1,1,1,1,0"} {
+		if _, err := parseLimits(raw); err == nil {
+			t.Fatal(raw)
+		}
+	}
+	got, err := parseLimits("128,12,1024,200,75")
+	if err != nil || got != (limits{128, 12, 1024, 200, 75}) {
+		t.Fatal(got, err)
+	}
+}

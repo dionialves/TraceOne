@@ -7,6 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, '../../main/resources/static
 
 test('metric summary uses distinct host and group values, units and selected metric classification', () => {
   const context = vm.createContext({
+    document: {body: {dataset: {mapRefresh: 60000}}},
     colors: ['gray'], URLSearchParams,
     inventory: [{id:'a', groups:[{id:'g1'}, {id:'g2'}]}],
     $: () => ({value:'60', selectedOptions: [{textContent:'Última 1 hora'}]}),
@@ -33,6 +34,7 @@ function refreshContext() {
   const pending = [];
   const controls = {'refresh-map': {setAttribute() {}}, 'status': {}, 'map-period': {value:'60'}};
   const context = vm.createContext({
+    document: {body: {dataset: {mapRefresh: 60000}}},
     $: id => controls[id], current: {layout:{nodes:[{hostId:'a'}, {groupId:'g'}]}}, editing:false,
     generation:1, timer:0, latencySummaries:new Map(), mapView:'latency', metricStates:new Map(), summaryUpdatedAt:0,
     api: (path, body) => path === '/latency-summaries' ? Promise.resolve({}) : new Promise((resolve, reject) => pending.push({path, body, resolve, reject})),
@@ -67,6 +69,7 @@ test('period defaults to 24 hours and restores a valid browser preference after 
   function load() {
     const control = {value:'', options:[{value:'60'}, {value:'1440'}, {value:'2880'}]};
     const context = vm.createContext({
+    document: {body: {dataset: {mapRefresh: 60000}}},
       $: () => control,
       localStorage: {getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value)},
     });

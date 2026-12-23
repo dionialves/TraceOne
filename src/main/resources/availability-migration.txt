@@ -1,0 +1,45 @@
+#Coleta ICMP
+interval|1000|100|3600000|Intervalo entre pings (ms)|O sistema envia um teste chamado ping para saber se o equipamento responde. Quanto menor o intervalo, mais vezes ele faz esse teste.|PING_INTERVAL_MS
+timeout|2000|100|60000|Timeout (ms)|Quanto tempo o sistema espera pela resposta de cada ping. Se o prazo acabar, o ping conta como perdido, mesmo que a resposta chegue depois.|PING_TIMEOUT_MS
+#Classificação
+warning|15|0|60000|Latência de atenção (ms)|A latência é o tempo que a resposta leva para voltar. Ao atingir este valor, ela passa de Normal para Atenção.
+critical|20|0.001|60000|Latência crítica (ms)|Se a resposta demorar mais que este tempo, a latência será Crítica. Se demorar exatamente esse tempo, ainda será Atenção.|PING_LATENCY_LIMIT_MS
+normalLoss|0.33|0|100|Perda normal (%)|A perda é a porcentagem de pings que ficaram sem resposta no prazo. Até este valor, inclusive, a perda é Normal.|monitor.loss.hour-normal-max-percent
+criticalLoss|1|0|100|Perda crítica (%)|Quando a porcentagem de pings sem resposta no prazo atinge ou ultrapassa este valor, a perda é Crítica.|monitor.loss.hour-critical-min-percent
+normalAvailability|99.9|0|100|Disponibilidade normal (%)|A disponibilidade mostra em que porcentagem dos testes o equipamento esteve disponível. A partir deste valor, inclusive, ela é Normal.
+criticalAvailability|99|0|100|Disponibilidade crítica (%)|A disponibilidade é Crítica quando fica abaixo deste percentual. Se for igual a ele, ainda é Atenção.
+#Indicadores
+aggregation|60000|1000|86400000|Intervalo de agregação (ms)|De quanto em quanto tempo o sistema reúne os resultados dos pings para calcular os indicadores. Um intervalo menor permite processar os dados mais cedo.|INDICATORS_AGGREGATION_INTERVAL_MS
+batch|10000|1|100000|Pings por transação|Quantos pings o sistema processa de uma só vez ao calcular os indicadores. Grupos menores exigem menos trabalho do banco de dados a cada etapa.|INDICATORS_AGGREGATION_PAGE_SIZE
+aggregationDelay|0|0|86400000|Atraso inicial da agregação (ms)|Quanto tempo o sistema espera depois de iniciar para começar a reunir os resultados dos pings. Essa espera só ocorre na primeira vez.|indicators.aggregation.initial-delay-ms
+publication|60000|1000|86400000|Intervalo de publicação (ms)|De quanto em quanto tempo o sistema disponibiliza os indicadores calculados para as telas. A página só mostra os novos valores na próxima atualização.|INDICATORS_AVAILABILITY_INTERVAL_MS
+publicationDelay|0|0|86400000|Atraso inicial da publicação (ms)|Quanto tempo o sistema espera depois de iniciar para disponibilizar os indicadores pela primeira vez.|INDICATORS_AVAILABILITY_INITIAL_DELAY_MS
+window|5|1|1440|Saúde da coleta (min)|Quantos minutos recentes o sistema verifica para saber se está recebendo resultados dos pings. Um período curto revela interrupções mais cedo.
+tolerance|120|0|86400|Tolerância de atraso (s)|Tempo extra que o sistema aceita além do intervalo de cálculo dos indicadores antes de considerar que os dados estão atrasados.
+pingAge|60|1|86400|Busca de ping no mapa (s)|Até quantos segundos atrás o mapa procura o último ping de cada equipamento. Resultados mais antigos ficam fora da busca.
+stale|10|1|86400|Validade do estado do ping (s)|Por quanto tempo o último ping pode indicar se o equipamento está acessível. Sem um novo resultado nesse prazo, o estado passa a ser desconhecido.
+popAge|90|1|86400|Validade nos POPs (s)|Por quanto tempo uma medida do tempo de resposta ainda vale para um ponto de presença da rede (POP). Medidas mais antigas são ignoradas.
+refresh|10|1|3600|Atualização da página (s)|De quanto em quanto tempo a página de Disponibilidade busca dados atualizados. Diminuir esse tempo faz a página consultar o sistema mais vezes.
+mapRefresh|60|1|3600|Indicadores do mapa (s)|De quanto em quanto tempo o mapa busca os indicadores já calculados, como disponibilidade, tempo de resposta e perda de pacotes.
+pingRefresh|2|1|3600|Ping no mapa (s)|De quanto em quanto tempo o mapa verifica o resultado do último ping de cada equipamento. Essa consulta não envia um novo ping.
+period|2880|5|1051200|Período padrão|Qual período a página de Disponibilidade mostra ao abrir quando o usuário ainda não salvou uma preferência.
+pageSize|20|1|500|Registros por página|Quantos equipamentos ou grupos aparecem de uma vez nas tabelas de disponibilidade. Os demais ficam nas páginas seguintes.
+days|731|1|3650|Consulta personalizada (dias)|Maior período que você pode consultar escolhendo as datas de início e fim. Para consultar mais dias, divida a pesquisa em períodos menores.
+points|1501|2|5000|Pontos históricos|Quantos pontos o gráfico pode mostrar em uma consulta personalizada. Se passar desse limite, escolha um período menor ou agrupe os dados em intervalos maiores.
+#Retenção de dados
+keepRaw|0|0|1|Manter pings brutos|Escolha Sim para guardar o resultado de cada ping após o cálculo dos indicadores. Com Não, a limpeza pode apagar esses detalhes e manter os resumos.|PING_KEEP_RAW
+retention|2880|1|5256000|Retenção de pings (min)|Por quantos minutos guardar os resultados individuais quando “Manter pings brutos” está ativo. Depois desse prazo, a limpeza pode apagar os resultados já processados.|PING_RAW_RETENTION_MINUTES
+cleanup|1|0|1|Limpeza automática|A limpeza automática libera espaço ao apagar resultados de pings já processados que podem ser removidos e comprovantes vencidos. Os indicadores calculados são preservados.|PING_CLEANUP_ENABLED
+cleanupBatch|1000|1|10000|Registros por limpeza|Quantos registros a limpeza pode apagar de uma só vez. Um número menor reduz o trabalho do banco de dados em cada etapa.|PING_CLEANUP_BATCH_SIZE
+cleanupHours|1|1|168|Intervalo de limpeza (h)|Quantas horas esperar entre as limpezas automáticas. Quanto maior o intervalo, mais tempo os dados vencidos podem ocupar espaço.
+replay|48|1|720|Reprocessamento (h)|Se a comunicação falhar, o coletor pode reenviar medições antigas. Este é o tempo máximo desde a medição para que o sistema ainda a aceite.
+receipts|9|1|365|Comprovantes (dias)|Por quantos dias o sistema guarda a confirmação de que recebeu um grupo de resultados. Isso evita contar os mesmos resultados duas vezes em caso de reenvio.
+#Avançado
+spool|256|1|65536|Fila em disco (MiB)|Quanto espaço em disco o coletor pode usar para guardar resultados que ainda precisa entregar. Mais espaço ajuda a suportar interrupções mais longas.|COLLECTOR_SPOOL_MAX_MIB
+spoolAge|24|1|48|Retenção da fila (h)|Por quantas horas o coletor guarda resultados que ainda não conseguiu entregar. Depois desse prazo, eles são descartados.|COLLECTOR_SPOOL_MAX_AGE_HOURS
+collectorBatch|500|1|5000|Resultados por lote|Quantos resultados de ping o coletor pode enviar juntos. Grupos maiores permitem enviar a mesma quantidade de resultados em menos envios.|COLLECTOR_BATCH_SIZE
+flush|100|1|60000|Intervalo de envio (ms)|Quanto tempo o coletor espera antes de enviar os resultados disponíveis, mesmo que ainda não tenha reunido um grupo completo.|COLLECTOR_FLUSH_MS
+buffer|32768|1|1000000|Buffer de resultados|Quantos resultados podem aguardar na memória do coletor antes do envio. Um valor maior ajuda em momentos de maior movimento, mas pode consumir mais memória.|COLLECTOR_RESULT_BUFFER
+sendWindow|16|1|32|Janela de envio|Quantos grupos de resultados o coletor pode enviar por conexão sem receber confirmação. Ao atingir esse limite, ele espera uma confirmação para enviar mais.|COLLECTOR_SEND_WINDOW
+maxResults|5000|5000|20000|Resultados por transação|Quantos resultados de ping o sistema pode gravar de uma só vez no banco de dados. Gravações menores dividem o trabalho em mais etapas.|COLLECTOR_PERSISTENCE_MAX_RESULTS
+waitMs|100|0|1000|Espera para persistência (ms)|Quanto tempo o sistema espera para juntar resultados recebidos antes de gravá-los no banco de dados. Uma espera menor permite gravar os dados mais cedo.|COLLECTOR_PERSISTENCE_WAIT_MS

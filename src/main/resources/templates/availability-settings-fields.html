@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"><body>
+<div th:fragment="group(title,keys)" class="availability-group">
+  <h3 th:text="${title}"></h3>
+  <div class="availability-fields">
+    <th:block th:replace="~{availability-settings-fields :: controls(${keys},false)}"></th:block>
+  </div>
+</div>
+
+<div th:fragment="rule(title,keys,firstLabel,secondLabel)" class="availability-rule">
+  <h3 th:text="${title}"></h3>
+  <div class="availability-fields pair">
+    <th:block th:replace="~{availability-settings-fields :: controls(${keys},false)}"></th:block>
+  </div>
+  <div class="range-preview" aria-live="polite" aria-atomic="true">
+    <div class="range-bar" aria-hidden="true"></div>
+    <dl>
+      <div><dt>Normal</dt><dd></dd></div>
+      <div><dt>Atenção</dt><dd></dd></div>
+      <div><dt>Crítico</dt><dd></dd></div>
+    </dl>
+    <p hidden></p>
+  </div>
+</div>
+
+<th:block th:fragment="controls(keys,inlineHelp)">
+  <th:block th:each="fieldKey,pos : ${#strings.arraySplit(keys,',')}">
+    <th:block th:each="f : ${fields}">
+      <div class="availability-field" th:attr="data-key=${f.key},data-saved=${savedValues[f.key]}" th:if="${f.key == fieldKey}"
+           th:with="value=${values[f.key]},unit=${#strings.contains(f.label,'(') ? #strings.substringBefore(#strings.substringAfter(f.label,'('),')') : ''},caption=${f.decimal ? (pos.first ? firstLabel : secondLabel) : #strings.substringBefore(f.label + ' (',' (')}">
+        <div class="field-caption">
+          <label th:for="${f.key}" th:text="${caption}"></label>
+          <span class="field-help" tabindex="0" th:attr="aria-label=${f.hint}">
+            <svg th:replace="~{shell :: icon('help')}"></svg>
+            <small role="tooltip" th:id="|hint-${f.key}|" th:text="${f.hint}"></small>
+          </span>
+        </div>
+        <div class="field-control">
+          <th:block th:if="${f.key=='period'}"><select th:replace="~{design-system :: period('period','period',${value})}"></select></th:block>
+          <select th:if="${f.max==1}" th:id="${f.key}" th:name="${f.key}" th:attr="aria-describedby=|hint-${f.key}|">
+            <option value="1" th:selected="${value==1}">Sim</option><option value="0" th:selected="${value==0}">Não</option>
+          </select>
+          <input th:if="${f.max!=1 and f.key!='period'}" type="number" required
+            th:id="${f.key}" th:name="${f.key}" th:value="${f.decimal ? value : value.intValue()}"
+            th:min="${f.min}" th:max="${f.max}" th:step="${f.decimal ? 'any' : '1'}"
+            th:attr="aria-describedby=|hint-${f.key}|,aria-label=${#strings.isEmpty(unit) ? caption : caption + ' (' + unit + ')'}">
+          <span class="field-unit" aria-hidden="true" th:if="${!#strings.isEmpty(unit)}" th:text="${unit}"></span>
+        </div>
+        <small th:if="${inlineHelp}" th:text="${f.key == 'interval' ? 'Tempo entre os testes de cada equipamento.' : 'Tempo máximo para receber uma resposta.'}"></small>
+      </div>
+    </th:block>
+  </th:block>
+</th:block>
+</body></html>

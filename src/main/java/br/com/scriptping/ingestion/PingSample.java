@@ -1,5 +1,7 @@
 package br.com.scriptping.ingestion;
 
+import br.com.scriptping.availability.AvailabilitySettings;
+
 public record PingSample(
     long id,
     String hostId,
@@ -10,7 +12,7 @@ public record PingSample(
     double latencyLimit
 ) {
     public PingSample(long id, String hostId, String target, long measuredAt, Double latency, String error) {
-        this(id, hostId, target, measuredAt, latency, error, 20d);
+        this(id, hostId, target, measuredAt, latency, error, AvailabilitySettings.seed().get("critical"));
     }
 
     public static final byte SUCCESS = 0,

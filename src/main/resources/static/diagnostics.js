@@ -146,9 +146,12 @@
       const fresh = ['Respondendo', 'Sem resposta'].includes(row.state);
       const values = tableRows.get(row.id).values;
       values.ping = fresh ? row.ping : null; values.loss = fresh ? row.loss : null;
+      const colors = {NORMAL: 'success', ATENCAO: 'warning', CRITICO: 'critical'};
       const pingState = row.ping == null || !fresh ? 'neutral'
+        : colors[row.pingState] ? colors[row.pingState]
         : Number.isFinite(limits.latency) ? row.ping <= limits.latency ? 'success' : 'warning' : 'neutral';
       const lossState = row.loss == null || !fresh ? 'neutral'
+        : colors[row.lossState] ? colors[row.lossState]
         : Number.isFinite(limits.lossCritical) && row.loss >= limits.lossCritical ? 'critical'
         : Number.isFinite(limits.lossNormal) ? row.loss > limits.lossNormal ? 'warning' : 'success' : 'neutral';
       badge(target[0], row.ping == null ? row.state : format(row.ping, ' ms'), pingState);

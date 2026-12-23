@@ -22,10 +22,12 @@ final class AvailabilityIncrementalUpdate {
     private final Map<Key, NavigableMap<Long, Observation>> corrections = new HashMap<>();
     private final BiFunction<Host, Metrics, String> classify;
     private final long freshness;
+    private final PacketLossPolicy policy;
     private long reused;
 
     AvailabilityIncrementalUpdate(MinuteAggregationService store, List<Host> hosts,
-        List<MinuteAggregationService.Change> changes, BiFunction<Host, Metrics, String> classify, long freshness) {
+        List<MinuteAggregationService.Change> changes, BiFunction<Host, Metrics, String> classify, long freshness, PacketLossPolicy policy) {
+        this.policy=policy;
         this.store=store; this.hosts=hosts; this.classify=classify; this.freshness=freshness;
         accelerated=store.historyReady();
         for (var change : changes) {
@@ -58,7 +60,7 @@ final class AvailabilityIncrementalUpdate {
         }
         for (int minutes : AvailabilityDashboard.MINUTES) {
             var option=AvailabilityPeriod.of(minutes);
-            var intervals=option.intervals(option.from(reference),reference);
+            var intervals=policy.split(option.intervals(option.from(reference),reference));
             var oldPeriod=previous.periods().get(minutes);
             var rows=new HashMap<String, HostPeriod>();
             for (var host : hosts) {
@@ -93,8 +95,9 @@ final class AvailabilityIncrementalUpdate {
                 }
                 var total=Observation.EMPTY;
                 for (var point : points) total=total.plus(point);
+                var rating=policy.rate(points);
                 rows.put(host.id(),new HostPeriod(total,points,retained.getOrDefault(host.id(),reference),
-                    classify.apply(host,total.metrics()),false,false));
+                    classify.apply(host,total.metrics().rated(rating)),false,false,rating));
             }
             periods.put(minutes,new PeriodData(option.from(reference),intervals,rows));
         }
@@ -103,15 +106,18 @@ final class AvailabilityIncrementalUpdate {
         var first=store.earliestByHost(firstObserved);
         firstObserved.forEach(h -> retained.put(h.id(),first.getOrDefault(new Key(h.id(),h.ip()),reference)));
         // Collection health is calculated from the updated five-minute cache, never another history query.
+        int window=policy.current().number("window");
+        var health=periods.containsKey(window) ? null : read(reference-window*60000L,reference);
         var finished=new HashMap<Integer, PeriodData>();
         for (var entry : periods.entrySet()) {
             var rows=new HashMap<String, HostPeriod>();
             for (var host : hosts) {
                 var data=entry.getValue().hosts().get(host.id());
-                var recent=periods.get(5).hosts().get(host.id()).total();
+                var recent=health==null ? periods.get(window).hosts().get(host.id()).total()
+                    : health.getOrDefault(new Key(host.id(),host.ip()),Observation.EMPTY);
                 boolean fresh=recent.lastSampleAt()!=null && now-recent.lastSampleAt()<=freshness;
                 rows.put(host.id(),new HostPeriod(data.total(),data.points(),retained.getOrDefault(host.id(),reference),
-                    classify.apply(host,data.total().metrics()),fresh,fresh && recent.metrics().total()>0));
+                    data.status(),fresh,fresh && recent.metrics().total()>0,data.rating()));
             }
             finished.put(entry.getKey(),new PeriodData(entry.getValue().from(),entry.getValue().intervals(),rows));
         }
