@@ -7,11 +7,11 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import static br.com.scriptping.availability.HostAvailabilityService.*;
 
-/** Dashboard queries share the inventory from the published generation. */
+/** Dashboard queries calculate indicators on demand. */
 @Service
 public class AvailabilityDashboard {
     static final List<Integer> MINUTES=java.util.stream.Stream.concat(AvailabilityPeriod.OPTIONS.stream().map(AvailabilityPeriod::minutes), java.util.stream.Stream.of(480)).toList();
-    private final AvailabilitySnapshotCache cache;
+    private final AvailabilityQueryService queries;
     public record Row(String id,String name,Metrics metrics,String ip,List<Host.Group> groups,
         String status,boolean fresh,boolean collectorHealthy) {}
     public record View(Report report,List<Row> hosts) {}
@@ -22,19 +22,19 @@ public class AvailabilityDashboard {
     record HostView(String name, View view) {}
 
     HostView hostView(int minutes, String hostId, Long from, Long to, Integer bucket) {
-        return cache.hostView(minutes, hostId, from, to, bucket);
+        return queries.hostView(minutes, hostId, from, to, bucket);
     }
 
     static final class GroupRows {
         private static final class Total {
             String name;
-            AvailabilitySnapshot.Observation observation = AvailabilitySnapshot.Observation.EMPTY;
+            AvailabilityCalculation.Observation observation = AvailabilityCalculation.Observation.EMPTY;
             int severity;
         }
 
         private final Map<String, Total> groups = new LinkedHashMap<>();
 
-        void add(Host host, AvailabilitySnapshot.Observation observation, String status) {
+        void add(Host host, AvailabilityCalculation.Observation observation, String status) {
             var memberships = new HashSet<String>();
             for (var group : host.groups()) {
                 if (!memberships.add(group.id())) continue;
@@ -60,15 +60,15 @@ public class AvailabilityDashboard {
             }).toList();
         }
     }
-    public AvailabilityDashboard(AvailabilitySnapshotCache cache) { this.cache=cache; }
-    public Result query(int minutes,String groupId) { return cache.query(minutes, groupId); }
+    public AvailabilityDashboard(AvailabilityQueryService queries) { this.queries=queries; }
+    public Result query(int minutes,String groupId) { return queries.query(minutes, groupId); }
     Result query(int minutes, String groupId, boolean groupTable) {
-        return cache.query(minutes, groupId, groupTable);
+        return queries.query(minutes, groupId, groupTable);
     }
     Result historical(int minutes, String groupId, Long from, Long to, Integer bucket) {
         return historical(minutes, groupId, from, to, bucket, false);
     }
     Result historical(int minutes, String groupId, Long from, Long to, Integer bucket, boolean groupTable) {
-        return cache.historical(minutes, groupId, from, to, bucket, groupTable);
+        return queries.historical(minutes, groupId, from, to, bucket, groupTable);
     }
 }

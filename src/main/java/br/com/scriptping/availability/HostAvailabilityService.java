@@ -5,14 +5,14 @@ import br.com.scriptping.ingestion.PingSample;
 import java.util.*;
 import org.springframework.stereotype.Service;
 
-/** Host reports are read exclusively from the published generation. */
+/** Host reports are calculated on request from retained history. */
 @Service
 public class HostAvailabilityService {
     static final List<Integer> PERIODS = List.of(1, 8, 24, 48);
-    private final AvailabilitySnapshotCache cache;
+    private final AvailabilityQueryService queries;
 
-    public HostAvailabilityService(AvailabilitySnapshotCache cache) {
-        this.cache = cache;
+    public HostAvailabilityService(AvailabilityQueryService queries) {
+        this.queries = queries;
     }
 
     public record Metrics(long healthy, long degraded, long lost, Double technical,
@@ -65,11 +65,11 @@ public class HostAvailabilityService {
 
     public Report reportMinutes(String id, int minutes) {
         AvailabilityPeriod.of(minutes);
-        return cache.host(id, minutes);
+        return queries.host(id, minutes);
     }
 
     public Report report(String id, int hours) {
         if (!PERIODS.contains(hours)) throw new IllegalArgumentException("Período inválido");
-        return cache.host(id, hours*60);
+        return queries.host(id, hours*60);
     }
 }

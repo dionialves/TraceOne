@@ -14,7 +14,7 @@ class HistoricalAvailabilityTests extends MinuteTestSupport {
         drain(1);
         for (var period : AvailabilityPeriod.OPTIONS) {
             var report = queries.viewAt(List.of(host), period.minutes(), now).report();
-            assertThat(report.series()).hasSizeBetween(5, 181);
+            assertThat(report.series()).hasSizeBetween(5, 367);
             assertThat(report.total().technical()).isEqualTo(50d);
             assertThat(report.series().stream().mapToLong(p -> p.metrics().totalPings()).sum()).isEqualTo(2);
             assertThat(report.series().getFirst().from()).isEqualTo(report.from());
@@ -37,7 +37,7 @@ class HistoricalAvailabilityTests extends MinuteTestSupport {
         assertThat(report.total().technical()).isEqualTo(75d);
         assertThat(report.total().latency()).isEqualTo(20d);
         assertThat(report.observedMillis()).isEqualTo(180000L);
-        assertThat(report.series()).hasSize(13);
+        assertThat(report.series()).hasSizeBetween(182,184);
         assertThat(report.series().getFirst().partial()).isTrue();
         assertThat(report.series().getLast().partial()).isTrue();
         assertThat(report.series().stream().filter(p -> p.metrics().total() > 0)).hasSize(2);
@@ -50,7 +50,7 @@ class HistoricalAvailabilityTests extends MinuteTestSupport {
         insert(old, null, "Coletor: SEND_ERROR");
         insert(old + 60000, 15d, null);
         drain(10);
-        jdbc.update("DELETE FROM ping_rollup");
+        jdbc.update("DELETE FROM ping_aggregate WHERE resolution<>60000");
         jdbc.update("UPDATE ping_aggregation_progress SET rollups_ready=FALSE");
         // The fallback is valid even before the first migration transaction finishes.
         assertThat(queries.viewAt(List.of(host), 525600, now).report().total().totalPings()).isEqualTo(2);
@@ -101,12 +101,11 @@ class HistoricalAvailabilityTests extends MinuteTestSupport {
         var year = AvailabilityPeriod.of(525600);
         assertThat(Instant.ofEpochMilli(year.from(leap)).atZone(AvailabilityPeriod.ZONE).toLocalDate())
             .isEqualTo(LocalDate.of(2023,2,28));
-        var monthly = year.intervals(year.from(leap),leap);
-        for (var interval : monthly) if (!interval.partial()) {
+        var twoDays = year.intervals(year.from(leap),leap);
+        for (var interval : twoDays) if (!interval.partial()) {
             var start = Instant.ofEpochMilli(interval.from()).atZone(AvailabilityPeriod.ZONE);
-            assertThat(start.getDayOfMonth()).isEqualTo(1);
             assertThat(start.getHour()).isZero();
-            assertThat(start.plusMonths(1).toInstant().toEpochMilli()).isEqualTo(interval.to());
+            assertThat(start.plusDays(2).toInstant().toEpochMilli()).isEqualTo(interval.to());
         }
         for (int months : List.of(3, 6)) {
             var period = AvailabilityPeriod.of(months * 43200);

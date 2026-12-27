@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agregação • TraceOne</title>
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
+  <th:block th:replace="~{dashboard-components :: resources}"></th:block>
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+</head>
+<body class="availability-dashboard">
+  <aside th:replace="~{shell :: sidebar('availability')}"></aside>
+  <div class="app-workspace">
+    <header th:replace="~{shell :: topbar}"></header>
+    <main class="page-content availability-page" aria-labelledby="aggregation-title">
+      <div class="availability-heading page-action-heading">
+        <div><h1 id="aggregation-title">Agregação</h1></div>
+        <label th:replace="~{dashboard-components :: selector('aggregation')}"></label>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

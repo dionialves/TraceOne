@@ -16,7 +16,12 @@ public class DashboardController {
         return "redirect:/disponibilidade";
     }
 
-    @GetMapping("/disponibilidade")
+    @GetMapping("/dashboard/agregacao")
+    public String aggregation() {
+        return "aggregation-dashboard";
+    }
+
+    @GetMapping({"/dashboard", "/disponibilidade"})
     public String availability(@RequestParam(defaultValue = "") String groupId,
         @RequestParam(defaultValue = "") String hostId, Model model) {
         model.addAttribute("hostView", !hostId.isBlank());

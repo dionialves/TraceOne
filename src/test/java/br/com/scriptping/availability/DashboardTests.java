@@ -63,15 +63,16 @@ class DashboardTests {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("Coleta ICMP","Classificação","Indicadores","Retenção de dados","Avançado",
             "name=\"critical\"","name=\"_csrf\"").doesNotContain("role=\"tablist\"");
-        assertThat(settings.current().values()).hasSize(40);
+        assertThat(settings.current().values()).hasSize(41);
         settings.current().values().keySet().forEach(key ->
             assertThat(html).as(key).containsOnlyOnce("name=\"" + key + "\""));
-        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(41);
+        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(38);
         assertThat(html).contains("icons.svg#help", "Essa consulta não envia um novo ping.");
         assertThat(html).containsOnlyOnce("<footer class=\"zabbix-actions\">")
             .containsOnlyOnce("</svg>Salvar")
             .contains("Cancelar alterações", "name=\"revision\"", "id=\"availability-config\"");
-        assertThat(html).contains("Agregação e publicação",
+        assertThat(html).doesNotContain("name=\"retain2880\"", "name=\"retain5\"", "name=\"retain10\"").contains("armazenados por tempo indeterminado");
+        assertThat(html).contains("Agregação", "Retenção por resolução",
             "Saúde e validade das leituras", "Atualização da página e do mapa", "Consultas e histórico",
             "Armazenamento", "Limpeza", "Atenção ≥", "Normal ≤", "Normal ≥", "/availability-settings.js");
     }
@@ -206,11 +207,29 @@ class DashboardTests {
     }
 
     @Test
+    void dashboardMenuSwitchesBetweenAvailabilityAndAggregation() throws Exception {
+        String availability = mvc.perform(get("/dashboard"))
+            .andExpect(status().isOk()).andExpect(view().name("availability"))
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(availability).contains("href=\"/dashboard\" title=\"Dashboard\"",
+            "id=\"dashboard-selector\"", "value=\"/dashboard\" selected=\"selected\"",
+            "value=\"/dashboard/agregacao\">Agregação", "id=\"collection-state\"");
+
+        String aggregation = mvc.perform(get("/dashboard/agregacao"))
+            .andExpect(status().isOk()).andExpect(view().name("aggregation-dashboard"))
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(aggregation).contains("href=\"/dashboard\" title=\"Dashboard\"",
+            "id=\"dashboard-selector\"", "value=\"/dashboard/agregacao\" selected=\"selected\"",
+            "value=\"/dashboard\">Disponibilidade", "id=\"aggregation-title\">Agregação")
+            .doesNotContain("id=\"collection-state\"", "id=\"availability-chart\"");
+    }
+
+    @Test
     void removedPagesAreNotAccessibleAndHomeOpensAvailability() throws Exception {
         mvc.perform(get("/configuracao/hosts")).andExpect(status().isOk());
         mvc.perform(get("/")).andExpect(status().is3xxRedirection())
             .andExpect(redirectedUrl("/disponibilidade"));
-        for (String path : java.util.List.of("/hosts", "/grupos", "/hosts/details", "/dashboard")) {
+        for (String path : java.util.List.of("/hosts", "/grupos", "/hosts/details")) {
             mvc.perform(get(path)).andExpect(status().isNotFound());
             mvc.perform(get(path).header("HX-Request", "true")).andExpect(status().isNotFound());
         }
@@ -227,7 +246,6 @@ class DashboardTests {
         insertSample(first, 10d, null);
         insertSample(second, null, "Tempo esgotado");
         aggregation.aggregate();
-        cache.refresh();
         for (int minutes : AvailabilityDashboard.MINUTES) {
             mvc.perform(get("/api/availability").param("minutes", String.valueOf(minutes)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.view.hosts.length()").value(2))
@@ -263,47 +281,23 @@ class DashboardTests {
         insertSample(h, 10d, null);
         insertSample(h, null, "Tempo esgotado");
         aggregation.aggregate();
-        cache.refresh();
         var result = availabilityDashboard.query(5, "");
-        var summaries = jdbc.queryForMap("SELECT SUM(total_pings) AS total, SUM(lost) AS lost, SUM(latency_sum) AS latency FROM ping_minute WHERE host_id='test'");
+        var summaries = jdbc.queryForMap("SELECT SUM(total_pings) AS total, SUM(lost) AS lost, SUM(latency_sum) AS latency FROM ping_aggregate WHERE resolution=60000 AND host_id='test'");
         assertThat(((Number)summaries.get("total")).longValue()).isEqualTo(2);
         assertThat(((Number)summaries.get("lost")).longValue()).isEqualTo(1);
         assertThat(((Number)summaries.get("latency")).doubleValue()).isEqualTo(10d);
     }
 
-    @Autowired
-    AvailabilitySnapshotCache cache;
-
-    @Autowired
-    AvailabilitySnapshotRepository snapshots;
-
     @Test
-    void failedSnapshotReplacementRollsBackDeletionAndRetainsPublishedVersion() {
-        var h=new Host("rollback-host", "Rollback", "127.0.0.4", java.util.List.of());
+    void queriesSeeNewlyAggregatedDataWithoutPublication() {
+        var h=new Host("direct-query", "Direct", "127.0.0.4", java.util.List.of());
         org.mockito.Mockito.when(monitor.hosts()).thenReturn(java.util.List.of(h));
         insertSample(h,10d,null);
         aggregation.aggregate();
-        cache.refresh();
-        var previous=snapshots.load();
-        assertThat(previous).isNotNull();
-        var invalid=new AvailabilitySnapshot(previous.format(), "invalid", -1, previous.to(),
-            previous.load(), previous.hosts(), previous.periods());
-        var payload=snapshots.encode(invalid);
+        assertThat(availabilityDashboard.query(5,"").view().report().total().loss()).isZero();
         insertSample(h,null,"Tempo esgotado");
-        aggregation.aggregate(); // New changes must survive a failed publication transaction.
-        long changes=jdbc.queryForObject("SELECT COUNT(*) FROM availability_change",Long.class);
-        long floor=jdbc.queryForObject("SELECT floor_revision FROM availability_change_state WHERE id=1",Long.class);
-        jdbc.execute("ALTER TABLE availability_snapshot ADD CONSTRAINT snapshot_positive_time CHECK (built_at>=0)");
-        try {
-            org.assertj.core.api.Assertions.assertThatThrownBy(() -> snapshots.save(invalid,payload))
-                .isInstanceOf(org.springframework.dao.DataAccessException.class);
-            assertThat(snapshots.load().version()).isEqualTo(previous.version());
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM availability_change",Long.class)).isEqualTo(changes);
-            assertThat(jdbc.queryForObject("SELECT floor_revision FROM availability_change_state WHERE id=1",Long.class)).isEqualTo(floor);
-            assertThat(availabilityDashboard.query(5, "").view().hosts().getFirst().id()).isEqualTo(h.id());
-        } finally {
-            jdbc.execute("ALTER TABLE availability_snapshot DROP CONSTRAINT snapshot_positive_time");
-        }
+        aggregation.aggregate();
+        assertThat(availabilityDashboard.query(5,"").view().report().total().loss()).isEqualTo(50);
     }
 
     private void insertSample(Host host, Double latency, String error) {

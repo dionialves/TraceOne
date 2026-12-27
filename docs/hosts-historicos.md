@@ -16,13 +16,11 @@ inventário. A seleção é mantida para permitir retomar a coleta se o mesmo ID
 Não é necessário apagar registros nem executar SQL. Após instalar a nova versão,
 a reconciliação consulta o Zabbix a cada 60 segundos (primeira tentativa após 60
 segundos) e corrige também os hosts que ficaram ativos por importações antigas.
-A ação de sincronizar permite antecipar essa consulta. A publicação seguinte dos
-indicadores, normalmente em até mais 60 segundos, atualiza a lista no dashboard.
+A ação de sincronizar permite antecipar essa consulta. A consulta seguinte do dashboard utiliza o inventário atualizado.
 
 Hosts já retirados do inventário ativo voltam a contribuir para os indicadores a
 partir do catálogo persistido de importados e das medições ainda armazenadas.
-Snapshots antigos são aceitos e reconstruídos na publicação seguinte. O catálogo
-e o estado ativo são preservados no novo snapshot para restauração após reinício.
+O catálogo persistido de hosts e o histórico agregado são consultados diretamente após reinício.
 
 Essa recuperação depende dos registros e das medições existentes: dados que já
 foram apagados não são recriados. Não há alteração na política de retenção. Não

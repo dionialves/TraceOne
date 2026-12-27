@@ -3,7 +3,7 @@ package br.com.scriptping.availability;
 import java.util.*;
 import org.springframework.stereotype.Component;
 import org.springframework.beans.factory.annotation.Autowired;
-import static br.com.scriptping.availability.AvailabilitySnapshot.Observation;
+import static br.com.scriptping.availability.AvailabilityCalculation.Observation;
 import static br.com.scriptping.availability.AvailabilitySettings.Values;
 
 @Component

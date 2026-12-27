@@ -20,8 +20,8 @@ public record AvailabilityPeriod(int minutes, String label, int bucketMinutes, i
         new AvailabilityPeriod(43200, "Últimos 30 dias", 720, 0),
         new AvailabilityPeriod(129600, "Últimos 3 meses", 1440, 3),
         new AvailabilityPeriod(259200, "Últimos 6 meses", 2880, 6),
-        new AvailabilityPeriod(525600, "Último 1 ano", 0, 12),
-        new AvailabilityPeriod(1051200, "Últimos 2 anos", 0, 24));
+        new AvailabilityPeriod(525600, "Último 1 ano", 2880, 12),
+        new AvailabilityPeriod(1051200, "Últimos 2 anos", 2880, 24));
 
     public static AvailabilityPeriod of(int minutes) {
         // Preserve existing host-detail links that use the former eight-hour period.

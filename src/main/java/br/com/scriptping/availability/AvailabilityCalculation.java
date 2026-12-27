@@ -4,18 +4,18 @@ import br.com.scriptping.zabbix.Host;
 import java.util.*;
 import static br.com.scriptping.availability.HostAvailabilityService.*;
 
-/** Immutable, durable generation. Raw sums preserve weighting for every host selection. */
-public record AvailabilitySnapshot(int format, String version, long builtAt, long to,
+/** Request-local calculation; never cached or persisted. Raw sums preserve weighting. */
+public record AvailabilityCalculation(int format, String version, long builtAt, long to,
     IndicatorLoadStatus load, List<Host> hosts, Map<Integer, PeriodData> periods, Set<String> activeHostIds) {
     public static final int FORMAT = 3;
 
-    public AvailabilitySnapshot {
+    public AvailabilityCalculation {
         activeHostIds = activeHostIds == null ? hosts.stream().map(Host::id).collect(java.util.stream.Collectors.toUnmodifiableSet()) : Set.copyOf(activeHostIds);
         hosts = List.copyOf(hosts);
         periods = Map.copyOf(periods);
     }
 
-    public AvailabilitySnapshot(int format, String version, long builtAt, long to,
+    public AvailabilityCalculation(int format, String version, long builtAt, long to,
         IndicatorLoadStatus load, List<Host> hosts, Map<Integer, PeriodData> periods) {
         this(format, version, builtAt, to, load, hosts, periods, null);
     }
@@ -89,7 +89,7 @@ public record AvailabilitySnapshot(int format, String version, long builtAt, lon
         long observed = participants == 0 ? 0 : total.validMinutes*60_000L/participants;
         var report = new Report(period.from, to, option.bucketMinutes()*60_000L, policy==null ? total.metrics() : total.metrics().rated(policy.rate(Arrays.asList(points))),
             List.copyOf(series), version+":"+minutes+":"+selection.stream().map(Host::id).sorted().toList(),
-            load.evaluatedAt(), total.lastSampleAt, retainedFrom, load, option.grouping(), observed);
+            load.evaluatedAt(), total.lastSampleAt, retainedFrom, load, PacketLossAnalysisService.grouping(option,period.intervals()), observed);
         return new AvailabilityDashboard.View(report, List.copyOf(rows));
     }
 }

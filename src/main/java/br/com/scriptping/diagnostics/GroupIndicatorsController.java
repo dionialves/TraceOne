@@ -9,16 +9,16 @@ import org.springframework.web.bind.annotation.*;
 
 @RestController
 public class GroupIndicatorsController {
-    private final AvailabilitySnapshotCache cache;
+    private final AvailabilityQueryService queries;
     private final ZabbixService inventory;
     private final ZabbixClient zabbix;
     private final int criticalSeverity;
     private final int warningSeverity;
 
-    public GroupIndicatorsController(AvailabilitySnapshotCache cache, ZabbixService inventory, ZabbixClient zabbix,
+    public GroupIndicatorsController(AvailabilityQueryService queries, ZabbixService inventory, ZabbixClient zabbix,
         @Value("${diagnostics.groups.incident-critical-severity:4}") int criticalSeverity,
         @Value("${diagnostics.groups.incident-warning-severity:2}") int warningSeverity) {
-        this.cache = cache;
+        this.queries = queries;
         this.inventory = inventory;
         this.zabbix = zabbix;
         this.criticalSeverity = criticalSeverity;
@@ -37,7 +37,7 @@ public class GroupIndicatorsController {
         try { AvailabilityPeriod.of(minutes); }
         catch (IllegalArgumentException e) { throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "Período inválido"); }
         var hosts = List.copyOf(inventory.hosts());
-        var totals = cache.groupTotals(minutes, hosts);
+        var totals = queries.groupTotals(minutes, hosts);
         Map<String, List<ZabbixClient.Incident>> incidents = Map.of();
         boolean known = true;
         try { incidents = zabbix.activeIncidents(hosts.stream().map(Host::id).toList()); }

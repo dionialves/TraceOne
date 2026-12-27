@@ -89,5 +89,5 @@ abstract class MinuteTestSupport {
         long boundary=boundary();
         do {summaries.aggregate(boundary,pageSize,now);} while(summaries.progress().cursor()<boundary);
     }
-    long count(String column) {return jdbc.queryForObject("SELECT COALESCE(SUM("+column+"),0) FROM ping_minute",Long.class);}
+    long count(String column) {return jdbc.queryForObject("SELECT COALESCE(SUM("+column+"),0) FROM ping_aggregate WHERE resolution=60000",Long.class);}
 }

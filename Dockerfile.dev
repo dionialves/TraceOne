@@ -1,0 +1,24 @@
+# syntax=docker/dockerfile:1
+FROM maven:3.9-eclipse-temurin-21
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 routiva \
+    && useradd --uid 10001 --gid routiva --create-home routiva \
+    && mkdir -p /app /build /home/routiva/.m2 /run/routiva /var/log/routiva /var/lib/routiva \
+    && chown -R routiva:routiva /app /build /home/routiva/.m2 /run/routiva /var/log/routiva /var/lib/routiva
+
+COPY deploy/dev/watch.py /usr/local/bin/traceone-dev-watch.py
+
+ENV HOME=/home/routiva \
+    MAVEN_CONFIG=/home/routiva/.m2 \
+    PYTHONUNBUFFERED=1
+WORKDIR /app
+USER routiva
+EXPOSE 8080
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=5m --retries=3 \
+    CMD curl --fail --silent http://127.0.0.1:8080/actuator/health > /dev/null || exit 1
+
+ENTRYPOINT ["python3", "/usr/local/bin/traceone-dev-watch.py"]

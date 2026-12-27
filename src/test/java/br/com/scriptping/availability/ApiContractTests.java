@@ -22,7 +22,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** HTTP contracts: validation, authorization, payload and failure responses; no markup assertions. */
 class ApiContractTests {
     private final ZabbixService monitor = mock(ZabbixService.class);
-    private final AvailabilitySnapshotCache cache = mock(AvailabilitySnapshotCache.class);
+    private final AvailabilityQueryService cache = mock(AvailabilityQueryService.class);
     private final ZabbixClient client = mock(ZabbixClient.class);
     private final ZabbixSettings settings = mock(ZabbixSettings.class);
     private final Host host = new Host("h", "Router", "10.0.0.1", List.of());

@@ -4,7 +4,7 @@
 
 Routiva usa Java 21, Spring Boot 3.5.7, JDBC e PostgreSQL (H2 nos testes). `ZabbixService` carrega hosts e grupos pelo `ZabbixClient`; não há cadastro local independente. Antes desta implementação, `tick()` criava uma tarefa Java e um subprocesso `ping` para cada tentativa. Um conjunto `running` impedia sobreposição por host, e o semáforo incluía espera pelo banco. O intervalo efetivo aumentava quando timeout superava a cadência.
 
-O app recebe os lotes e grava pings brutos em `ping_sample` junto ao recibo da entrega. O ACK depende somente desse commit. A agregação agendada lê os pings em páginas e atualiza `ping_minute`, resumos de hora/dia e alterações incrementais do painel. Os gráficos continuam consultando os resumos.
+O app recebe os lotes e grava pings brutos em `ping_sample` junto ao recibo da entrega. O ACK depende somente desse commit. A agregação agendada lê os pings em páginas e atualiza `ping_aggregate` na resolução de um minuto e compacta sequencialmente os níveis vencidos. Os gráficos continuam consultando os resumos.
 
 O novo fluxo é inventário Java → gRPC → heap de agendamento Go → fila de envio → socket ICMP → recepção independente → resultados → lotes limitados → stream gRPC → consumidor Java → transação JDBC → ACK. O Go usa SQLite local para a fila de entrega; não acessa o PostgreSQL do app. `PingProbe` mantém somente o tipo de resultado legado e um adaptador que informa erro de coleta; não executa testes ICMP.
 

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Serviços • TraceOne</title><link rel="icon" href="/favicon.svg">
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <th:block th:replace="~{design-system :: actions}"></th:block>
+  <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+  <script src="/services.js?v=8" defer></script>
+</head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('services')}"></aside>
+<div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
+<main class="page-content availability-page">
+  <div class="page-heading"><p class="eyebrow">CONFIGURAÇÃO</p><h1>Serviços</h1></div>
+  <section class="card">
+    <div th:replace="~{design-system :: tableHeading('services-title', 'Serviços', 'settings', 'service-rows')}"></div>
+    <div th:replace="~{design-system :: dataTable('Serviços do sistema', ~{services :: serviceRows})}"></div>
+    <nav th:replace="~{design-system :: tablePagination('Paginação dos serviços', 'services-pagination', 'registros', 'service-rows', 10)}"></nav>
+  </section>
+</main></div>
+<th:block th:remove="all">
+<th:block th:fragment="serviceRows">
+  <thead><tr><th scope="col">Serviço</th><th scope="col">Situação</th><th scope="col">Última execução</th></tr></thead>
+  <tbody id="service-rows"><tr>
+    <td><a class="system-table-link" id="open-aggregation-service" href="/configuracao/servicos/agregacao">Agregação de registros de Ping</a></td>
+    <td id="service-state">Carregando…</td><td id="service-last">—</td>
+  </tr></tbody>
+</th:block>
+</th:block>
+</body>
+</html>

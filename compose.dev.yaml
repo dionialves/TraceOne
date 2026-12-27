@@ -1,0 +1,15 @@
+# Use together with compose.yaml. Only the app service changes.
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    image: routiva:dev
+    init: true
+    volumes:
+      # Mount the directory (rather than individual files) to support atomic IDE saves.
+      - .:/workspace/source:ro
+      - dev_maven_cache:/home/routiva/.m2
+
+volumes:
+  dev_maven_cache:

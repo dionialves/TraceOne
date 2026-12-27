@@ -1,6 +1,6 @@
 package br.com.scriptping.availability;
 
-/** Coverage of a published snapshot, not a guarantee that the collector produced every ping. */
+/** Coverage of the consolidated history, not a guarantee that the collector produced every ping. */
 public record IndicatorLoadStatus(String phase, Long loadedFrom, Long evaluatedAt,
     long targetFrom, long liveCursor, long committedBoundary) {
     public boolean complete() { return "COMPLETE".equals(phase); }

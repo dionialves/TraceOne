@@ -16,8 +16,8 @@ class MinuteAggregationTests extends MinuteTestSupport {
         long boundary = boundary();
         drain(1);
         assertThat(summaries.progress().rawCursor()).isEqualTo(boundary);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute", Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_rollup", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution=60000", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution<>60000", Long.class)).isZero();
         retention.cleanup(Long.MAX_VALUE);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample", Long.class)).isZero();
     }
@@ -32,7 +32,7 @@ class MinuteAggregationTests extends MinuteTestSupport {
         assertThat(count("degraded")).isEqualTo(1);
         assertThat(count("lost")).isEqualTo(1);
         assertThat(count("errors")).isEqualTo(1);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute",Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution=60000",Long.class)).isEqualTo(1);
         var m=summaries.totals(end-60000,end,List.of(host)).values().iterator().next().metrics();
         assertThat(m.latency()).isEqualTo(70d/3);
         assertThat(m.totalPings()).isEqualTo(5);
@@ -48,7 +48,7 @@ class MinuteAggregationTests extends MinuteTestSupport {
         startAggregation();
         drain(7);
         assertThat(count("total_pings")).isEqualTo(360);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute",Long.class)).isEqualTo(360);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution=60000",Long.class)).isEqualTo(360);
         assertThat(summaries.progress().cursor()).isEqualTo(b);
         assertThat(summaries.progress().completeThrough()).isEqualTo(end);
         insert(end-360*60000L+1000,null,"Sem resposta ICMP"); // Late arrival updates the oldest minute.
@@ -61,7 +61,7 @@ class MinuteAggregationTests extends MinuteTestSupport {
         jdbc.execute("ALTER TABLE ping_aggregation_progress ADD CONSTRAINT fail_progress CHECK(cursor_id=0)");
         assertThatThrownBy(()->summaries.aggregate(b,10,now)).isInstanceOf(RuntimeException.class);
         assertThat(count("total_pings")).isZero();assertThat(summaries.progress().cursor()).isZero();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_rollup", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution<>60000", Long.class)).isZero();
         assertThat(summaries.historyReady()).isFalse();
         jdbc.execute("ALTER TABLE ping_aggregation_progress DROP CONSTRAINT fail_progress");
         drain(10);drain(10);
@@ -192,7 +192,6 @@ class MinuteAggregationTests extends MinuteTestSupport {
         assertThatThrownBy(()->summaries.aggregate(boundary(),1,now)).isInstanceOf(RuntimeException.class);
         assertThat(count("total_pings")).isEqualTo(1);
         assertThat(count("lost")).isZero();
-        assertThat(jdbc.queryForObject("SELECT COALESCE(SUM(lost),0) FROM availability_change",Long.class)).isZero();
         jdbc.execute("ALTER TABLE ping_aggregation_progress DROP CONSTRAINT fail_update");
         drain(1);drain(1);
         assertThat(count("total_pings")).isEqualTo(2);assertThat(count("lost")).isEqualTo(1);
@@ -212,8 +211,6 @@ class MinuteAggregationTests extends MinuteTestSupport {
         jdbc.update("INSERT INTO collector_batch(collector_id,batch_id,committed_at) VALUES ('collector',1,?)",now);
         jdbc.update("INSERT INTO zabbix_settings VALUES (1,'saved-settings')");
         var progress=summaries.progress();
-        long pendingChanges=jdbc.queryForObject("SELECT COUNT(*) FROM availability_change",Long.class);
-        long acknowledged=jdbc.queryForObject("SELECT floor_revision FROM availability_change_state WHERE id=1",Long.class);
         var schema=new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.ClassPathResource("schema.sql"));
         schema.execute(ds);schema.execute(ds);
         for(String name:List.of("analytics_checkpoint_part","analytics_checkpoint","analytics_checkpoint_block","analytics_checkpoint_guard","host_latency_policy")) {
@@ -221,8 +218,6 @@ class MinuteAggregationTests extends MinuteTestSupport {
         }
         assertThat(count("total_pings")).isEqualTo(1);
         assertThat(summaries.progress()).isEqualTo(progress);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM availability_change",Long.class)).isEqualTo(pendingChanges);
-        assertThat(jdbc.queryForObject("SELECT floor_revision FROM availability_change_state WHERE id=1",Long.class)).isEqualTo(acknowledged);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample",Long.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM collector_batch",Long.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT payload FROM zabbix_settings WHERE id=1",String.class)).isEqualTo("saved-settings");

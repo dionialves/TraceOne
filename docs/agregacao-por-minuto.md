@@ -4,9 +4,9 @@
 
 ## Fluxo
 
-O app grava os pings recebidos do coletor em `ping_sample`. A aplicação não mantém histórico bruto em memória. Um processo agendado agrega novos IDs no PostgreSQL a cada 60 segundos e grava `ping_minute`. As requisições calculam somente o período e grupo solicitados a partir dessa tabela e das consolidações auxiliares de hora/dia em `ping_rollup`. Não existe cache de indicadores nem recuperação por checkpoint.
+O app grava os pings recebidos do coletor em `ping_sample`. A aplicação não mantém histórico bruto em memória. Um processo agendado agrega novos IDs no PostgreSQL a cada 60 segundos e grava `ping_aggregate` com resolução de 60000 ms. As requisições calculam somente o período e grupo solicitados a partir das resoluções ativas de 1, 2 e 5 minutos e do histórico legado dessa tabela. Não existe cache de indicadores nem recuperação por checkpoint.
 
-Cada resumo é identificado por `(host_id, target, minute_at)`. O minuto é UTC, definido pelo horário da medição, em intervalo semiaberto `[início, início + 60000)`. Contém `total_pings`, `healthy`, `degraded`, `lost`, `errors`, `latency_sum` e `last_sample_at`. Respostas acima do `latency_limit` da própria amostra são degradadas. Timeout e erro ICMP contam como perda; erros internos ficam separados. Total bruto = saudáveis + degradados + perdas + erros. O denominador dos percentuais exclui erros internos.
+Cada resumo é identificado por `(host_id, target, resolution, bucket_at)`. O minuto é UTC, definido pelo horário da medição, em intervalo semiaberto `[início, início + 60000)`. Contém `total_pings`, `healthy`, `degraded`, `lost`, `errors`, `latency_sum` e `last_sample_at`. Respostas acima do `latency_limit` da própria amostra são degradadas. Timeout e erro ICMP contam como perda; erros internos ficam separados. Total bruto = saudáveis + degradados + perdas + erros. O denominador dos percentuais exclui erros internos.
 
 Média = soma das latências / quantidade de respostas. Nunca se faz média simples das médias de minutos ou de hosts. Disponibilidade técnica = 100 × respostas / tentativas válidas; operacional = 100 × saudáveis / tentativas válidas. Grupos somam as contagens e somas antes de calcular as médias e percentuais.
 
@@ -35,9 +35,9 @@ O status de coleta considera a última medição nos resumos recentes, com toler
 
 ## Retenção e migração
 
-O esquema cria `ping_minute` e `ping_aggregation_progress` automaticamente. Na primeira execução o cursor começa em zero e agrega todos os pings ainda disponíveis no banco, em lotes. Não precisa de backfill manual. Dados brutos já excluídos não podem ser recuperados de checkpoints antigos por esta implementação.
+O esquema cria `ping_aggregate` e `ping_aggregation_progress` automaticamente. Na primeira execução o cursor começa em zero e agrega todos os pings ainda disponíveis no banco, em lotes. Não precisa de backfill manual. Dados brutos já excluídos não podem ser recuperados de checkpoints antigos por esta implementação.
 
-A limpeza respeita a retenção configurada em minutos quando a retenção está ativa, mas só apaga pings cujo ID já foi processado. Isso protege atrasos de seis horas ou mais. Uma parada prolongada da agregação pode aumentar o uso de disco; monitore os eventos de falha e o cursor. Os resumos por minuto e as consolidações por hora/dia não expiram. O limite de retenção das amostras brutas não limita as consultas históricas. Os IDs permanecem monotônicos mesmo quando todos os pings já processados foram limpos.
+A limpeza respeita a retenção configurada em minutos quando a retenção está ativa, mas só apaga pings cujo ID já foi processado. Isso protege atrasos de seis horas ou mais. Uma parada prolongada da agregação pode aumentar o uso de disco; monitore os eventos de falha e o cursor. Os resumos por minuto e as consolidações vencem conforme a idade original: cada nível anterior à resolução final alimenta somente o próximo, marca a origem atomicamente para exclusão e a limpeza remove os registros marcados em lotes. A resolução de 5 minutos é o destino final permanente e não expira; histórico legado mais grosso continua disponível sem novas promoções. O limite de retenção das amostras brutas não limita as consultas históricas. Os IDs permanecem monotônicos mesmo quando todos os pings já processados foram limpos.
 
 Na inicialização, `schema.sql` exclui automaticamente as cinco tabelas aposentadas: `analytics_checkpoint_part`, `analytics_checkpoint`, `analytics_checkpoint_block`, `analytics_checkpoint_guard` e `host_latency_policy`. A exclusão usa `IF EXISTS`, na ordem das dependências e sem `CASCADE`; pode ser repetida sem afetar as seis tabelas ativas. Os checkpoints antigos e limites por host são excluídos definitivamente. O limite atual permanece em cada amostra (`ping_sample.latency_limit`).
 
@@ -45,7 +45,7 @@ Na implantação, execute apenas uma versão da aplicação por banco. Não mant
 
 ## Configuração
 
-Configure a frequência e o tamanho dos lotes em Configuração → Disponibilidade → Indicadores.
+Configure a ativação, a frequência, o limite de registros de origem por transação e o atraso inicial em Configuração → Serviços → Agregação de registros de Ping. A retenção continua em Disponibilidade. Desativar impede novos ciclos e interrompe o ciclo atual entre transações, sem cancelar a ingestão ou a limpeza já autorizada pelo cursor. O histórico operacional conserva os últimos 1.000 ciclos em `ping_aggregation_execution` e as respectivas etapas em `ping_aggregation_execution_stage`. Clique na data de início do ciclo no histórico de execuções para abrir o modal de resumo e etapas do ciclo. Cada etapa registra início, término, status e contagens de origem e destino confirmadas após as transações. O limite vale também para todos os níveis históricos que alimentam uma resolução seguinte. O cursor parcial em `ping_history_promotion` permite retomar sem duplicar contribuições; o destino parcial permanece invisível até a publicação do corte completo. Os registros de destino contabilizam criações e atualizações por lote, não chaves únicas no ciclo; lotes históricos sem registros de origem não entram na contagem de processamento. A última etapa agrega de 2 para 5 minutos; os resumos de 5 minutos são armazenados por tempo indeterminado. Ciclos anteriores à implantação não têm detalhes de etapa. Não armazena os logs técnicos nem os indicadores de disponibilidade.
 
 ## Operação
 
@@ -54,13 +54,13 @@ docker compose logs --tail=100 app
 docker compose exec -T app tail -n 30 /var/log/routiva/indicators.log
 ```
 
-Eventos: `MINUTE_BATCH_COMMITTED` (cursor, limite, quantidade de pings e resumos), `MINUTE_AGGREGATION_COMPLETED` (duração do ciclo) e `MINUTE_AGGREGATION_FAILED` (retentativa no próximo ciclo). O cursor é durável por lote, mesmo se um ciclo longo for interrompido.
+Eventos: `MINUTE_BATCH_COMMITTED` (cursor, limite, quantidade de pings e resumos), `MINUTE_AGGREGATION_COMPLETED` (duração do ciclo) `MINUTE_AGGREGATION_STOPPED` (serviço desativado durante o ciclo) e `MINUTE_AGGREGATION_FAILED` (retentativa no próximo ciclo). O cursor é durável por lote, mesmo se um ciclo longo for interrompido.
 
 Para consultar a posição, no PostgreSQL:
 
 ```sql
 SELECT * FROM ping_aggregation_progress;
-SELECT count(*) AS summaries, min(minute_at), max(minute_at) FROM ping_minute;
+SELECT resolution, count(*) AS summaries, min(bucket_at), max(bucket_at) FROM ping_aggregate GROUP BY resolution ORDER BY resolution;
 ```
 
 Consultas não utilizam `ping_sample` nem checkpoints. Cache permanece desabilitado para medir primeiro o custo real das consultas agregadas.
@@ -98,6 +98,6 @@ Cada teste cria e remove seu próprio esquema. Cobertura: lotes no mesmo minuto,
 
 Meses/anos são subtraídos no calendário de `America/Sao_Paulo`, com semanas iniciadas na segunda-feira. Dias e meses do gráfico começam à meia-noite nesse fuso. Os extremos são recortados ao período pedido e marcados como parciais; uma janela anual pode conter 13 pontos. Intervalos sem tentativas válidas permanecem sem dados. A chave `minutes` das URLs permanece compatível; para períodos de meses/anos, seu valor identifica uma opção, não uma duração fixa em minutos.
 
-`ping_rollup` mantém contagens e somas por host/IP em horas e dias UTC. As consultas combinam dias completos, horas completas e minutos nas bordas, sem sobreposição. O primeiro ciclo após a atualização preenche essas consolidações a partir dos minutos existentes, dentro da transação de agregação; pode demorar em bases grandes. O indicador `rollups_ready` só é confirmado com o backfill concluído. Antes disso, as consultas usam os minutos. Reinícios não refazem o backfill já confirmado. Novas contribuições, inclusive atrasadas, atualizam minutos e consolidações na mesma transação. Nenhum resumo por minuto é descartado.
+As três resoluções ativas e respectivas retenções estão descritas em [Dashboard de disponibilidade](dashboard-disponibilidade.md). A inicialização migra as duas tabelas legadas para `ping_aggregate`, sem alterar o cursor nem as marcas de retenção. O agendador consolida somente os níveis vencidos. Após a migração, a limpeza remove resumos vencidos conforme as retenções vigentes; a consulta usa blocos completos sem sobreposição.
 
 `observedMillis` representa a média de minutos com tentativas válidas por host selecionado. As durações dos detalhes dos cartões são estimativas calculadas sobre essa cobertura, e não sobre toda a duração de um ponto semanal/mensal. Os percentuais continuam ponderados pela quantidade de pings. A indicação de início do histórico é baseada no primeiro resumo disponível dos hosts selecionados, não em um corte artificial de 48 horas.

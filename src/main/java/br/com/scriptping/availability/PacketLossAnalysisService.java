@@ -10,10 +10,10 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.stereotype.Service;
-import static br.com.scriptping.availability.AvailabilitySnapshot.*;
+import static br.com.scriptping.availability.AvailabilityCalculation.*;
 import static br.com.scriptping.availability.HostAvailabilityService.*;
 
-/** Builds the published indicators and evaluates custom historical windows. */
+/** Computes the requested indicators from a consistent read of the retained history. */
 @Service
 public class PacketLossAnalysisService {
     private final MinuteAggregationService store;
@@ -37,48 +37,14 @@ public class PacketLossAnalysisService {
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
-    public AvailabilitySnapshot build(List<Host> hosts) {
-        return buildAt(hosts, AvailabilityDashboard.MINUTES, System.currentTimeMillis());
+    public AvailabilityCalculation calculate(List<Host> hosts, int minutes) {
+        if (store.progress().completeThrough()==0) return null;
+        return buildAt(hosts, List.of(minutes), System.currentTimeMillis());
     }
 
-    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
-    public AvailabilitySnapshot advance(List<Host> hosts, AvailabilitySnapshot previous) {
-        return advanceAt(hosts, previous, System.currentTimeMillis());
-    }
+    long completeThrough() { return store.progress().completeThrough(); }
 
-    AvailabilitySnapshot advanceAt(List<Host> hosts, AvailabilitySnapshot previous, long now) {
-        hosts=hosts.stream().map(h -> new Host(h.id(),h.name(),h.ip(),List.copyOf(h.groups()),h.acknowledgedIcmpProblem())).toList();
-        var log=org.slf4j.LoggerFactory.getLogger("routiva.indicators");
-        var progress=store.progress();
-        if (progress.processedAt()==null || progress.completeThrough()==0) return null;
-        if (previous==null || previous.to()>progress.completeThrough()
-            || previous.load().liveCursor()>progress.cursor()
-            || !previous.periods().keySet().containsAll(AvailabilityDashboard.MINUTES)) {
-            log.info("event=AVAILABILITY_REBUILD reason=missing_or_incompatible_checkpoint hosts={}",hosts.size());
-            return buildAt(hosts,AvailabilityDashboard.MINUTES,now);
-        }
-        var changes=store.changesSince(previous.load().liveCursor(),progress.cursor());
-        if (previous.load().liveCursor()<changes.floor() || changes.truncated()) {
-            log.info("event=AVAILABILITY_REBUILD reason=journal_gap_or_replay_limit cursor={} floor={}",previous.load().liveCursor(),changes.floor());
-            return buildAt(hosts,AvailabilityDashboard.MINUTES,now);
-        }
-        var old=new HashMap<String,Host>();
-        previous.hosts().forEach(h -> old.put(h.id(),h));
-        var added=hosts.stream().filter(h -> !old.containsKey(h.id()) || !Objects.equals(old.get(h.id()).ip(),h.ip())).toList();
-        var seed=added.isEmpty()?null:buildAt(added,AvailabilityDashboard.MINUTES,now);
-        var update=new AvailabilityIncrementalUpdate(store,hosts,changes.changes(),this::status,freshness(),policy);
-        try {
-            var next=update.apply(previous,seed,progress,now);
-            log.info("event=AVAILABILITY_INCREMENTAL from_revision={} to_revision={} changes={} new_hosts={} range_reads={} reused_points={}",
-                previous.load().liveCursor(),progress.cursor(),changes.changes().size(),added.size(),update.rangeReads(),update.reusedPoints());
-            return next;
-        } catch (AvailabilityIncrementalUpdate.InvalidState e) {
-            log.warn("event=AVAILABILITY_REBUILD reason=inconsistent_counters");
-            return buildAt(hosts,AvailabilityDashboard.MINUTES,now);
-        }
-    }
-
-    AvailabilitySnapshot buildAt(List<Host> hosts, List<Integer> minutes, long now) {
+    AvailabilityCalculation buildAt(List<Host> hosts, List<Integer> minutes, long now) {
         hosts = hosts.stream().map(h -> new Host(h.id(), h.name(), h.ip(), List.copyOf(h.groups()), h.acknowledgedIcmpProblem())).toList();
         var progress=store.progress();
         long reference=progress.completeThrough()>0 ? progress.completeThrough() : Math.floorDiv(now,60000)*60000;
@@ -93,9 +59,10 @@ public class PacketLossAnalysisService {
         for (int size : minutes) {
             var option=AvailabilityPeriod.of(size);
             long from=option.from(reference);
-            var intervals=policy.split(option.intervals(from, reference));
+            var intervals=store.availableIntervals(policy.split(option.intervals(from, reference)));
+            if (!intervals.isEmpty()) from=intervals.getFirst().from();
             var observations=new HashMap<Key, Observation[]>();
-            for (var bucket : store.historicalBuckets(intervals, hosts, accelerated)) {
+            store.visitHistoricalBuckets(intervals, hosts, accelerated, bucket -> {
                 var s=bucket.summary();
                 var points=observations.computeIfAbsent(s.key(), k -> {
                     var values=new Observation[intervals.size()];
@@ -104,7 +71,7 @@ public class PacketLossAnalysisService {
                 });
                 points[bucket.index()]=points[bucket.index()].plus(new Observation(s.healthy(), s.degraded(),
                     s.lost(), s.errors(), s.sum(), s.last(), bucket.validHostMinutes()));
-            }
+            });
             var data=new HashMap<String, HostPeriod>();
             for (var host : hosts) {
                 var key=new Key(host.id(), host.ip());
@@ -121,7 +88,7 @@ public class PacketLossAnalysisService {
             }
             periods.put(size, new PeriodData(from, intervals, data));
         }
-        return new AvailabilitySnapshot(AvailabilitySnapshot.FORMAT, UUID.randomUUID().toString(), now,
+        return new AvailabilityCalculation(AvailabilityCalculation.FORMAT, UUID.randomUUID().toString(), now,
             reference, load, hosts, periods);
     }
 
@@ -133,7 +100,9 @@ public class PacketLossAnalysisService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public AvailabilityDashboard.View historical(List<Host> hosts, long from, long to, AvailabilityPeriod option,
         AvailabilityDashboard.GroupRows groups) {
-        var intervals = policy.split(option.intervals(from, to));
+        var intervals = store.availableIntervals(policy.split(option.intervals(from, to)));
+        if (intervals.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O intervalo não contém um bloco histórico completo. Amplie o período.");
+        from=intervals.getFirst().from(); to=intervals.getLast().to();
         if (intervals.size() > maxPoints()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione um agrupamento maior para este período");
         }
@@ -169,8 +138,14 @@ public class PacketLossAnalysisService {
         long observed = participants.isEmpty() ? 0 : total.validMinutes() * 60_000L / participants.size();
         var report = new Report(from, to, option.bucketMinutes() * 60_000L, total.metrics().rated(policy.rate(Arrays.asList(buckets))),
             List.copyOf(series), "", System.currentTimeMillis(), total.lastSampleAt(),
-            store.earliest(participants, to), null, option.grouping(), observed);
+            store.earliest(participants, to), null, grouping(option,intervals), observed);
         return new AvailabilityDashboard.View(report, rows);
+    }
+
+    static String grouping(AvailabilityPeriod option,List<AvailabilityPeriod.Interval> intervals) {
+        if (option.bucketMinutes()>0 && intervals.stream().anyMatch(i -> i.to()-i.from()>option.bucketMinutes()*60_000L))
+            return "Variável (resolução histórica)";
+        return option.grouping();
     }
 
     private String status(Host host, Metrics metrics) {

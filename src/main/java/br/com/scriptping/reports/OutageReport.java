@@ -93,6 +93,8 @@ class OutageReport {
         long complete = jdbc.queryForObject(
             "SELECT complete_through FROM ping_aggregation_progress WHERE id=1", Long.class);
         long through = Math.min(until, complete);
+        long retainedSince=Math.max(since,jdbc.queryForObject(
+            "SELECT COALESCE(MAX(retained_from),0) FROM ping_history_retention WHERE resolution=60000",Long.class));
         // Combine targets per host and minute so an IP change cannot count a host twice.
         String cadenceSql=Long.toString(cadence);
         if (settings!=null) {
@@ -104,9 +106,9 @@ class OutageReport {
         }
         var points = jdbc.query("""
             WITH host_minutes AS (
-                SELECT host_id, minute_at, SUM(healthy + degraded) AS replies, SUM(lost) AS losses
-                FROM ping_minute WHERE minute_at >= ? AND minute_at < ? AND healthy + degraded + lost > 0
-                GROUP BY host_id, minute_at
+                SELECT host_id, bucket_at AS minute_at, SUM(healthy + degraded) AS replies, SUM(lost) AS losses
+                FROM ping_aggregate WHERE resolution=60000 AND bucket_at >= ? AND bucket_at < ? AND healthy + degraded + lost > 0
+                GROUP BY host_id, bucket_at
             )
             SELECT host_id,
                 SUM(LEAST(60000, replies * (%s))),
@@ -117,7 +119,7 @@ class OutageReport {
             FROM host_minutes
             GROUP BY host_id
             """.formatted(cadenceSql,cadenceSql,cadenceSql), (rs, n) -> new Point(rs.getString(1), rs.getLong(2), rs.getLong(3), rs.getLong(4),
-                rs.getLong(5)), since, through, MINIMUM_LOSSES,
+                rs.getLong(5)), retainedSince, through, MINIMUM_LOSSES,
                 MINIMUM_LOSSES, MINIMUM_LOSSES);
 
         var inventory = (points.isEmpty() ? List.<ManagedHost>of() : hosts.all()).stream()
@@ -143,17 +145,17 @@ class OutageReport {
             .sorted(java.util.Map.Entry.comparingByKey()).map(group -> group.getValue().averageTimes())
             .sorted((descending ? order.reversed() : order).thenComparing(byName)).toList();
         String coverage = jdbc.query("""
-            SELECT MIN(minute_at), MAX(minute_at) FROM ping_minute WHERE minute_at >= ? AND minute_at < ?
+            SELECT MIN(bucket_at), MAX(bucket_at) FROM ping_aggregate WHERE resolution=60000 AND bucket_at >= ? AND bucket_at < ?
             """, rs -> {
                 rs.next();
                 Long first = rs.getObject(1, Long.class);
-                if (first == null) return "Nenhum minuto consolidado disponível neste período.";
+                if (first == null) return "Nenhum minuto consolidado disponível neste período. O relatório exige histórico com resolução de um minuto.";
                 long last = rs.getLong(2) + MINUTE;
                 if (first > since || last < until) {
                     return "Histórico consolidado parcial entre " + date(first) + " e " + date(last) + ".";
                 }
                 return "";
-            }, since, through);
+            }, retainedSince, through);
         return new Result(date(since) + " a " + date(until), coverage, rows);
     }
 

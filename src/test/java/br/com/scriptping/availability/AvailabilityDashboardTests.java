@@ -11,7 +11,7 @@ import static org.mockito.Mockito.*;
 
 class AvailabilityDashboardTests extends MinuteTestSupport {
     @Test void queriesOnlyPublishedCache() {
-        var cache=mock(AvailabilitySnapshotCache.class);
+        var cache=mock(AvailabilityQueryService.class);
         var result=new AvailabilityDashboard.Result(host.groups(), queries.viewAt(List.of(host),5,now));
         when(cache.query(5,"g")).thenReturn(result);
         var dashboard=new AvailabilityDashboard(cache);

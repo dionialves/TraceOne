@@ -33,6 +33,7 @@
   <p id="restore-notice" th:if="${restore != null}">Confira os limites carregados e salve para aplicá-los como nova versão.</p>
   <form id="availability-config" class="settings-panel" method="post" th:action="@{/configuracao/disponibilidade}">
     <input type="hidden" name="revision" th:value="${revision}">
+    <input th:each="key : ${ {'aggregationEnabled','aggregation','batch','aggregationDelay'} }" type="hidden" th:name="${key}" th:value="${values[key]}">
     <section th:with="fields=${sections['Coleta ICMP']}">
       <h2><svg th:replace="~{shell :: icon('pulse')}"></svg>Coleta ICMP</h2>
       <div class="availability-fields pair">
@@ -49,7 +50,8 @@
     </section>
     <section th:with="fields=${sections['Indicadores']}">
       <h2><svg th:replace="~{shell :: icon('chart-column')}"></svg>Indicadores</h2>
-      <th:block th:replace="~{availability-settings-fields :: group('Agregação e publicação','aggregation,batch,aggregationDelay,publication,publicationDelay,tolerance')}"></th:block>
+      <th:block th:replace="~{availability-settings-fields :: group('Agregação','tolerance')}"></th:block>
+      <p class="availability-note">Configure a execução em <a class="system-table-link" href="/configuracao/servicos">Serviços</a>.</p>
       <th:block th:replace="~{availability-settings-fields :: group('Saúde e validade das leituras','window,stale,popAge')}"></th:block>
       <th:block th:replace="~{availability-settings-fields :: group('Atualização da página e do mapa','refresh,mapRefresh,pingRefresh,pingAge')}"></th:block>
       <th:block th:replace="~{availability-settings-fields :: group('Consultas e histórico','period,pageSize,days,points')}"></th:block>
@@ -57,6 +59,9 @@
     <section th:with="fields=${sections['Retenção de dados']}">
       <h2><svg th:replace="~{shell :: icon('server')}"></svg>Retenção de dados</h2>
       <th:block th:replace="~{availability-settings-fields :: group('Armazenamento','keepRaw,retention,replay,receipts')}"></th:block>
+      <p class="availability-note">Resumos antigos perdem resolução conforme a retenção. Aumentar a retenção não recupera dados já excluídos.</p>
+      <th:block th:replace="~{availability-settings-fields :: group('Retenção por resolução','retain1,retain2')}"></th:block>
+      <p class="availability-note">Resumos de 5 minutos são armazenados por tempo indeterminado, sem novas agregações ou exclusão por retenção.</p>
       <th:block th:replace="~{availability-settings-fields :: group('Limpeza','cleanup,cleanupBatch,cleanupHours')}"></th:block>
     </section>
     <section th:with="fields=${sections['Avançado']}">

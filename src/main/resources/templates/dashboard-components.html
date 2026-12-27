@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+<th:block th:fragment="resources">
+  <link rel="stylesheet" href="/dashboard.css?v=1">
+  <script src="/dashboard.js?v=1" defer></script>
+</th:block>
+</head>
+<body>
+<label th:fragment="selector(selected)" class="dashboard-selector">
+  <span>Dashboard</span>
+  <select id="dashboard-selector">
+    <option th:value="@{/dashboard}" th:selected="${selected == 'availability'}">Disponibilidade</option>
+    <option th:value="@{/dashboard/agregacao}" th:selected="${selected == 'aggregation'}">Agregação</option>
+  </select>
+</label>
+</body>
+</html>

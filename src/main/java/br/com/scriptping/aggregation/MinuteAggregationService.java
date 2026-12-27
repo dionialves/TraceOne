@@ -78,31 +78,31 @@ public class MinuteAggregationService {
         }
 
         var samples = repository.samples(previous.rawCursor(), boundary, PageRequest.of(0, pageSize));
-        var contributions = new HashMap<MinuteKey, Summary>();
+        var contributions = new HashMap<AggregateKey, Summary>();
         for (PingSample sample : samples) {
             if (sample.hostId().startsWith(br.com.scriptping.ingestion.ClientPingSessions.PREFIX)) continue;
             long minute = minuteAt(sample.measuredAt());
-            var key = new MinuteKey(new HostTarget(sample.hostId(), sample.target()), minute);
+            var key = new AggregateKey(new HostTarget(sample.hostId(), sample.target()), MINUTE, minute);
             contributions.merge(key, summarize(sample, minute), MinuteAggregationService::combine);
         }
 
-        var existing = new HashMap<MinuteKey, PingMinute>();
+        var existing = new HashMap<AggregateKey, PingAggregate>();
         var keys = new ArrayList<>(contributions.keySet());
         for (int start = 0; start < keys.size(); start += MINUTE_LOOKUP_BATCH_SIZE) {
             int end = Math.min(start + MINUTE_LOOKUP_BATCH_SIZE, keys.size());
-            for (PingMinute stored : repository.minutes(keys.subList(start, end))) {
+            for (PingAggregate stored : repository.minutes(keys.subList(start, end))) {
                 existing.put(stored.getId(), stored);
             }
         }
         long through = samples.isEmpty() ? boundary : samples.getLast().id();
         long revision = through > previous.rawCursor() ? Math.max(previous.cursor() + 1, through) : previous.cursor();
-        recordChanges(revision, contributions, existing);
-        history.add(contributions, existing);
-        var additions = new ArrayList<PingMinute>();
+        long minuteFloor=history.frozenMinuteFrom();
+        var additions = new ArrayList<PingAggregate>();
         contributions.forEach((key, contribution) -> {
+            if (key.bucketAt()<minuteFloor) throw new IllegalStateException("Raw sample is older than the consolidated minute frontier: "+key.bucketAt());
             var stored = existing.get(key);
             if (stored == null) {
-                additions.add(new PingMinute(key, contribution));
+                additions.add(new PingAggregate(key, contribution));
             } else {
                 stored.setSummary(combine(stored.snapshot(), contribution));
             }
@@ -119,11 +119,11 @@ public class MinuteAggregationService {
     }
 
     /** Extrema are maintained by the scheduled aggregation, never the ACK path. */
-    private void updateExtremes(List<PingSample> samples, Map<MinuteKey, Summary> contributions) {
-        var extremes = new HashMap<MinuteKey, double[]>();
+    private void updateExtremes(List<PingSample> samples, Map<AggregateKey, Summary> contributions) {
+        var extremes = new HashMap<AggregateKey, double[]>();
         for (var sample : samples) {
             if (sample.hostId().startsWith(br.com.scriptping.ingestion.ClientPingSessions.PREFIX)) continue;
-            var key = new MinuteKey(new HostTarget(sample.hostId(), sample.target()), minuteAt(sample.measuredAt()));
+            var key = new AggregateKey(new HostTarget(sample.hostId(), sample.target()), MINUTE, minuteAt(sample.measuredAt()));
             if (sample.outcome() == PingSample.SUCCESS) {
                 var range = extremes.computeIfAbsent(key,
                     ignored -> new double[]{sample.latency(), sample.latency()});
@@ -133,50 +133,59 @@ public class MinuteAggregationService {
         }
         var ranges = new ArrayList<Object[]>();
         extremes.forEach((key, range) -> ranges.add(new Object[]{range[0], range[0], range[1], range[1],
-            key.endpoint().host(), key.endpoint().target(), key.minute(),
+            key.endpoint().host(), key.endpoint().target(), key.bucketAt(),
             contributions.get(key).healthy() + contributions.get(key).degraded()}));
         if (!ranges.isEmpty()) jdbc.batchUpdate("""
-            UPDATE ping_minute SET latency_min=CASE WHEN latency_min IS NULL THEN ? ELSE LEAST(latency_min,?) END,
+            UPDATE ping_aggregate SET latency_min=CASE WHEN latency_min IS NULL THEN ? ELSE LEAST(latency_min,?) END,
                 latency_max=CASE WHEN latency_max IS NULL THEN ? ELSE GREATEST(latency_max,?) END
-            WHERE host_id=? AND target=? AND minute_at=?
+            WHERE host_id=? AND target=? AND resolution=60000 AND bucket_at=?
                 AND (latency_min IS NOT NULL OR healthy+degraded=?)
             """, ranges);
     }
 
-    private void recordChanges(long revision, Map<MinuteKey, Summary> contributions,
-        Map<MinuteKey, PingMinute> existing) {
-        var arguments = new ArrayList<Object[]>();
-        contributions.forEach((key, s) -> {
-            var before = existing.get(key);
-            boolean wasValid = before != null && before.snapshot().metrics().total() > 0;
-            long valid = !wasValid && s.metrics().total() > 0 ? 1 : 0;
-            arguments.add(new Object[]{revision, s.host(), s.target(), s.minute(), s.healthy(),
-                s.degraded(), s.lost(), s.errors(), s.sum(), s.last(), valid});
-        });
-        if (!arguments.isEmpty()) jdbc.batchUpdate("""
-            INSERT INTO availability_change(revision,host_id,target,minute_at,healthy,degraded,lost,
-                errors,latency_sum,last_sample_at,valid_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-            """, arguments);
+    public List<br.com.scriptping.availability.AvailabilityPeriod.Interval> availableIntervals(
+        List<br.com.scriptping.availability.AvailabilityPeriod.Interval> intervals) {
+        return history.availableIntervals(intervals);
     }
 
-    public record Change(Summary delta, long validMinutes) {}
-    public record ChangeSet(long floor, List<Change> changes, boolean truncated) {}
+    /** Promote one source level, independently of physical cleanup. */
+    public record Promotion(int pending, boolean advanced, int destinationRows, long sourceRows) {}
+    @Transactional
+    public int promoteHistory(br.com.scriptping.availability.AvailabilitySettings.Values settings,long now,int level) {
+        return promoteHistoryDetailed(settings, now, level).pending();
+    }
 
-    /** Bounded replay; a very old/missing checkpoint falls back to a controlled rebuild. */
-    public ChangeSet changesSince(long after, long through) {
-        long floor = jdbc.queryForObject("SELECT floor_revision FROM availability_change_state WHERE id=1", Long.class);
-        if (after < floor) return new ChangeSet(floor, List.of(), false);
-        var rows = jdbc.query("""
-            SELECT host_id,target,minute_at,SUM(healthy),SUM(degraded),SUM(lost),SUM(errors),
-                SUM(latency_sum),MAX(last_sample_at),SUM(valid_minutes)
-            FROM availability_change WHERE revision>? AND revision<=?
-            GROUP BY host_id,target,minute_at LIMIT 200001
-            """, (rs, row) -> {
-                long h=rs.getLong(4), d=rs.getLong(5), l=rs.getLong(6), e=rs.getLong(7);
-                return new Change(new Summary(rs.getString(1),rs.getString(2),rs.getLong(3),
-                    h+d+l+e,h,d,l,e,rs.getDouble(8),rs.getLong(9)),rs.getLong(10));
-            }, after, through);
-        return new ChangeSet(floor, List.copyOf(rows), rows.size()>200000);
+    @Transactional
+    public Promotion promoteHistoryDetailed(br.com.scriptping.availability.AvailabilitySettings.Values settings,long now,int level) {
+        if(level<0 || level>=AggregationResolution.READABLE_MINUTES.size()) throw new IllegalArgumentException("Invalid history level");
+        if(level>=AggregationResolution.PROMOTION_SOURCES.size()) return new Promotion(0,false,0,0);
+        var progress=repository.lockProgress().snapshot();
+        if(!history.ready() || progress.completeThrough()==0 || progress.cursor()<progress.boundary()) return new Promotion(0, false, 0, 0);
+        now=Math.min(now,progress.completeThrough());
+        long age=settings.number("retain"+AggregationResolution.MINUTES.get(level))*86_400_000L;
+        // With an equal replay and retention window, keep one extra minute:
+        // new arrivals accepted after the raw boundary cannot reach the marked range.
+        if(level==0) {
+            age=Math.max(age, settings.number("replay")*3_600_000L+MINUTE);
+            long cutoff=Math.max(AggregationResolution.floor(Math.max(0L,now-age),120000L),history.frozenMinuteFrom());
+            if(cutoff<=history.watermarks().getOrDefault(MINUTE,0L)) return new Promotion(0, false, 0, 0);
+            // Coordinate with ingestion if its replay settings changed since the captured boundary.
+            // A newly accepted raw record must never be stranded behind the minute mark.
+            repository.lockIngestion();
+            if(Boolean.TRUE.equals(jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM ping_sample WHERE id>? AND measured_at<?)",
+                Boolean.class,progress.rawCursor(),cutoff))) return new Promotion(0, false, 0, 0);
+        }
+        var result=history.promote(level,Math.max(0L,now-age),settings.number("batch"));
+        return new Promotion(result.pending(), result.advanced(), result.destinationRows(), result.sourceRows());
+    }
+
+    /** Delete at most X marked summary rows across all resolutions. */
+    @Transactional
+    public int deleteMarkedHistory(int limit) {
+        if(limit<1 || limit>10000) throw new IllegalArgumentException("Invalid cleanup batch");
+        if(!history.ready()) return 0;
+        return history.deleteMarked(limit);
     }
 
     public Map<Key, Summary> totals(long from, long to, List<Host> hosts) {
@@ -184,7 +193,7 @@ public class MinuteAggregationService {
             return Map.of();
         }
         var result = new HashMap<Key, Summary>();
-        for (Summary summary : repository.totals(from, to, keys(hosts))) {
+        for (Summary summary : repository.totals(Math.max(from,history.watermarks().getOrDefault(MINUTE,0L)), to, keys(hosts))) {
             result.put(summary.key(), summary);
         }
         return result;
@@ -195,7 +204,7 @@ public class MinuteAggregationService {
             return Map.of();
         }
         var result = new HashMap<Long, Summary>();
-        for (Summary summary : repository.series(from, to, keys(hosts))) {
+        for (Summary summary : repository.series(Math.max(from,history.watermarks().getOrDefault(MINUTE,0L)), to, keys(hosts))) {
             result.put(summary.minute(), summary);
         }
         return result;

@@ -53,7 +53,7 @@ class PolicyHistoryTests extends MinuteTestSupport {
         assertThat(rules.at(change-1).availability(96d)).isEqualTo("CRITICO");
         assertThat(rules.at(change).availability(96d)).isEqualTo("NORMAL");
         var snapshot=engine.buildAt(hosts,AvailabilityDashboard.MINUTES,change+60000);
-        var updated=engine.advanceAt(hosts,snapshot,change+60000);
+        var updated=engine.buildAt(hosts,AvailabilityDashboard.MINUTES,change+60000);
         assertThat(updated.periods().get(60).hosts().get(host.id()).rating().versions()).isEqualTo(2);
     }
 

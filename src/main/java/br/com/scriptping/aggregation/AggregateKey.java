@@ -7,7 +7,8 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.Embedded;
 
 @Embeddable
-record MinuteKey(
+record AggregateKey(
     @Embedded HostTarget endpoint,
-    @Column(name = "minute_at") long minute
+    long resolution,
+    @Column(name = "bucket_at") long bucketAt
 ) implements Serializable {}

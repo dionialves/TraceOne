@@ -67,7 +67,7 @@ public class AvailabilityDashboardController {
         if (!AvailabilityDashboard.MINUTES.contains(minutes) || (from == null) != (to == null)
             || (from != null && (from < 0 || to <= from || from % 60_000 != 0 || to % 60_000 != 0
                 || to > System.currentTimeMillis() || to - from > number("days") * 86_400_000L))
-            || (bucket != null && !Set.of(0, 1, 5, 10, 15, 30, 60, 720, 1440, 2880).contains(bucket))) {
+            || (bucket != null && !Set.of(0, 1, 2, 5, 10, 15, 30, 60, 180, 360, 720, 1440, 2880).contains(bucket))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período ou agrupamento inválido");
         }
         if (!hostId.isBlank()) {

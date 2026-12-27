@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agregação de registros de Ping • TraceOne</title><link rel="icon" href="/favicon.svg">
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <th:block th:replace="~{design-system :: actions}"></th:block>
+  <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
+  <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
+  <link rel="stylesheet" href="/services.css?v=4">
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+  <script src="/services.js?v=8" defer></script>
+</head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('services')}"></aside>
+<div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
+<main class="page-content availability-page service-detail-page">
+  <div class="page-heading">
+    <div th:replace="~{design-system :: breadcrumbHeading('settings', ${breadcrumbs}, 'Agregação de registros de Ping', null, ~{})}"></div>
+  </div>
+  <section class="card service-config-card" aria-labelledby="service-config-title">
+    <div class="service-section-heading">
+      <h2 id="service-config-title">Configuração do serviço</h2>
+      <span id="service-state" role="status">Carregando…</span>
+    </div>
+    <form id="aggregation-service-form">
+      <div class="service-enabled"><label for="aggregation-enabled">Serviço ativo</label><input id="aggregation-enabled" type="checkbox" role="switch" class="system-switch" disabled></div>
+      <p class="service-note">Ao desativar, o serviço encerra o processamento após a transação atual. A coleta de pings continua.</p>
+      <div class="service-config-grid">
+        <label for="aggregation-interval">Intervalo (minutos)<input id="aggregation-interval" type="number" min="0.016666666666666666" max="1440" step="any" required disabled></label>
+        <label for="aggregation-batch">Registros por transação<input id="aggregation-batch" type="number" min="1" max="100000" step="1" required disabled></label>
+        <label for="aggregation-delay">Atraso ao iniciar o aplicativo (minutos)<input id="aggregation-delay" type="number" min="0" max="1440" step="any" required disabled></label>
+      </div>
+      <p class="service-note">Limite de registros de origem por transação, tanto para pings brutos quanto para agregações históricas.</p>
+      <p id="service-error" role="alert"></p>
+      <div class="service-config-actions">
+        <button id="service-cancel" type="button" class="system-button" disabled><svg th:replace="~{shell :: icon('close')}"></svg>Cancelar alterações</button>
+        <button id="service-save" type="submit" class="system-button system-button-primary" disabled><svg th:replace="~{shell :: icon('check')}"></svg>Salvar</button>
+      </div>
+    </form>
+  </section>
+  <section class="card availability-host-section" aria-labelledby="service-history-title">
+    <div th:replace="~{design-system :: tableHeading('service-history-title', 'Histórico de execuções', 'settings', 'service-history-rows')}"></div>
+    <p id="service-feedback" role="status" aria-live="polite"></p>
+    <p class="service-note">Últimos 1.000 ciclos. Clique na data de início para consultar os detalhes e as etapas da execução. Um ciclo concluído pode deixar compactações históricas para o próximo ciclo.</p>
+    <div th:replace="~{design-system :: dataTable('Histórico da agregação', ~{aggregation-service :: historyRows})}"></div>
+    <nav th:replace="~{design-system :: tablePagination('Paginação dos ciclos', 'service-history-pagination', 'registros', 'service-history-rows', null)}"></nav>
+  </section>
+</main></div>
+<dialog th:replace="~{design-system :: standardModal('aggregation-execution-dialog', null, 'Detalhes da execução', null,
+    'service-execution-close', null, ~{}, 'service-execution-scroll', ~{aggregation-service :: executionBody}, null,
+    ~{aggregation-service :: executionActions})}"></dialog>
+<th:block th:remove="all">
+<th:block th:fragment="executionBody">
+  <div class="modal-form-sections">
+    <section aria-labelledby="service-execution-title">
+      <h3 id="service-execution-title" class="modal-section-title">Resumo da execução</h3>
+      <p id="service-execution-feedback" class="service-note" role="status" hidden></p>
+      <dl class="service-stats">
+        <div><dt>Status</dt><dd id="cycle-status">—</dd></div>
+        <div><dt>Etapa</dt><dd id="cycle-phase">—</dd></div>
+        <div><dt>Início</dt><dd id="cycle-start">—</dd></div>
+        <div><dt>Término</dt><dd id="cycle-end">—</dd></div>
+        <div><dt>Duração</dt><dd id="cycle-duration">—</dd></div>
+        <div><dt>Pings processados</dt><dd id="cycle-pings">—</dd></div>
+        <div><dt>Lotes brutos</dt><dd id="cycle-batches">—</dd></div>
+        <div><dt>Resumos de 1 min tratados</dt><dd id="cycle-summaries">—</dd></div>
+        <div><dt>Blocos históricos gerados</dt><dd id="cycle-history">—</dd></div>
+        <div><dt>Fronteiras históricas avançadas</dt><dd id="cycle-promotions">—</dd></div>
+        <div><dt>Cursor bruto</dt><dd id="cycle-cursor">—</dd></div>
+        <div><dt>Limite do ciclo</dt><dd id="cycle-boundary">—</dd></div>
+      </dl>
+      <p id="cycle-error" role="status" hidden></p>
+
+    </section>
+    <section aria-labelledby="service-stage-title">
+      <div th:replace="~{design-system :: tableHeading('service-stage-title', 'Agregação por etapa', 'settings', 'service-stage-rows')}"></div>
+      <p class="service-note service-stage-note">Na etapa bruta, são contados pings lidos e resumos tratados. No histórico, são contados registros de origem e registros de destino criados ou atualizados em cada lote; os resumos de 5 minutos são permanentes.</p>
+      <div th:replace="~{design-system :: dataTable('Agregação por etapa', ~{aggregation-service :: stageRows})}"></div>
+      <nav th:replace="~{design-system :: tablePagination('Paginação das etapas', 'service-stage-pagination', 'etapas', 'service-stage-rows', 3)}"></nav>
+    </section>
+  </div>
+</th:block>
+<th:block th:fragment="executionActions">
+  <button th:replace="~{design-system :: modalButton('service-execution-dismiss', null, 'Fechar', 'close', false, false)}"></button>
+</th:block>
+<th:block th:fragment="stageRows">
+  <thead><tr><th scope="col" data-sort-disabled>Agregação</th><th scope="col" data-sort-disabled>Status</th><th scope="col" data-sort-disabled>Duração</th><th scope="col" data-sort-disabled>Registros de origem</th><th scope="col" data-sort-disabled>Registros de destino</th><th scope="col" data-sort-disabled>Lotes</th></tr></thead>
+  <tbody id="service-stage-rows"></tbody>
+</th:block>
+<th:block th:fragment="historyRows">
+  <thead><tr><th scope="col">Início</th><th scope="col">Término</th><th scope="col">Status</th><th scope="col">Duração</th><th scope="col">Pings</th><th scope="col">Lotes</th><th scope="col">Resumos</th><th scope="col">Histórico</th><th scope="col">Erro</th></tr></thead>
+  <tbody id="service-history-rows"></tbody>
+</th:block>
+</th:block>
+</body>
+</html>

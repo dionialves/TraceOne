@@ -44,6 +44,37 @@ mvn clean package
 java -jar target/scriptping-1.0.0.jar
 ```
 
+## Desenvolvimento com Docker e recarga automática
+
+Para desenvolver sem reconstruir a imagem a cada mudança, use o Compose complementar:
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+docker compose -f compose.yaml -f compose.dev.yaml logs -f app
+```
+
+Abra `http://localhost:8080` (ou a porta publicada em `APP_PORT`). A primeira compilação pode demorar, pois o Maven precisa baixar as dependências. Elas ficam no volume `dev_maven_cache` para as próximas compilações.
+
+- O serviço `app` usa Java 21 e Maven em `Dockerfile.dev`, com o código local montado em `/workspace/source` apenas para leitura.
+- Mudanças em `pom.xml` ou em `src/main` (Java, HTML, CSS, JavaScript, SQL, configurações e protobuf) são detectadas automaticamente por verificação a cada dois segundos, inclusive no Docker Desktop. Após uma breve estabilização dos arquivos, o Maven compila e empacota dentro do contêiner, sem executar testes.
+- O Java é reiniciado sem recriar o contêiner, somente depois de uma compilação bem-sucedida. Em caso de erro de compilação, a versão anterior continua servindo, se estiver ativa; corrija o código e salve novamente. Recarregue a página no navegador após a inicialização.
+- As alterações durante uma compilação disparam uma nova compilação; o código removido não fica no JAR. O diretório `target` do computador não é utilizado.
+- A rede, o socket do coletor, as credenciais de `.env`, os volumes e as portas existentes são preservados. **O ambiente de desenvolvimento substitui o serviço `app` do mesmo projeto Compose e usa o mesmo banco**; não é um ambiente isolado para testes de migração. Não o utilize sobre dados de produção.
+
+Se o banco e o coletor já estiverem em execução, pode iniciar apenas a variante de desenvolvimento do app:
+
+```sh
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build --no-deps app
+```
+
+Alterações no coletor Go, na imagem de desenvolvimento ou no próprio monitor de arquivos exigem reconstruir o serviço correspondente. Alterações no `.env` exigem executar `up -d` novamente para atualizar o ambiente do contêiner. Para voltar ao modo normal:
+
+```sh
+docker compose -f compose.yaml up -d --build app
+```
+
+Não é necessário executar `down -v`; isso apagaria o banco. O modo normal continua compilando e testando o código no build da imagem, conforme a seção seguinte.
+
 ## Servidor: Spring e PostgreSQL em contêineres separados
 
 Pré-requisitos no servidor: Git, [Docker Engine](https://docs.docker.com/engine/install/) e Docker Compose v2 ou superior. Não é necessário instalar Java ou Maven no servidor; o Docker compila e testa o projeto em uma etapa de build e gera a imagem final com Java 21, além da imagem independente do coletor Go.
@@ -159,7 +190,7 @@ docker compose exec -T collector routiva-collector --health | jq '{
 }'
 ```
 
-**Como interpretar o fluxo:** o Go persiste os lotes no SQLite local e envia até 16 lotes sem esperar cada ACK individual. Java reúne vários lotes e grava os pings brutos em `ping_sample` com seus recibos na mesma transação; após o commit envia ACK e Go remove o lote da fila persistente. A análise ocorre separadamente, a cada 60 segundos, e atualiza os resumos de minuto, rollups e alterações do painel. O ACK não depende da conclusão da análise. `RAW_GROUP_COMMITTED` informa lotes por transação e tempos de espera, inserção e commit. Consulte [fila persistente e agregação agendada](docs/fila-persistente.md).
+**Como interpretar o fluxo:** o Go persiste os lotes no SQLite local e envia até 16 lotes sem esperar cada ACK individual. Java reúne vários lotes e grava os pings brutos em `ping_sample` com seus recibos na mesma transação; após o commit envia ACK e Go remove o lote da fila persistente. A análise ocorre separadamente, a cada 60 segundos, e atualiza os resumos de minuto e compacta em cadeia somente os níveis vencidos. O ACK não depende da conclusão da análise. `RAW_GROUP_COMMITTED` informa lotes por transação e tempos de espera, inserção e commit. Consulte [fila persistente e agregação agendada](docs/fila-persistente.md).
 
 Compare leituras ao longo do tempo: aumento de `dropped_total` indica novos descartes; queda de `result_buffer` indica redução do acúmulo naquele intervalo. Um buffer estável, sozinho, não comprova equilíbrio, pois pode coexistir com descartes. Para calcular uma taxa, divida a diferença de um contador pelo tempo entre as consultas. A saída atual não expõe os IDs dos lotes pendentes nem separa lotes aguardando envio daqueles aguardando ACK.
 
@@ -330,7 +361,7 @@ Clique no cabeçalho de qualquer coluna para ordenar; clique novamente para inve
 
 ## Coleta e apresentação da qualidade
 
-Em **Configuração → Disponibilidade**, administradores ajustam coleta ICMP, classificação, indicadores, retenção e parâmetros avançados em uma única página. Na primeira inicialização, a aplicação importa os valores antigos disponíveis no ambiente e completa os campos pela migração. A partir daí, o PostgreSQL guarda a configuração e a auditoria de alterações. Preserve as tabelas de políticas junto com as medições nos backups.
+Em **Configuração → Disponibilidade**, administradores ajustam coleta ICMP, classificação, indicadores, retenção e parâmetros avançados. Em **Configuração → Serviços**, podem ativar ou desativar a agregação, ajustar sua cadência e consultar o histórico de ciclos. Na primeira inicialização, a aplicação importa os valores antigos disponíveis no ambiente e completa os campos pela migração. A partir daí, o PostgreSQL guarda a configuração e a auditoria de alterações. Preserve as tabelas de políticas junto com as medições nos backups.
 
 Atualize app e coletor juntos. O coletor abre o serviço gRPC e aguarda os limites enviados pelo app no primeiro Connect. Durante essa etapa, a saúde informa `waiting_for_settings`. Alterar fila, buffer ou formação de lotes reinicia o motor de coleta e pode causar uma breve interrupção. As páginas já abertas recebem as novas preferências visuais ao serem recarregadas.
 
@@ -340,11 +371,11 @@ Perda é a fração de tentativas válidas sem resposta. Erros internos e lacuna
 
 ### Agregação persistida e consultas dos indicadores
 
-O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resultados individuais em `ping_sample`, preservando os horários, status e limite de latência de cada tentativa. Na cadência configurada, o agregador lê os novos IDs em páginas transacionais e atualiza `ping_minute`, rollups e alterações do painel. A ingestão não consulta nem atualiza resumos por lote.
+O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resultados individuais em `ping_sample`, preservando os horários, status e limite de latência de cada tentativa. Na cadência configurada, o agregador lê os novos IDs em páginas transacionais e atualiza `ping_aggregate` na resolução de um minuto e compacta em cadeia os níveis vencidos. A ingestão não consulta nem atualiza resumos por lote.
 
 O cursor bruto `raw_cursor_id` e a revisão de resumos `cursor_id` permanecem separados. Cada página atualiza os resumos e o progresso na mesma transação. Lotes podem contribuir para o mesmo minuto, e pings atrasados corrigem minutos anteriores. O agregador drena imediatamente o limite capturado, sem esperar um minuto entre páginas. A limpeza incremental preserva pings ainda não processados e não bloqueia o progresso.
 
-Períodos relativos consultam a última geração publicada. Consultas personalizadas leem os resumos persistidos. As séries são agrupadas diretamente no banco. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
+Períodos relativos e personalizados consultam os resumos persistidos sob demanda. As séries são agrupadas diretamente no banco. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
 
 A primeira execução agrega automaticamente o histórico bruto ainda disponível. As cinco tabelas antigas de checkpoints e limites por host são excluídas automaticamente na inicialização; os pings, resumos, progresso, recibos e configurações são preservados. A interface informa processamento pendente e o limite consolidado. Consulte [agregação por minuto, consistência, migração e operação](docs/agregacao-por-minuto.md).
 
@@ -403,11 +434,11 @@ Referências: [user.login](https://www.zabbix.com/documentation/current/en/manua
 
 ### Disponibilidade
 
-A página `/disponibilidade` oferece somente os períodos de 5 minutos, 1 hora, 8 horas, 24 horas e 48 horas. Os relatórios são calculados sob demanda, sem cache, a partir dos resumos persistidos e do limite de minutos completos consolidado. Os relatórios de 2, 4 e 12 horas foram removidos. As páginas de Hosts, Grupos de Hosts e detalhes individuais não estão mais disponíveis; os nomes na tabela de Disponibilidade são textos sem links. A API individual preservada aceita apenas 1, 8, 24 e 48 horas; o relatório de 5 minutos continua disponível nas APIs do dashboard com `minutes=5`. As APIs calculam os totais e séries a partir de `ping_minute`, sem consultar pings brutos.
+A página `/disponibilidade` calcula os indicadores sob demanda no backend, sem snapshots ou cache de indicadores. As consultas usam as resoluções ativas de 1, 2 e 5 minutos e o histórico legado em `ping_aggregate`, respeitando as retenções e o limite consolidado. Os períodos predefinidos vão de 5 minutos a 2 anos. Veja [a arquitetura, agrupamentos e retenções](docs/dashboard-disponibilidade.md).
 
 Os cálculos ficam no backend: H = respostas dentro do limite, D = respostas acima dele, P = pings sem resposta; T = H + D + P. Disponibilidade técnica = 100 × (H + D) / T; operacional = 100 × H / T. Erros internos não entram no denominador. Sem amostras válidas, os percentuais são nulos (`SEM_DADOS`). O total usa contagens de todas as amostras, nunca médias dos percentuais das janelas.
 
-O limite padrão é 20 ms e é definido nas configurações do aplicativo (maior que zero, até 60000 ms). A migração atribui 20 ms às amostras anteriores. Novas amostras guardam o limite enviado na configuração da tentativa, preservando o histórico após alterações. Não há nova coleta de ping. As consultas consideram o IP atual e a retenção disponível. Os gráficos agrupam em minutos fixos em todos os períodos, inclusive 48 horas. O minuto atual é excluído. As bordas são alinhadas ao minuto; minutos encerrados podem ser corrigidos por amostras atrasadas. Janelas vazias ou com apenas falhas internas têm valores nulos; janelas parcialmente coletadas usam somente amostras válidas e não implicam cobertura integral.
+O limite padrão é 20 ms e é definido nas configurações do aplicativo (maior que zero, até 60000 ms). A migração atribui 20 ms às amostras anteriores. Novas amostras guardam o limite enviado na configuração da tentativa, preservando o histórico após alterações. Não há nova coleta de ping. As consultas consideram o IP atual e a retenção disponível. Os gráficos usam a resolução de apresentação de cada período. O minuto atual é excluído. As bordas são alinhadas ao minuto; minutos encerrados podem ser corrigidos por amostras atrasadas. Janelas vazias ou com apenas falhas internas têm valores nulos; janelas parcialmente coletadas usam somente amostras válidas e não implicam cobertura integral.
 
 Perdas recebem marcadores vermelhos no gráfico de latência, mesmo quando a média está normal. Perda total interrompe a curva de latência; ausência de dados recebe marcador cinza. Clique nos gráficos ou use o controle de minutos com as setas para consultar contagens, percentuais e erros internos. A página informa separadamente o horário do cálculo e o da última medição, a retenção limitada e processamentos com mais de três minutos. Falhas de consulta preservam os valores visíveis.
 

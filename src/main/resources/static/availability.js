@@ -151,6 +151,11 @@
     $('collection-state').textContent=labels[state]||'Estado da coleta indisponível';
     $('collection-state').dataset.state=state==='RECEBENDO'?'normal':state==='PARCIAL'||state==='ATRASADO'||state==='PROCESSANDO'?'warning':'neutral';
     $('availability-status').textContent=stale?'A agregação dos indicadores está atrasada.':r.evaluatedAt ? (r.total?.rating?.versions > 1 ? 'Período com múltiplas regras. O estado considera a pior classificação por versão.' : '') : 'Carregando indicadores…';
+    if (range && (r.from !== range[0] || r.to !== range[1])) {
+      const info = 'O intervalo foi ajustado aos blocos completos disponíveis no histórico: ' +
+        date(r.from) + ' – ' + date(r.to) + '.';
+      $('availability-status').textContent += ' ' + info;
+    }
     chart.update(r); performanceChart.update(r);
     if (!host) {
       AvailabilityView.table(data,
@@ -187,7 +192,7 @@
         data = result;
         render();
         if (!host) globalThis.TableState?.done('availability-hosts');
-      } else {loading(true);$('collection-state').textContent='Carregando indicadores';$('availability-status').textContent='Carregando a primeira versão dos indicadores…';}
+      } else {loading(true);$('collection-state').textContent='Carregando indicadores';$('availability-status').textContent='Carregando indicadores: aguardando a consolidação dos primeiros pings…';}
     } catch(error) {
       if(current!==generation)return;
       if (!host) globalThis.TableState?.error('availability-hosts', error.message);

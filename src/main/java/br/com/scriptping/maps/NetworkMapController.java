@@ -1,7 +1,7 @@
 package br.com.scriptping.maps;
 
 import br.com.scriptping.availability.AvailabilityPeriod;
-import br.com.scriptping.availability.AvailabilitySnapshotCache;
+import br.com.scriptping.availability.AvailabilityQueryService;
 import br.com.scriptping.availability.PacketLossPolicy;
 import br.com.scriptping.zabbix.Host;
 import org.springframework.http.HttpStatus;
@@ -20,10 +20,10 @@ import static br.com.scriptping.maps.NetworkMapModels.*;
 @RequestMapping("/api/maps")
 public class NetworkMapController {
     private final NetworkMapService service;
-    private final AvailabilitySnapshotCache indicators;
+    private final AvailabilityQueryService indicators;
     private final PacketLossPolicy lossPolicy;
 
-    public NetworkMapController(NetworkMapService service, AvailabilitySnapshotCache indicators,
+    public NetworkMapController(NetworkMapService service, AvailabilityQueryService indicators,
         PacketLossPolicy lossPolicy) {
         this.indicators = indicators;
         this.lossPolicy = lossPolicy;
@@ -83,8 +83,8 @@ public class NetworkMapController {
         result.elements().stream().filter(e -> e.type().equals("host") && e.lastSampleAt() != null)
             .forEach(e -> sampleTimes.put(e.id(), e.lastSampleAt()));
         var hostMetrics = result.elements().stream().filter(e -> e.type().equals("host"))
-            .collect(java.util.stream.Collectors.toMap(AvailabilitySnapshotCache.MapMetric::id,
-                AvailabilitySnapshotCache.MapMetric::metrics));
+            .collect(java.util.stream.Collectors.toMap(AvailabilityQueryService.MapMetric::id,
+                AvailabilityQueryService.MapMetric::metrics));
         return new MetricResponse(result.from(), result.to(), result.version(), result.builtAt(), result.elements().stream().filter(e -> !e.type().equals("host") || request.hosts().contains(e.id())).map(e -> {
             var m = e.metrics();
             String latencyState = m.rating()==null ? lossPolicy.current().latency(m.latency()) : m.rating().latency();

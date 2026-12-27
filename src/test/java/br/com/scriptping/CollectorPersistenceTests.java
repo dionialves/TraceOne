@@ -44,7 +44,7 @@ class CollectorPersistenceTests {
             .addAllResults(java.util.List.of(results)).build();
     }
     private long count(String field, String host) {
-        return jdbc.queryForObject("SELECT COALESCE(SUM("+field+"),0) FROM ping_minute WHERE host_id=?",Long.class,host);
+        return jdbc.queryForObject("SELECT COALESCE(SUM("+field+"),0) FROM ping_aggregate WHERE resolution=60000 AND host_id=?",Long.class,host);
     }
     @Test void persistsRawBeforeAggregationAndDeduplicatesReplay() {
         long minute = Math.floorDiv(System.currentTimeMillis()-120000,60000)*60000;
@@ -61,11 +61,36 @@ class CollectorPersistenceTests {
         assertThat(count("degraded","retry")).isEqualTo(1);
         assertThat(count("lost","retry")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample WHERE collector_id='retry'",Long.class)).isEqualTo(3);
-        assertThat(jdbc.queryForList("SELECT minute_at FROM ping_minute WHERE host_id='retry' ORDER BY minute_at",Long.class))
+        assertThat(jdbc.queryForList("SELECT bucket_at FROM ping_aggregate WHERE resolution=60000 AND host_id='retry' ORDER BY bucket_at",Long.class))
             .containsExactly(minute,minute+60000);
-        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_rollup WHERE host_id='retry' AND resolution=3600000",Long.class)).isEqualTo(3);
-        assertThat(jdbc.queryForObject("SELECT SUM(healthy+degraded+lost) FROM availability_change WHERE host_id='retry'",Long.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution<>60000 AND host_id='retry'",Long.class)).isZero();
     }
+    @Test void delayedCollectorBatchUpdatesPreviouslyAggregatedMinuteExactlyOnce() {
+        String host="late-unified";
+        long minute=Math.floorDiv(System.currentTimeMillis()-6*3600000L,60000L)*60000L;
+        store.saveBatch(batch(host,1,result(host,1,Status.SUCCESS,minute+1000,20)));
+        aggregate();
+        long cursor=summaries.progress().rawCursor();
+        assertThat(count("total_pings",host)).isOne();
+
+        var delayed=batch(host,2,result(host,2,Status.SUCCESS,minute+2000,5),
+            result(host,3,Status.TIMEOUT,minute+3000,0));
+        store.saveBatch(delayed);
+        store.saveBatch(delayed);
+        aggregate();
+        aggregate();
+        assertThat(summaries.progress().rawCursor()).isGreaterThan(cursor);
+        assertThat(count("total_pings",host)).isEqualTo(3);
+        assertThat(count("lost",host)).isOne();
+        assertThat(count("valid_minutes",host)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE host_id=?",Long.class,host)).isOne();
+        var row=jdbc.queryForMap("SELECT bucket_at,latency_min,latency_max,latency_sum FROM ping_aggregate WHERE host_id=?",host);
+        assertThat(((Number)row.get("bucket_at")).longValue()).isEqualTo(minute);
+        assertThat(((Number)row.get("latency_min")).doubleValue()).isEqualTo(5);
+        assertThat(((Number)row.get("latency_max")).doubleValue()).isEqualTo(20);
+        assertThat(((Number)row.get("latency_sum")).doubleValue()).isEqualTo(25);
+    }
+
     @Test void keepsFirstAttemptAcrossMultiRowInserts() {
         String collector = "multirow";
         long at = System.currentTimeMillis();
@@ -94,7 +119,7 @@ class CollectorPersistenceTests {
         aggregate();
         assertThat(count("healthy","merge")).isEqualTo(2);
         assertThat(count("degraded","merge")).isZero();
-        var row=jdbc.queryForMap("SELECT latency_min,latency_max,latency_sum FROM ping_minute WHERE host_id='merge'");
+        var row=jdbc.queryForMap("SELECT latency_min,latency_max,latency_sum FROM ping_aggregate WHERE resolution=60000 AND host_id='merge'");
         assertThat(((Number)row.get("latency_min")).doubleValue()).isEqualTo(5);
         assertThat(((Number)row.get("latency_max")).doubleValue()).isEqualTo(30);
         assertThat(((Number)row.get("latency_sum")).doubleValue()).isEqualTo(35);
@@ -157,10 +182,10 @@ class CollectorPersistenceTests {
         }
         long persisted=(System.nanoTime()-started)/1000000;
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample WHERE collector_id='load'",Long.class)).isEqualTo(20000);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute WHERE host_id LIKE 'load-%'",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution=60000 AND host_id LIKE 'load-%'",Long.class)).isZero();
         aggregate();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute WHERE host_id LIKE 'load-%'",Long.class)).isEqualTo(10000);
-        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_minute WHERE host_id LIKE 'load-%'",Long.class)).isEqualTo(20000);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution=60000 AND host_id LIKE 'load-%'",Long.class)).isEqualTo(10000);
+        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate WHERE resolution=60000 AND host_id LIKE 'load-%'",Long.class)).isEqualTo(20000);
 
         System.out.printf("RAW_INGESTION_SYNTHETIC results=20000 hosts=10000 persistence_ms=%d total_with_aggregation_ms=%d%n",persisted,(System.nanoTime()-started)/1000000);
     }
@@ -174,8 +199,7 @@ class CollectorPersistenceTests {
                 .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample WHERE collector_id='rollback'",Long.class)).isZero();
             assertThat(count("total_pings","rollback")).isZero();
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_rollup WHERE host_id='rollback'",Long.class)).isZero();
-            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM availability_change WHERE host_id='rollback'",Long.class)).isZero();
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution<>60000 AND host_id='rollback'",Long.class)).isZero();
             assertThat(jdbc.queryForObject("SELECT cursor_id FROM ping_aggregation_progress WHERE id=1",Long.class)).isEqualTo(cursor);
         } finally {jdbc.execute("ALTER TABLE collector_batch DROP CONSTRAINT reject_test_receipt");}
     }

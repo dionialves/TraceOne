@@ -15,6 +15,10 @@ mvn spring-boot:run
 # Full Docker stack (app + collector + postgres)
 docker compose up -d --build --wait
 
+# Docker development (bind-mounted sources, automatic app rebuild/restart)
+docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+docker compose -f compose.yaml -f compose.dev.yaml logs -f app
+
 # Build and package JAR (from directory with .env)
 mvn clean package
 java -jar target/scriptping-1.0.0.jar
@@ -43,6 +47,7 @@ node --test src/test/js/*.test.cjs
 | YAML overrides | `src/main/resources/application.yml` |
 | Docker compose | `compose.yaml` |
 | Java Dockerfile | `Dockerfile` |
+| Docker development | `compose.dev.yaml`, `Dockerfile.dev`, `deploy/dev/watch.py` |
 | Collector Dockerfile | `collector/Dockerfile` |
 | Collector Go module | `collector/go.mod` (Go 1.24.0) |
 | .env template | `.env.example` |
@@ -66,6 +71,7 @@ node --test src/test/js/*.test.cjs
 - In Docker Compose, `POSTGRES_HOST` is overridden to `postgres` (service name). Local `.env` values only apply to local Java runs.
 - `docker compose down -v` destroys the `postgres_data` volume. Use `down` (without `-v`) to preserve data.
 - Changing `.env` requires `docker compose up -d` (not just `restart`) to pick up new values.
+- The development Compose override replaces only the app in the same Compose project and preserves database/network/socket volumes. It watches `pom.xml` and `src/main`, builds in Linux with a persistent Maven cache, and restarts the JVM only on successful builds. It skips tests; do not use it against production data. Return to the regular image with `docker compose -f compose.yaml up -d --build app`.
 - `collector_socket` volume maps to `/run/routiva` in both app and collector containers for Unix socket sharing.
 
 ## Code style (from .editorconfig)
@@ -93,6 +99,13 @@ docker compose exec -T collector routiva-collector --health | jq '{coletor: .col
 
 - Aggregation: `logs/indicators.log` (local) or `/var/log/routiva/indicators.log` (Compose)
 - Collector events: `/var/log/routiva/collector.log` (inside collector container)
+
+## Indicadores de disponibilidade
+
+- Não mantenha snapshots ou cache de indicadores no backend. Calcule o período e a seleção solicitados a partir do histórico durável.
+- `ping_aggregate` agrega em 1, 2 e 5 minutos, mantendo as demais resoluções legadas para leitura, com chave (host, destino, resolução e início do bloco). A ingestão agrega apenas em minutos, inclusive atualizando minutos atrasados ainda não compactados, e confirma o cursor bruto na mesma transação. Cada resolução vencida anterior à resolução final alimenta exclusivamente a seguinte, respeitando o limite de registros de origem por transação. O cursor parcial em `ping_history_promotion` é confirmado junto com as contribuições; a origem permanece visível e protegida da limpeza até a publicação do corte completo na última transação. A resolução final de 5 minutos é permanente, sem promoção nem limpeza por idade; cortes legados de 5 minutos e resoluções maiores são preservados para evitar duplicação, e seus cursores parciais obsoletos são cancelados sem excluir dados. Minutos congelados para compactação não aceitam novos pings; demais minutos elegíveis continuam recebendo atrasados.
+- Retenções por resolução são configuradas em Disponibilidade; ativação, frequência, tamanho do lote e atraso inicial da agregação em Configuração → Serviços. Limpeza separada exclui somente registros marcados em lotes configuráveis; a compactação usa cortes duráveis alinhados, sem reconstruir granularidade expirada nem duplicar contagens. Respeite as fronteiras da política histórica.
+- O gráfico de 6 meses ou mais é agrupado em 2 dias. Consulte `docs/dashboard-disponibilidade.md` para o contrato completo.
 
 ## Zabbix integration notes
 
@@ -127,6 +140,8 @@ Toda página Thymeleaf carrega a base no head com `th:replace="~{design-system :
 | Necessidade | Implementação a reutilizar |
 |---|---|
 | Layout | Fragmento layout e page-layout.css para títulos, espaçamento e ações da página. Nas páginas com filtros, siga Grupo de Hosts com 24px após a barra superior, margens de 5px acima e 10px abaixo do título, 14px entre cabeçalho e filtro e 24px até o conteúdo. Use page-action-heading para centralizar as ações verticalmente e alinhá-las à direita, inclusive quando quebrarem de linha. |
+| Serviços | Configuração → Serviços lista os serviços e abre a página de detalhes da agregação (/configuracao/servicos/agregacao), com chave de ativação persistida, intervalo, tamanho de lote e atraso inicial acima das estatísticas e do histórico. O agendador dedicado para entre transações ao desativar, sem interromper ingestão nem limpeza. Estatísticas operacionais mantidas em `ping_aggregation_execution` e `ping_aggregation_execution_stage` (últimos 1.000 ciclos); a página mantém a configuração e o histórico; clicar na data de início abre o modal padrão com resumo e tabela de etapas do ciclo selecionado, diferenciando origem, destino, registros, duração e estado. Os logs técnicos permanecem em arquivo. |
+| Dashboard | O menu Dashboard abre Disponibilidade por padrão (`/dashboard`); preserve `/disponibilidade` para links existentes. As visões reutilizam `dashboard-components :: selector` e `resources`, com seleção única no canto superior direito do cabeçalho. Agregação está em `/dashboard/agregacao`. |
 | Breadcrumb | Use `design-system :: breadcrumbHeading(iconName, items, title, description, titleAdornment)` dentro do cabeçalho de página com `page-layout.css`. Passe uma lista ordenada de `BreadcrumbItem` com a página atual por último e sem URL. Use `~{}` quando o título não tiver conteúdo extra. |
 | Filtros | Para períodos use design-system :: period(controlId, fieldName, selectedMinutes). Fragmentos filters e picker, classes query-filter-* e multi-picker.html (checklist(kind, label, iconName, allLabel, searchLabel) para seletores genéricos de múltipla seleção). Em modais, o checklist mantém as linhas horizontais pelo estilo compartilhado de multi-picker.css. Use multi-picker.js para a interação e query-filters.js para as ações comuns. Para opções de formulário com quantidade variável, use query-filter-segmented com query-filter-segmented-options. Clientes Fibra e Rádio reutilizam design-system :: operationalStatusButtons para filtrar online/offline com ícones plug/plug-off, seleção exclusiva e segundo clique para limpar. Pesquisas textuais usam input[type=search] diretamente em query-filter-field e o estilo compartilhado em query-filters.css (Clientes Rádio, Usuários e biblioteca de Mapas). |
 | Seleção única com miniatura | `single-picker.js` e `single-picker.css`, via `setupSinglePicker(select)`: pesquisa por nome, miniatura e popover acima de modais; preserve o select como fonte dos valores. |

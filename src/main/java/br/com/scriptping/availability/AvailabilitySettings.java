@@ -91,8 +91,6 @@ public class AvailabilitySettings {
                         case "PING_CLEANUP_BATCH_SIZE" -> "monitor.cleanup-batch-size";
                         case "INDICATORS_AGGREGATION_INTERVAL_MS" -> "indicators.aggregation.interval-ms";
                         case "INDICATORS_AGGREGATION_PAGE_SIZE" -> "indicators.aggregation.page-size";
-                        case "INDICATORS_AVAILABILITY_INTERVAL_MS" -> "indicators.availability.interval-ms";
-                        case "INDICATORS_AVAILABILITY_INITIAL_DELAY_MS" -> "indicators.availability.initial-delay-ms";
                         default -> name;
                     };
                     String value = env.getProperty(property,env.getProperty(name));
@@ -130,10 +128,17 @@ public class AvailabilitySettings {
     }
     private static Values decode(String text) {
         var values = new HashMap<String,Double>();
+        SEED.forEach((key,value) -> { if (key.startsWith("retain") || key.equals("aggregationEnabled")) values.put(key,value); });
+        boolean legacyRetention=true;
         for (String entry : text.split(",")) {
             var pair = entry.split("=");
-            values.put(pair[0],Double.valueOf(pair[1]));
+            if (pair[0].equals("retain1")) legacyRetention=false;
+            if (pair[0].startsWith("retain") && !SEED.containsKey(pair[0])) continue;
+            if (!Set.of("publication","publicationDelay").contains(pair[0])) values.put(pair[0],Double.valueOf(pair[1]));
         }
+        // Existing installations may have a replay window longer than the new default.
+        if (legacyRetention && values.containsKey("replay"))
+            values.merge("retain1",Math.ceil(values.get("replay")/24d),Math::max);
         return validate(values);
     }
 
@@ -151,6 +156,14 @@ public class AvailabilitySettings {
         if (v.number("stale") > v.number("pingAge")) throw new IllegalArgumentException("Validade maior que a busca de ping.");
         if (v.number("spoolAge") > v.number("replay") || v.number("replay") >= v.number("receipts") * 24)
             throw new IllegalArgumentException("A fila deve caber no reprocessamento e os comprovantes devem durar mais que ele.");
+        int previous = 0;
+        for (int minutes : br.com.scriptping.aggregation.AggregationResolution.PROMOTION_SOURCES) {
+            int days = v.number("retain" + minutes);
+            if (days < previous) throw new IllegalArgumentException("A retenção deve aumentar conforme a resolução.");
+            previous = days;
+        }
+        if (v.number("retain1") * 24L < v.number("replay"))
+            throw new IllegalArgumentException("A retenção de um minuto deve cobrir o prazo de reprocessamento.");
         if (AvailabilityPeriod.OPTIONS.stream().noneMatch(p -> p.minutes() == v.number("period")))
             throw new IllegalArgumentException("Período inválido.");
         return v;

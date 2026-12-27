@@ -11,11 +11,11 @@ import jakarta.persistence.Transient;
 import org.springframework.data.domain.Persistable;
 
 @Entity
-@Table(name = "ping_minute")
-class PingMinute implements Persistable<MinuteKey> {
+@Table(name = "ping_aggregate")
+class PingAggregate implements Persistable<AggregateKey> {
 
     @EmbeddedId
-    private MinuteKey key;
+    private AggregateKey key;
     @Column(name = "total_pings")
     private long total;
     private long healthy;
@@ -26,14 +26,16 @@ class PingMinute implements Persistable<MinuteKey> {
     private double latencySum;
     @Column(name = "last_sample_at")
     private long lastSampleAt;
+    @Column(name = "valid_minutes")
+    private long validMinutes;
 
     @Transient
     private boolean newRecord = true;
 
-    protected PingMinute() {}
+    protected PingAggregate() {}
 
     @Override
-    public MinuteKey getId() {
+    public AggregateKey getId() {
         return key;
     }
 
@@ -48,7 +50,7 @@ class PingMinute implements Persistable<MinuteKey> {
         newRecord = false;
     }
 
-    PingMinute(MinuteKey key, Summary summary) {
+    PingAggregate(AggregateKey key, Summary summary) {
         this.key = key;
         setSummary(summary);
     }
@@ -61,10 +63,12 @@ class PingMinute implements Persistable<MinuteKey> {
         errors = summary.errors();
         latencySum = summary.sum();
         lastSampleAt = summary.last();
+        // Only minute ingestion mutates these entities; historical levels are immutable SQL aggregates.
+        validMinutes = healthy + degraded + lost > 0 ? 1 : 0;
     }
 
     Summary snapshot() {
-        return new Summary(key.endpoint().host(), key.endpoint().target(), key.minute(), total, healthy, degraded,
+        return new Summary(key.endpoint().host(), key.endpoint().target(), key.bucketAt(), total, healthy, degraded,
             lost, errors, latencySum, lastSampleAt);
     }
 }

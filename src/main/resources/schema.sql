@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS ping_aggregation_progress (
 INSERT INTO ping_aggregation_progress(id)
 SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ping_aggregation_progress WHERE id=1);
 
+-- Legacy source for the idempotent migration into ping_aggregate below.
 CREATE TABLE IF NOT EXISTS ping_minute (
     host_id VARCHAR(255) NOT NULL,
     target VARCHAR(255) NOT NULL,
@@ -92,7 +93,7 @@ CREATE TABLE IF NOT EXISTS ping_minute (
     last_sample_at BIGINT NOT NULL,
     PRIMARY KEY(host_id, target, minute_at)
 );
-CREATE INDEX IF NOT EXISTS idx_ping_minute_time ON ping_minute(minute_at);
+
 
 CREATE TABLE IF NOT EXISTS zabbix_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -111,7 +112,7 @@ DROP TABLE IF EXISTS analytics_checkpoint_block;
 DROP TABLE IF EXISTS analytics_checkpoint_guard;
 DROP TABLE IF EXISTS host_latency_policy;
 
--- Rebuildable accelerators; ping_minute remains the durable source of truth.
+-- Legacy source for the idempotent migration into ping_aggregate below.
 CREATE TABLE IF NOT EXISTS ping_rollup (
     host_id VARCHAR(255) NOT NULL,
     target VARCHAR(255) NOT NULL,
@@ -127,24 +128,47 @@ CREATE TABLE IF NOT EXISTS ping_rollup (
     valid_minutes BIGINT NOT NULL,
     PRIMARY KEY(host_id, target, resolution, bucket_at)
 );
-CREATE INDEX IF NOT EXISTS idx_ping_rollup_time ON ping_rollup(resolution, bucket_at);
+
 ALTER TABLE ping_aggregation_progress ADD COLUMN IF NOT EXISTS rollups_ready BOOLEAN NOT NULL DEFAULT FALSE;
 
--- Last fully built dashboard generation, compressed JSON (gzip/base64).
--- Database replacement commits before the in-memory generation is published.
-CREATE TABLE IF NOT EXISTS availability_snapshot (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    format_version INTEGER NOT NULL,
-    built_at BIGINT NOT NULL,
-    payload TEXT NOT NULL
+-- History format 3 uses exclusive durable deletion marks per resolution.
+ALTER TABLE ping_aggregation_progress ADD COLUMN IF NOT EXISTS rollup_format INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS ping_history_retention (
+    resolution BIGINT PRIMARY KEY,
+    retained_from BIGINT NOT NULL
 );
+-- A partially promoted interval stays visible at its source resolution until
+-- every bounded transaction has committed. Cursor and partial destination are atomic.
+CREATE TABLE IF NOT EXISTS ping_history_promotion (
+    resolution BIGINT PRIMARY KEY,
+    through_at BIGINT NOT NULL,
+    cursor_at BIGINT NOT NULL,
+    cursor_host VARCHAR(255) NOT NULL,
+    cursor_target VARCHAR(255) NOT NULL
+);
+-- Five minutes is now the terminal resolution. Cancel obsolete in-flight
+-- promotions without deleting data or advancing any published cutoff.
+-- Keep the old promotion cutoffs so already-coarsened data is readable exactly
+-- once; incomplete destination copies remain outside the readable ranges.
+-- The former two-day expiration had no destination, so its mark is safely removed.
+DELETE FROM ping_history_retention WHERE resolution=172800000;
+DELETE FROM ping_history_promotion WHERE resolution>=300000;
+-- Derived cache and its journal are no longer used.
+DROP TABLE IF EXISTS availability_snapshot;
+DROP TABLE IF EXISTS availability_change;
+DROP TABLE IF EXISTS availability_change_state;
 
--- Additive corrections committed with minute summaries; revision is the ingestion cursor.
-CREATE TABLE IF NOT EXISTS availability_change (
-    revision BIGINT NOT NULL,
+-- Optional extremes: historical minutes without complete extrema remain unknown.
+ALTER TABLE ping_minute ADD COLUMN IF NOT EXISTS latency_min DOUBLE PRECISION;
+ALTER TABLE ping_minute ADD COLUMN IF NOT EXISTS latency_max DOUBLE PRECISION;
+
+-- All resolutions share the same entity; resolution and bucket_at are in milliseconds.
+CREATE TABLE IF NOT EXISTS ping_aggregate (
     host_id VARCHAR(255) NOT NULL,
     target VARCHAR(255) NOT NULL,
-    minute_at BIGINT NOT NULL,
+    resolution BIGINT NOT NULL,
+    bucket_at BIGINT NOT NULL,
+    total_pings BIGINT NOT NULL,
     healthy BIGINT NOT NULL,
     degraded BIGINT NOT NULL,
     lost BIGINT NOT NULL,
@@ -152,20 +176,34 @@ CREATE TABLE IF NOT EXISTS availability_change (
     latency_sum DOUBLE PRECISION NOT NULL,
     last_sample_at BIGINT NOT NULL,
     valid_minutes BIGINT NOT NULL,
-    PRIMARY KEY(revision, host_id, target, minute_at)
+    latency_min DOUBLE PRECISION,
+    latency_max DOUBLE PRECISION,
+    PRIMARY KEY(host_id, target, resolution, bucket_at)
 );
-CREATE TABLE IF NOT EXISTS availability_change_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    floor_revision BIGINT NOT NULL
-);
--- Existing snapshots older than this floor require one controlled rebuild on upgrade.
-INSERT INTO availability_change_state(id,floor_revision)
-SELECT 1,cursor_id FROM ping_aggregation_progress
-WHERE id=1 AND NOT EXISTS (SELECT 1 FROM availability_change_state WHERE id=1);
 
--- Optional extremes: historical minutes without complete extrema remain unknown.
-ALTER TABLE ping_minute ADD COLUMN IF NOT EXISTS latency_min DOUBLE PRECISION;
-ALTER TABLE ping_minute ADD COLUMN IF NOT EXISTS latency_max DOUBLE PRECISION;
+-- Copy without changing the cursor or retention marks. If startup is interrupted,
+-- each committed copy is skipped on retry; the sources are dropped only after both copies succeed.
+INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,total_pings,healthy,degraded,lost,
+    errors,latency_sum,last_sample_at,valid_minutes,latency_min,latency_max)
+SELECT m.host_id,m.target,60000,m.minute_at,m.total_pings,m.healthy,m.degraded,m.lost,
+    m.errors,m.latency_sum,m.last_sample_at,CASE WHEN m.healthy+m.degraded+m.lost>0 THEN 1 ELSE 0 END,
+    m.latency_min,m.latency_max
+FROM ping_minute m
+WHERE NOT EXISTS (SELECT 1 FROM ping_aggregate a WHERE a.host_id=m.host_id AND a.target=m.target
+    AND a.resolution=60000 AND a.bucket_at=m.minute_at);
+
+INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,total_pings,healthy,degraded,lost,
+    errors,latency_sum,last_sample_at,valid_minutes)
+SELECT r.host_id,r.target,r.resolution,r.bucket_at,r.total_pings,r.healthy,r.degraded,r.lost,
+    r.errors,r.latency_sum,r.last_sample_at,r.valid_minutes
+FROM ping_rollup r
+WHERE NOT EXISTS (SELECT 1 FROM ping_aggregate a WHERE a.host_id=r.host_id AND a.target=r.target
+    AND a.resolution=r.resolution AND a.bucket_at=r.bucket_at);
+
+CREATE INDEX IF NOT EXISTS idx_ping_aggregate_time ON ping_aggregate(resolution, bucket_at);
+DROP TABLE IF EXISTS ping_minute;
+DROP TABLE IF EXISTS ping_rollup;
+
 
 ALTER TABLE collector_batch ADD COLUMN IF NOT EXISTS rejection VARCHAR(255);
 
@@ -661,3 +699,35 @@ CREATE TABLE IF NOT EXISTS availability_settings_audit (
     changed_by VARCHAR(255) NOT NULL
 );
 ALTER TABLE ping_sample ADD COLUMN IF NOT EXISTS policy_revision BIGINT NOT NULL DEFAULT 1;
+
+
+-- Operational history of the aggregation service, independent from measurements.
+CREATE TABLE IF NOT EXISTS ping_aggregation_execution (
+    id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    started_at BIGINT NOT NULL,
+    finished_at BIGINT,
+    status VARCHAR(20) NOT NULL,
+    phase VARCHAR(20) NOT NULL,
+    resolution_minutes INTEGER,
+    raw_batches BIGINT NOT NULL DEFAULT 0,
+    raw_pings BIGINT NOT NULL DEFAULT 0,
+    minute_summaries BIGINT NOT NULL DEFAULT 0,
+    history_batches BIGINT NOT NULL DEFAULT 0,
+    history_rows BIGINT NOT NULL DEFAULT 0,
+    raw_cursor BIGINT,
+    raw_boundary BIGINT,
+    error VARCHAR(255)
+);
+
+-- Per-resolution operational details, retained with their parent cycle.
+CREATE TABLE IF NOT EXISTS ping_aggregation_execution_stage (
+    execution_id BIGINT NOT NULL REFERENCES ping_aggregation_execution(id) ON DELETE CASCADE,
+    source_minutes INTEGER NOT NULL,
+    started_at BIGINT,
+    finished_at BIGINT,
+    status VARCHAR(20) NOT NULL,
+    batches BIGINT NOT NULL DEFAULT 0,
+    source_rows BIGINT NOT NULL DEFAULT 0,
+    destination_rows BIGINT NOT NULL DEFAULT 0,
+    PRIMARY KEY (execution_id, source_minutes)
+);

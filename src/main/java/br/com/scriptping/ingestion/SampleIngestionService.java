@@ -59,7 +59,9 @@ public class SampleIngestionService {
         repository.lockIngestion();
         timing.lockNanos = System.nanoTime() - started;
         started = System.nanoTime();
-        long now = System.currentTimeMillis(), cutoff = now - Duration.ofHours(settings.number("replay")).toMillis();
+        long now = System.currentTimeMillis();
+        long cutoff = Math.max(now - Duration.ofHours(settings.number("replay")).toMillis(),
+            repository.retainedMinuteFrom());
         var identities = new HashSet<CollectorBatchKey>();
         var pendingReceipts = new ArrayList<CollectorBatchReceipt>();
         var rows = new ArrayList<Row>();
