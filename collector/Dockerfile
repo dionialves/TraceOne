@@ -6,7 +6,8 @@ COPY collector/go.mod collector/go.sum ./
 RUN go mod download
 
 COPY collector/ ./
-RUN go test ./... \
+# SQLite integration packages perform durable writes; avoid competing for disk I/O.
+RUN go test -p 1 ./... \
     && CGO_ENABLED=0 go build -trimpath -o /collector ./cmd/collector
 
 FROM alpine:3.22

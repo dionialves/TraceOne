@@ -24,6 +24,26 @@ import (
 	"time"
 )
 
+// Persistent integration tests exercise real SQLite FULL-synchronous commits.
+// Give storage and gRPC cleanup time on a contended CI/build disk without
+// changing the collector's production ACK deadline or skipping assertions.
+const (
+	testDeliveryTimeout = 30 * time.Second
+	testStreamTimeout   = 3 * testDeliveryTimeout
+	testPollInterval    = 10 * time.Millisecond
+)
+
+func waitForDisconnect(t *testing.T, s *Server) {
+	t.Helper()
+	deadline := time.Now().Add(testDeliveryTimeout)
+	for s.connected.Load() && time.Now().Before(deadline) {
+		time.Sleep(testPollInterval)
+	}
+	if s.connected.Load() {
+		t.Fatal("previous stream did not release its connection and reservations")
+	}
+}
+
 type silent struct{ done chan struct{} }
 
 func (s *silent) Send(string, uint64) error            { return nil }
@@ -46,7 +66,8 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 		id = queue.ID
 	}
 	e := engine.New(id, &silent{make(chan struct{})}, 8)
-	s := New(e, 2, 2, 5*time.Millisecond)
+	// This test covers size-triggered batching and replay, not timer-triggered flush.
+	s := New(e, 2, 2, time.Second)
 	s.Queue = queue
 	logPath := filepath.Join(t.TempDir(), "collector.log")
 	logger, err := audit.Open(logPath, 1<<20, 2)
@@ -55,6 +76,9 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 	}
 	s.Audit = logger
 	defer logger.Close()
+	// Make both results available before the size-triggered batch starts.
+	e.Results <- &pb.Result{CollectorId: id, AttemptId: 1}
+	e.Results <- &pb.Result{CollectorId: id, AttemptId: 2}
 	go e.Run(ctx)
 	done := make(chan struct{})
 	go func() { defer close(done); s.Run(ctx) }()
@@ -71,7 +95,7 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 	defer conn.Close()
 	client := pb.NewCollectorClient(conn)
 	open := func() (pb.Collector_ConnectClient, context.CancelFunc) {
-		c, stop := context.WithTimeout(ctx, 3*time.Second)
+		c, stop := context.WithTimeout(ctx, testStreamTimeout)
 		stream, err := client.Connect(c)
 		if err != nil {
 			t.Fatal(err)
@@ -82,17 +106,12 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 		return stream, stop
 	}
 	stream, stop := open()
-	e.Results <- &pb.Result{CollectorId: id, AttemptId: 1}
-	e.Results <- &pb.Result{CollectorId: id, AttemptId: 2}
 	first, err := stream.Recv()
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop()
-	deadline := time.Now().Add(time.Second)
-	for s.connected.Load() && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
+	waitForDisconnect(t, s)
 	stream, stop = open()
 	defer stop()
 	replay, err := stream.Recv()
@@ -105,7 +124,7 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 	if err = stream.Send(&pb.Command{ProtocolVersion: 1, Body: &pb.Command_Ack{Ack: &pb.Ack{CollectorId: id, BatchId: replay.BatchId}}}); err != nil {
 		t.Fatal(err)
 	}
-	deadline = time.Now().Add(time.Second)
+	deadline := time.Now().Add(testDeliveryTimeout)
 	for time.Now().Before(deadline) {
 		s.mu.Lock()
 		n := len(s.batches)
@@ -116,8 +135,12 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 			}
 			n = int(stats.Batches)
 		}
+		// SQLite publishes the committed snapshot before Connect finishes ACK
+		// bookkeeping and queues its audit events. Wait for both before closing
+		// the logger, otherwise a successful ACK can appear to lose audit events.
+		settled := n == 0 && s.inFlightCount == 0
 		s.mu.Unlock()
-		if n == 0 {
+		if settled {
 			logger.Close()
 			data, err := os.ReadFile(logPath)
 			if err != nil {
@@ -140,9 +163,13 @@ func testStreamingReplay(t *testing.T, persistent bool) {
 			}
 			return
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(testPollInterval)
 	}
-	t.Fatal("ack did not release replay buffer")
+	if queue != nil {
+		stats, err := queue.Stats()
+		t.Fatalf("ACK did not release replay buffer within %s: stats=%+v err=%v metrics=%v", testDeliveryTimeout, stats, err, queue.Metrics())
+	}
+	t.Fatalf("ACK did not release replay buffer within %s", testDeliveryTimeout)
 }
 func TestOfflineBufferIsBounded(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -223,7 +250,7 @@ func TestNegotiatedWindowBackpressureAndReplay(t *testing.T) {
 			}
 			defer conn.Close()
 			open := func() (pb.Collector_ConnectClient, context.CancelFunc) {
-				request, stop := context.WithTimeout(ctx, 5*time.Second)
+				request, stop := context.WithTimeout(ctx, testStreamTimeout)
 				if window > 1 {
 					request = metadata.AppendToOutgoingContext(request, "x-routiva-window", fmt.Sprint(window))
 				}
@@ -270,14 +297,12 @@ func TestNegotiatedWindowBackpressureAndReplay(t *testing.T) {
 				}
 			case err := <-nextError:
 				t.Fatal(err)
-			case <-time.After(time.Second):
-				t.Fatal("ACK did not release a delivery slot")
+			case <-time.After(testDeliveryTimeout):
+				stats, err := q.Stats()
+				t.Fatalf("ACK did not release a delivery slot within %s: stats=%+v err=%v metrics=%v", testDeliveryTimeout, stats, err, q.Metrics())
 			}
 			stop()
-			deadline := time.Now().Add(time.Second)
-			for s.connected.Load() && time.Now().Before(deadline) {
-				time.Sleep(time.Millisecond)
-			}
+			waitForDisconnect(t, s)
 			stream, stop = open()
 			defer stop()
 			for i := 2; i <= window+1; i++ {
