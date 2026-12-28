@@ -79,22 +79,6 @@ CREATE TABLE IF NOT EXISTS ping_aggregation_progress (
 INSERT INTO ping_aggregation_progress(id)
 SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ping_aggregation_progress WHERE id=1);
 
--- Legacy source for the idempotent migration into ping_aggregate below.
-CREATE TABLE IF NOT EXISTS ping_minute (
-    host_id VARCHAR(255) NOT NULL,
-    target VARCHAR(255) NOT NULL,
-    minute_at BIGINT NOT NULL,
-    total_pings BIGINT NOT NULL,
-    healthy BIGINT NOT NULL,
-    degraded BIGINT NOT NULL,
-    lost BIGINT NOT NULL,
-    errors BIGINT NOT NULL,
-    latency_sum DOUBLE PRECISION NOT NULL,
-    last_sample_at BIGINT NOT NULL,
-    PRIMARY KEY(host_id, target, minute_at)
-);
-
-
 CREATE TABLE IF NOT EXISTS zabbix_settings (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     payload TEXT NOT NULL
@@ -111,23 +95,6 @@ DROP TABLE IF EXISTS analytics_checkpoint;
 DROP TABLE IF EXISTS analytics_checkpoint_block;
 DROP TABLE IF EXISTS analytics_checkpoint_guard;
 DROP TABLE IF EXISTS host_latency_policy;
-
--- Legacy source for the idempotent migration into ping_aggregate below.
-CREATE TABLE IF NOT EXISTS ping_rollup (
-    host_id VARCHAR(255) NOT NULL,
-    target VARCHAR(255) NOT NULL,
-    resolution BIGINT NOT NULL,
-    bucket_at BIGINT NOT NULL,
-    total_pings BIGINT NOT NULL,
-    healthy BIGINT NOT NULL,
-    degraded BIGINT NOT NULL,
-    lost BIGINT NOT NULL,
-    errors BIGINT NOT NULL,
-    latency_sum DOUBLE PRECISION NOT NULL,
-    last_sample_at BIGINT NOT NULL,
-    valid_minutes BIGINT NOT NULL,
-    PRIMARY KEY(host_id, target, resolution, bucket_at)
-);
 
 ALTER TABLE ping_aggregation_progress ADD COLUMN IF NOT EXISTS rollups_ready BOOLEAN NOT NULL DEFAULT FALSE;
 
@@ -158,10 +125,6 @@ DROP TABLE IF EXISTS availability_snapshot;
 DROP TABLE IF EXISTS availability_change;
 DROP TABLE IF EXISTS availability_change_state;
 
--- Optional extremes: historical minutes without complete extrema remain unknown.
-ALTER TABLE ping_minute ADD COLUMN IF NOT EXISTS latency_min DOUBLE PRECISION;
-ALTER TABLE ping_minute ADD COLUMN IF NOT EXISTS latency_max DOUBLE PRECISION;
-
 -- All resolutions share the same entity; resolution and bucket_at are in milliseconds.
 CREATE TABLE IF NOT EXISTS ping_aggregate (
     host_id VARCHAR(255) NOT NULL,
@@ -181,29 +144,22 @@ CREATE TABLE IF NOT EXISTS ping_aggregate (
     PRIMARY KEY(host_id, target, resolution, bucket_at)
 );
 
--- Copy without changing the cursor or retention marks. If startup is interrupted,
--- each committed copy is skipped on retry; the sources are dropped only after both copies succeed.
-INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,total_pings,healthy,degraded,lost,
-    errors,latency_sum,last_sample_at,valid_minutes,latency_min,latency_max)
-SELECT m.host_id,m.target,60000,m.minute_at,m.total_pings,m.healthy,m.degraded,m.lost,
-    m.errors,m.latency_sum,m.last_sample_at,CASE WHEN m.healthy+m.degraded+m.lost>0 THEN 1 ELSE 0 END,
-    m.latency_min,m.latency_max
-FROM ping_minute m
-WHERE NOT EXISTS (SELECT 1 FROM ping_aggregate a WHERE a.host_id=m.host_id AND a.target=m.target
-    AND a.resolution=60000 AND a.bucket_at=m.minute_at);
-
-INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,total_pings,healthy,degraded,lost,
-    errors,latency_sum,last_sample_at,valid_minutes)
-SELECT r.host_id,r.target,r.resolution,r.bucket_at,r.total_pings,r.healthy,r.degraded,r.lost,
-    r.errors,r.latency_sum,r.last_sample_at,r.valid_minutes
-FROM ping_rollup r
-WHERE NOT EXISTS (SELECT 1 FROM ping_aggregate a WHERE a.host_id=r.host_id AND a.target=r.target
-    AND a.resolution=r.resolution AND a.bucket_at=r.bucket_at);
+-- The startup migration copies legacy history in bounded, resumable transactions.
+-- Its checkpoint is independent of the raw aggregation cursor and retention cuts.
+CREATE TABLE IF NOT EXISTS ping_aggregate_migration (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    stage INTEGER NOT NULL DEFAULT 0,
+    cursor_host VARCHAR(255),
+    cursor_target VARCHAR(255),
+    cursor_resolution BIGINT,
+    cursor_at BIGINT,
+    processed_rows BIGINT NOT NULL DEFAULT 0,
+    inserted_rows BIGINT NOT NULL DEFAULT 0
+);
+INSERT INTO ping_aggregate_migration(id)
+SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ping_aggregate_migration WHERE id=1);
 
 CREATE INDEX IF NOT EXISTS idx_ping_aggregate_time ON ping_aggregate(resolution, bucket_at);
-DROP TABLE IF EXISTS ping_minute;
-DROP TABLE IF EXISTS ping_rollup;
-
 
 ALTER TABLE collector_batch ADD COLUMN IF NOT EXISTS rejection VARCHAR(255);
 
