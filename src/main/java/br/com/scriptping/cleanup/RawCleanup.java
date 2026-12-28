@@ -1,11 +1,11 @@
 package br.com.scriptping.cleanup;
 
 import br.com.scriptping.availability.AvailabilitySettings;
-
 import java.sql.SQLException;
 import java.time.Duration;
-import java.util.List;
-import java.util.function.Consumer;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -25,6 +25,7 @@ public class RawCleanup {
 
     @org.springframework.beans.factory.annotation.Autowired
     private AvailabilitySettings settings;
+
     public RawCleanup(CleanupStore store, CleanupQueue queue,
         @Value("#{availabilitySettings.current().flag('cleanup')}") boolean enabled,
         @Value("#{availabilitySettings.current().flag('keepRaw')}") boolean keepRaw,
@@ -42,55 +43,115 @@ public class RawCleanup {
 
     public void cleanup() {
         if (settings != null) {
-            var v=settings.current();
-            if (v.flag("cleanup")) cleanup(v.flag("keepRaw") ? System.currentTimeMillis()-v.number("retention")*60000L : Long.MAX_VALUE);
+            var v = settings.current();
+            if (v.flag("cleanup")) cleanup(v.flag("keepRaw")
+                ? System.currentTimeMillis() - v.number("retention") * 60000L : Long.MAX_VALUE, v, true);
         } else if (enabled) cleanup(keepRaw ? System.currentTimeMillis() - retentionMillis : Long.MAX_VALUE);
     }
 
     public void cleanup(long cutoff) {
-        queue.drain(enqueue -> {
-            long cursor = store.cursor();
-            // Receipt retention must exceed the configured replay window.
-            long receiptsBefore = System.currentTimeMillis() - Duration.ofDays((settings==null ? AvailabilitySettings.seed() : settings.current()).number("receipts")).toMillis();
-            enqueue.accept(() -> receipts(enqueue, receiptsBefore));
-            enqueue.accept(() -> planRaw(enqueue, cutoff, cursor));
-        });
+        cleanup(cutoff, settings == null ? AvailabilitySettings.seed() : settings.current(), false);
     }
 
-    private void planRaw(Consumer<Runnable> enqueue, long cutoff, long cursor) {
-        Long oldest = store.oldest();
-        if (oldest == null || oldest >= cutoff) return;
-        long end = Math.min(cutoff, store.latest() + 1);
-        LOG.info("event=CLEANUP_RAW_SCAN raw_cursor={} oldest_ms={} end_exclusive_ms={}", cursor, oldest, end);
-        if (oldest < end) discover(enqueue, cursor, oldest, end, end - oldest);
+    private void cleanup(long cutoff, AvailabilitySettings.Values config, boolean automatic) {
+        queue.drain(enqueue -> enqueue.accept(() -> run(cutoff, config, automatic)));
     }
 
-    private void receipts(Consumer<Runnable> enqueue, long cutoff) {
-        int batchSize=settings==null ? this.batchSize : settings.number("cleanupBatch");
-        if (store.deleteReceipts(cutoff, batchSize) == batchSize)
-            enqueue.accept(() -> receipts(enqueue, cutoff));
+    private boolean allowed(AvailabilitySettings.Values config, boolean automatic) {
+        if (Thread.currentThread().isInterrupted()) return false;
+        if (!automatic || settings == null) return true;
+        var current = settings.current();
+        return current.flag("cleanup") && current.flag("keepRaw") == config.flag("keepRaw")
+            && current.number("retention") == config.number("retention");
     }
 
-    private void discover(Consumer<Runnable> enqueue, long cursor, long start, long end, long window) {
-        int batchSize=settings==null ? this.batchSize : settings.number("cleanupBatch");
-        long until = start + Math.min(end - start, window);
-        List<Long> ids;
+    private void run(long cutoff, AvailabilitySettings.Values config, boolean automatic) {
+        long started = System.currentTimeMillis();
+        long deleted = 0;
+        long lastLog = started;
+        BooleanSupplier permitted = () -> allowed(config, automatic);
+        var limits = new Limits(config, settings == null ? batchSize : config.number("cleanupBatch"));
+        LOG.info("event=CLEANUP_RAW_STARTED cutoff_ms={} batch={} window={} timeout_s={}", cutoff,
+            limits.batch, limits.window, limits.timeout);
         try {
-            ids = store.discover(start, until, cursor, batchSize);
-        } catch (DataAccessException timeout) {
-            if (!isTimeout(timeout) || until - start <= 1) throw timeout;
-            long reduced = Math.max(1, (until - start) / 2);
-            LOG.warn("event=CLEANUP_DISCOVERY_TIMEOUT window_ms={}", reduced);
-            enqueue.accept(() -> discover(enqueue, cursor, start, end, reduced));
+            if (!allowed(config, automatic)) return;
+            var sweep = retry(() -> store.begin(limits.timeout), limits, permitted);
+            LOG.info("event=CLEANUP_RAW_SCAN raw_cursor={} scan_id={} floor_id={}", sweep.boundary(), sweep.position(), sweep.floor());
+            boolean complete = !sweep.active();
+            while (!complete && allowed(config, automatic)) {
+                long batchStart = System.currentTimeMillis();
+                var step = retry(() -> store.step(cutoff, limits.window, limits.batch, limits.timeout), limits, permitted);
+                deleted += step.deleted();
+                complete = step.complete();
+                long now = System.currentTimeMillis();
+                if (step.deleted() > 0 || complete || now - lastLog >= 10_000) {
+                    LOG.info("event=CLEANUP_RAW_BATCH deleted={} duration_ms={} total_deleted={} scan_id={} raw_cursor={}",
+                        step.deleted(), now - batchStart, deleted, step.position(), step.boundary());
+                    lastLog = now;
+                }
+            }
+            if (!complete || !allowed(config, automatic)) {
+                LOG.info("event=CLEANUP_RAW_PAUSED total_deleted={}", deleted);
+                return;
+            }
+            LOG.info("event=CLEANUP_RAW_FINISHED total_deleted={} duration_ms={}", deleted, System.currentTimeMillis() - started);
+        } catch (CancellationException paused) {
+            LOG.info("event=CLEANUP_RAW_PAUSED total_deleted={}", deleted);
             return;
+        } catch (RuntimeException failure) {
+            LOG.error("event=CLEANUP_RAW_FAILED total_deleted={} duration_ms={} next_cycle=retry",
+                deleted, System.currentTimeMillis() - started, failure);
         }
-        if (!ids.isEmpty()) enqueue.accept(() -> store.delete(ids));
-        long next = ids.size() == batchSize ? start : until;
-        if (next < end) enqueue.accept(() -> discover(enqueue, cursor, next, end, window));
+
+        // Receipt maintenance is independent of the raw sweep and its checkpoint.
+        if (!allowed(config, automatic)) return;
+        try {
+            long receiptsBefore = System.currentTimeMillis() - Duration.ofDays(config.number("receipts")).toMillis();
+            while (allowed(config, automatic)) {
+                int count = retry(() -> store.deleteReceipts(receiptsBefore, limits.batch, limits.timeout), limits, permitted);
+                if (count < limits.batch) break;
+            }
+        } catch (CancellationException paused) {
+            LOG.info("event=CLEANUP_RECEIPTS_PAUSED");
+        } catch (RuntimeException failure) {
+            LOG.error("event=CLEANUP_RECEIPTS_FAILED next_cycle=retry", failure);
+        }
+    }
+
+    private static final class Limits {
+        int batch, window;
+        final int timeout, retries, delay;
+        Limits(AvailabilitySettings.Values config, int batch) {
+            this.batch = batch;
+            window = config.number("cleanupWindow");
+            timeout = config.number("cleanupTimeout");
+            retries = config.number("cleanupRetries");
+            delay = config.number("cleanupRetryDelay");
+        }
+    }
+
+    private <T> T retry(Supplier<T> operation, Limits limits, BooleanSupplier permitted) {
+        for (int attempt = 0; ; attempt++) {
+            if (!permitted.getAsBoolean()) throw new CancellationException();
+            try {
+                return operation.get();
+            } catch (DataAccessException failure) {
+                if (!isTimeout(failure) || attempt >= limits.retries) throw failure;
+                limits.batch = Math.max(1, limits.batch / 2);
+                limits.window = Math.max(1, limits.window / 2);
+                LOG.warn("event=CLEANUP_RAW_TIMEOUT attempt={} next_batch={} window_ids={}",
+                    attempt + 1, limits.batch, limits.window);
+                try {
+                    Thread.sleep(limits.delay * 1000L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw failure;
+                }
+            }
+        }
     }
 
     private boolean isTimeout(DataAccessException failure) {
-        // PostgreSQL reports JDBC statement cancellation as SQLSTATE 57014.
         return failure instanceof QueryTimeoutException
             || failure.getMostSpecificCause() instanceof SQLException sql && "57014".equals(sql.getSQLState());
     }

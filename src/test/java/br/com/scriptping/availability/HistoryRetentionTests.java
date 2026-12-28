@@ -135,14 +135,17 @@ class HistoryRetentionTests extends MinuteTestSupport {
 
     @Test void legacySettingsAreLoadedWithNewRetentionDefaultsAndNoPublicationFields() {
         String old=AvailabilitySettings.seed().values().entrySet().stream()
-            .filter(e->!e.getKey().startsWith("retain"))
+            .filter(e->!e.getKey().startsWith("retain") && !e.getKey().startsWith("cleanup"))
             .map(e->e.getKey()+"="+e.getValue()).collect(java.util.stream.Collectors.joining(","))
-            + ",publication=12345,publicationDelay=456,retain5=60,retain10=90,retain1440=1825,retain2880=2555";
+            + ",cleanup=1,cleanupBatch=1000,cleanupHours=2,publication=12345,publicationDelay=456,retain5=60,retain10=90,retain1440=1825,retain2880=2555";
         jdbc.update("UPDATE availability_settings SET settings=? WHERE id=1",old);
         jdbc.update("UPDATE availability_policy_version SET settings=? WHERE revision=1",old);
         startAggregation();
         var settings=context.getBean(AvailabilitySettings.class).current();
         assertThat(settings.number("retain1")).isEqualTo(15);
+        assertThat(settings.number("cleanupMinutes")).isEqualTo(120);
+        assertThat(settings.number("cleanupTimeout")).isEqualTo(15);
+        assertThat(settings.values()).doesNotContainKeys("cleanupHours");
         assertThat(settings.values()).doesNotContainKeys("publication","publicationDelay","retain5","retain10","retain1440","retain2880");
     }
 

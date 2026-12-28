@@ -59,6 +59,7 @@ class SampleStoreRetentionTests {
     void clearSamples() {
         jdbc.update("DELETE FROM ping_sample");
         jdbc.update("DELETE FROM collector_batch");
+        jdbc.update("UPDATE ping_raw_cleanup_progress SET floor_id=0, scan_id=0, boundary_id=0, active=FALSE WHERE id=1");
     }
 
     @Test
@@ -97,6 +98,32 @@ class SampleStoreRetentionTests {
         retention.cleanup(now - Duration.ofHours(48).toMillis());
         assertThat(jdbc.queryForList("SELECT host_id FROM ping_sample ORDER BY host_id", String.class))
             .containsExactly("recent", "unprocessed");
+    }
+
+    @Test
+    void laterIdsWithOldTimestampsAreDeletedAndYoungRowsAreRevisited() {
+        long now = System.currentTimeMillis();
+        insert("young", now, 10d, null);
+        insert("late", now - Duration.ofHours(49).toMillis(), 10d, null);
+        markProcessed();
+        retention.cleanup(now - Duration.ofHours(48).toMillis());
+        assertThat(jdbc.queryForList("SELECT host_id FROM ping_sample", String.class)).containsExactly("young");
+        retention.cleanup(now + 1);
+        assertThat(jdbc.queryForList("SELECT host_id FROM ping_sample", String.class)).isEmpty();
+    }
+
+    @Test
+    void resumesInterruptedSweepFromCommittedCheckpoint() {
+        long now = System.currentTimeMillis();
+        for (int i = 0; i < 5; i++) insert("expired-" + i, now - Duration.ofHours(49).toMillis(), 10d, null);
+        markProcessed();
+        store.begin(15);
+        store.step(now - Duration.ofHours(48).toMillis(), 100000, 2, 15);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample", Long.class)).isEqualTo(3);
+        assertThat(jdbc.queryForObject("SELECT active FROM ping_raw_cleanup_progress WHERE id=1", Boolean.class)).isTrue();
+        retention.cleanup(now - Duration.ofHours(48).toMillis());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_sample", Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT active FROM ping_raw_cleanup_progress WHERE id=1", Boolean.class)).isFalse();
     }
 
     @Test

@@ -13,7 +13,11 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 @RequestMapping("/configuracao/disponibilidade")
 public class AvailabilitySettingsController {
     private final AvailabilitySettings settings;
-    public AvailabilitySettingsController(AvailabilitySettings settings) { this.settings=settings; }
+    private final AvailabilitySchedules schedules;
+    public AvailabilitySettingsController(AvailabilitySettings settings, AvailabilitySchedules schedules) {
+        this.settings=settings;
+        this.schedules=schedules;
+    }
     private static String date(long time) {
         return DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm").withZone(AvailabilityPeriod.ZONE).format(Instant.ofEpochMilli(time));
     }
@@ -34,9 +38,21 @@ public class AvailabilitySettingsController {
         model.addAttribute("sections",AvailabilitySettings.sections());
         model.addAttribute("values",values);
         model.addAttribute("savedValues",state.config().values());
+        model.addAttribute("cleanupRunning",schedules.running());
         model.addAttribute("periods",AvailabilityPeriod.OPTIONS);
         model.addAttribute("pending",state.latest().start()>System.currentTimeMillis() ? date(state.latest().start()) : null);
         return "availability-settings";
+    }
+
+    @PostMapping("/limpeza/executar")
+    public String executeCleanup(RedirectAttributes redirect) {
+        if (!settings.current().flag("cleanup"))
+            redirect.addFlashAttribute("error","Ative e salve a limpeza automática antes de executar.");
+        else if (schedules.requestCleanup())
+            redirect.addFlashAttribute("feedback","Limpeza solicitada. A execução ocorre em segundo plano.");
+        else
+            redirect.addFlashAttribute("feedback","Já existe uma limpeza em andamento ou aguardando execução.");
+        return "redirect:/configuracao/disponibilidade";
     }
 
     @PostMapping

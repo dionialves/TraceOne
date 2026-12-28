@@ -211,6 +211,17 @@ ALTER TABLE collector_batch ADD COLUMN IF NOT EXISTS rejection VARCHAR(255);
 ALTER TABLE ping_aggregation_progress ADD COLUMN IF NOT EXISTS raw_cursor_id BIGINT;
 UPDATE ping_aggregation_progress SET raw_cursor_id=cursor_id WHERE raw_cursor_id IS NULL;
 
+-- Durable raw cleanup sweep. The floor advances only over verified empty ID ranges.
+CREATE TABLE IF NOT EXISTS ping_raw_cleanup_progress (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    floor_id BIGINT NOT NULL DEFAULT 0,
+    scan_id BIGINT NOT NULL DEFAULT 0,
+    boundary_id BIGINT NOT NULL DEFAULT 0,
+    active BOOLEAN NOT NULL DEFAULT FALSE
+);
+INSERT INTO ping_raw_cleanup_progress(id)
+SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ping_raw_cleanup_progress WHERE id=1);
+
 -- Bounded receipt retention follows this order without scanning all receipts.
 CREATE INDEX IF NOT EXISTS idx_collector_batch_retention
 ON collector_batch(committed_at, collector_id, batch_id);

@@ -30,7 +30,11 @@ keepRaw|0|0|1|Manter pings brutos|Escolha Sim para guardar o resultado de cada p
 retention|2880|1|5256000|Retenção de pings (min)|Por quantos minutos guardar os resultados individuais quando “Manter pings brutos” está ativo. Depois desse prazo, a limpeza pode apagar os resultados já processados.|PING_RAW_RETENTION_MINUTES
 cleanup|1|0|1|Limpeza automática|A limpeza automática libera espaço ao apagar resultados de pings já processados que podem ser removidos e comprovantes vencidos. Também apaga os resumos marcados após sua transferência ao próximo nível ou vencimento da última retenção.|PING_CLEANUP_ENABLED
 cleanupBatch|1000|1|10000|Registros por limpeza|Quantos registros a limpeza pode apagar de uma só vez. Um número menor reduz o trabalho do banco de dados em cada etapa.|PING_CLEANUP_BATCH_SIZE
-cleanupHours|1|1|168|Intervalo de limpeza (h)|Quantas horas esperar entre as limpezas automáticas. Quanto maior o intervalo, mais tempo os dados vencidos podem ocupar espaço.
+cleanupMinutes|60|1|10080|Intervalo de limpeza (min)|Quantos minutos esperar após uma execução antes de iniciar a próxima limpeza automática.
+cleanupWindow|100000|100|1000000|Intervalo de IDs por busca|Limita a faixa de identificadores examinada por consulta, evitando percorrer toda a tabela de pings.
+cleanupTimeout|15|1|120|Timeout da limpeza (s)|Tempo máximo para cada consulta de limpeza de pings brutos. Se excedido, o sistema reduz a busca e tenta novamente.
+cleanupRetries|4|1|10|Retentativas da limpeza|Quantas novas tentativas fazer após uma falha temporária antes de preservar o progresso para o próximo ciclo.
+cleanupRetryDelay|5|1|60|Espera entre retentativas (s)|Quanto tempo esperar entre tentativas de limpeza após uma falha temporária.
 replay|48|1|720|Reprocessamento (h)|Se a comunicação falhar, o coletor pode reenviar medições antigas. Este é o tempo máximo desde a medição para que o sistema ainda a aceite.
 receipts|9|1|365|Comprovantes (dias)|Por quantos dias o sistema guarda a confirmação de que recebeu um grupo de resultados. Isso evita contar os mesmos resultados duas vezes em caso de reenvio.
 retain1|15|1|36500|Agregação de 1 minuto (dias)|Por quantos dias manter os resumos de 1 minuto. Ao atingir essa idade desde a coleta, os dados são consolidados somente no próximo nível e marcados para exclusão após a gravação.

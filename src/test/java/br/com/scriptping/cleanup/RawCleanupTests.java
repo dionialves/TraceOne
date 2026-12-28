@@ -1,29 +1,31 @@
 package br.com.scriptping.cleanup;
 
-import java.util.List;
+import br.com.scriptping.availability.AvailabilitySettings;
+import java.util.HashMap;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.QueryTimeoutException;
+import org.springframework.test.util.ReflectionTestUtils;
 import static org.mockito.Mockito.*;
 
 class RawCleanupTests {
-    @Test void splitWindowsKeepOriginalCursorUntilNextRound() {
+    @Test void retriesSameDurableSweepWithSmallerLimits() {
         var store = mock(CleanupStore.class);
-        when(store.oldest()).thenReturn(100L);
-        when(store.latest()).thenReturn(199L);
-        when(store.cursor()).thenReturn(1L, 2L);
-        when(store.discover(100, 200, 1, 2)).thenThrow(new QueryTimeoutException("timeout"));
-        when(store.discover(100, 150, 1, 2)).thenReturn(List.of(1L));
-        when(store.discover(100, 200, 2, 2)).thenReturn(List.of(2L));
-        var cleanup = new RawCleanup(store, new CleanupQueue(), true, false, 2880, 2);
+        var settings = mock(AvailabilitySettings.class);
+        var values = new HashMap<>(AvailabilitySettings.seed().values());
+        values.put("cleanupRetryDelay", 1d);
+        values.put("cleanupWindow", 100d);
+        values.put("cleanupBatch", 4d);
+        when(settings.current()).thenReturn(new AvailabilitySettings.Values(values));
+        when(store.begin(15)).thenReturn(new CleanupStore.Sweep(0, 0, 100, true));
+        when(store.step(Long.MAX_VALUE, 100, 4, 15)).thenThrow(new QueryTimeoutException("timeout"));
+        when(store.step(Long.MAX_VALUE, 50, 2, 15))
+            .thenReturn(new CleanupStore.Step(50, 100, 2, false), new CleanupStore.Step(100, 100, 1, true));
+        var cleanup = new RawCleanup(store, new CleanupQueue(), true, false, 2880, 4);
+        ReflectionTestUtils.setField(cleanup, "settings", settings);
 
         cleanup.cleanup();
-        verify(store).cursor();
-        verify(store).discover(150, 200, 1, 2);
-        verify(store).delete(List.of(1L));
-        verify(store, never()).delete(List.of(2L));
-
-        cleanup.cleanup();
-        verify(store, times(2)).cursor();
-        verify(store).delete(List.of(2L));
+        verify(store).begin(15);
+        verify(store).step(Long.MAX_VALUE, 100, 4, 15);
+        verify(store, times(2)).step(Long.MAX_VALUE, 50, 2, 15);
     }
 }

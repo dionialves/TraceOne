@@ -128,10 +128,14 @@ public class AvailabilitySettings {
     }
     private static Values decode(String text) {
         var values = new HashMap<String,Double>();
-        SEED.forEach((key,value) -> { if (key.startsWith("retain") || key.equals("aggregationEnabled")) values.put(key,value); });
+        SEED.forEach((key,value) -> { if (key.startsWith("retain") || key.equals("aggregationEnabled") || key.startsWith("cleanup")) values.put(key,value); });
         boolean legacyRetention=true;
         for (String entry : text.split(",")) {
             var pair = entry.split("=");
+            if (pair[0].equals("cleanupHours")) {
+                values.put("cleanupMinutes", Double.valueOf(pair[1]) * 60);
+                continue;
+            }
             if (pair[0].equals("retain1")) legacyRetention=false;
             if (pair[0].startsWith("retain") && !SEED.containsKey(pair[0])) continue;
             if (!Set.of("publication","publicationDelay").contains(pair[0])) values.put(pair[0],Double.valueOf(pair[1]));

@@ -4,6 +4,7 @@ import br.com.scriptping.aggregation.MinuteAggregationService;
 import br.com.scriptping.cleanup.RawCleanup;
 import java.time.*;
 import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ class AvailabilitySchedules {
     private final RawCleanup cleanup;
     private final MinuteAggregationService summaries;
     private ScheduledFuture<?> clean;
+    private final AtomicBoolean running = new AtomicBoolean();
 
     AvailabilitySchedules(AvailabilitySettings settings, @org.springframework.beans.factory.annotation.Qualifier("cleanupScheduler") TaskScheduler cleanupScheduler, RawCleanup cleanup, MinuteAggregationService summaries) {
         this.settings=settings;
@@ -28,6 +30,31 @@ class AvailabilitySchedules {
 
     @EventListener
     synchronized void changed(AvailabilitySettings.Changed event) { schedule(event.previous()); }
+
+    boolean running() { return running.get(); }
+
+    boolean requestCleanup() {
+        if (!settings.current().flag("cleanup") || !running.compareAndSet(false, true)) return false;
+        try {
+            cleanupScheduler.schedule(this::runReserved, Instant.now());
+            return true;
+        } catch (RuntimeException failure) {
+            running.set(false);
+            throw failure;
+        }
+    }
+
+    private void automaticCleanup() {
+        if (settings.current().flag("cleanup") && running.compareAndSet(false, true)) runReserved();
+    }
+
+    private void runReserved() {
+        try {
+            clean();
+        } finally {
+            running.set(false);
+        }
+    }
 
     private void clean() {
         cleanup.cleanup();
@@ -45,10 +72,10 @@ class AvailabilitySchedules {
     private void schedule(AvailabilitySettings.Values old) {
         var v=settings.current();
         var now=Instant.now();
-        if (old==null || old.number("cleanupHours")!=v.number("cleanupHours")) {
+        if (old==null || old.number("cleanupMinutes")!=v.number("cleanupMinutes")) {
             if (clean!=null) clean.cancel(false);
-            var delay=Duration.ofHours(v.number("cleanupHours"));
-            clean=cleanupScheduler.scheduleWithFixedDelay(this::clean,now.plus(delay),delay);
+            var delay=Duration.ofMinutes(v.number("cleanupMinutes"));
+            clean=cleanupScheduler.scheduleWithFixedDelay(this::automaticCleanup,now.plus(delay),delay);
         }
     }
 }

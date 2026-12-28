@@ -55,6 +55,9 @@ class DashboardTests {
         mvc.perform(post("/configuracao/disponibilidade")
             .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
             .andExpect(status().isForbidden());
+        mvc.perform(post("/configuracao/disponibilidade/limpeza/executar")
+            .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+            .andExpect(status().isForbidden());
     }
 
     @Test
@@ -63,10 +66,10 @@ class DashboardTests {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("Coleta ICMP","Classificação","Indicadores","Retenção de dados","Avançado",
             "name=\"critical\"","name=\"_csrf\"").doesNotContain("role=\"tablist\"");
-        assertThat(settings.current().values()).hasSize(41);
+        assertThat(settings.current().values()).hasSize(45);
         settings.current().values().keySet().forEach(key ->
             assertThat(html).as(key).containsOnlyOnce("name=\"" + key + "\""));
-        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(38);
+        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(42);
         assertThat(html).contains("icons.svg#help", "Essa consulta não envia um novo ping.");
         assertThat(html).containsOnlyOnce("<footer class=\"zabbix-actions\">")
             .containsOnlyOnce("</svg>Salvar")
@@ -74,7 +77,7 @@ class DashboardTests {
         assertThat(html).doesNotContain("name=\"retain2880\"", "name=\"retain5\"", "name=\"retain10\"").contains("armazenados por tempo indeterminado");
         assertThat(html).contains("Agregação", "Retenção por resolução",
             "Saúde e validade das leituras", "Atualização da página e do mapa", "Consultas e histórico",
-            "Armazenamento", "Limpeza", "Atenção ≥", "Normal ≤", "Normal ≥", "/availability-settings.js");
+            "Armazenamento", "Limpeza", "Atenção ≥", "Normal ≤", "Normal ≥", "/availability-settings.js", "Executar limpeza agora", "/configuracao/disponibilidade/limpeza/executar");
     }
 
     @Test
