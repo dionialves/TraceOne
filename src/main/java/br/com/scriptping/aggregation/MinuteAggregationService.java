@@ -4,6 +4,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Collections;
 
 import br.com.scriptping.zabbix.Host;
 import br.com.scriptping.ingestion.PingSample;
@@ -97,18 +100,29 @@ public class MinuteAggregationService {
         long through = samples.isEmpty() ? boundary : samples.getLast().id();
         long revision = through > previous.rawCursor() ? Math.max(previous.cursor() + 1, through) : previous.cursor();
         long minuteFloor=history.frozenMinuteFrom();
+        var legacyKeys = legacyKeys(keys, existing);
+        var legacyUpdates = new ArrayList<Object[]>();
         var additions = new ArrayList<PingAggregate>();
         contributions.forEach((key, contribution) -> {
             if (key.bucketAt()<minuteFloor) throw new IllegalStateException("Raw sample is older than the consolidated minute frontier: "+key.bucketAt());
             var stored = existing.get(key);
-            if (stored == null) {
+            if (legacyKeys.contains(key)) {
+                legacyUpdates.add(new Object[]{contribution.total(),contribution.healthy(),contribution.degraded(),
+                    contribution.lost(),contribution.errors(),contribution.sum(),contribution.last(),
+                    key.endpoint().host(),key.endpoint().target(),key.bucketAt()});
+            } else if (stored == null) {
                 additions.add(new PingAggregate(key, contribution));
             } else {
                 stored.setSummary(combine(stored.snapshot(), contribution));
             }
         });
         repository.saveAllAndFlush(additions);
-        updateExtremes(samples, contributions);
+        if (!legacyUpdates.isEmpty()) jdbc.batchUpdate("""
+            UPDATE ping_minute SET total_pings=total_pings+?,healthy=healthy+?,degraded=degraded+?,
+                lost=lost+?,errors=errors+?,latency_sum=latency_sum+?,last_sample_at=GREATEST(last_sample_at,?)
+            WHERE host_id=? AND target=? AND minute_at=?
+            """,legacyUpdates);
+        updateExtremes(samples, contributions, legacyKeys);
 
         long complete = through == boundary
             ? Math.max(previous.completeThrough(), minuteAt(now))
@@ -118,8 +132,25 @@ public class MinuteAggregationService {
         return new Batch(through, boundary, samples.size(), contributions.size());
     }
 
+    /** Existing uncopied minutes retain ownership; genuinely new keys go to ping_aggregate. */
+    private Set<AggregateKey> legacyKeys(List<AggregateKey> keys, Map<AggregateKey, PingAggregate> existing) {
+        var found = new HashSet<AggregateKey>();
+        if (keys.isEmpty() || !new LegacyAggregateMigration(jdbc).exists("ping_minute")) return found;
+        var missing = keys.stream().filter(k -> !existing.containsKey(k)).toList();
+        for (int start=0; start<missing.size(); start+=MINUTE_LOOKUP_BATCH_SIZE) {
+            var chunk=missing.subList(start,Math.min(start+MINUTE_LOOKUP_BATCH_SIZE,missing.size()));
+            var args=new ArrayList<Object>();
+            chunk.forEach(k -> { args.add(k.endpoint().host()); args.add(k.endpoint().target()); args.add(k.bucketAt()); });
+            jdbc.query("SELECT host_id,target,minute_at FROM ping_minute WHERE (host_id,target,minute_at) IN ("
+                + String.join(",",Collections.nCopies(chunk.size(),"(?,?,?)")) + ")",rs -> {
+                found.add(new AggregateKey(new HostTarget(rs.getString(1),rs.getString(2)),MINUTE,rs.getLong(3)));
+            },args.toArray());
+        }
+        return found;
+    }
+
     /** Extrema are maintained by the scheduled aggregation, never the ACK path. */
-    private void updateExtremes(List<PingSample> samples, Map<AggregateKey, Summary> contributions) {
+    private void updateExtremes(List<PingSample> samples, Map<AggregateKey, Summary> contributions, Set<AggregateKey> legacyKeys) {
         var extremes = new HashMap<AggregateKey, double[]>();
         for (var sample : samples) {
             if (sample.hostId().startsWith(br.com.scriptping.ingestion.ClientPingSessions.PREFIX)) continue;
@@ -132,7 +163,8 @@ public class MinuteAggregationService {
             }
         }
         var ranges = new ArrayList<Object[]>();
-        extremes.forEach((key, range) -> ranges.add(new Object[]{range[0], range[0], range[1], range[1],
+        var legacyRanges = new ArrayList<Object[]>();
+        extremes.forEach((key, range) -> (legacyKeys.contains(key)?legacyRanges:ranges).add(new Object[]{range[0], range[0], range[1], range[1],
             key.endpoint().host(), key.endpoint().target(), key.bucketAt(),
             contributions.get(key).healthy() + contributions.get(key).degraded()}));
         if (!ranges.isEmpty()) jdbc.batchUpdate("""
@@ -141,6 +173,12 @@ public class MinuteAggregationService {
             WHERE host_id=? AND target=? AND resolution=60000 AND bucket_at=?
                 AND (latency_min IS NOT NULL OR healthy+degraded=?)
             """, ranges);
+        if (!legacyRanges.isEmpty()) jdbc.batchUpdate("""
+            UPDATE ping_minute SET latency_min=CASE WHEN latency_min IS NULL THEN ? ELSE LEAST(latency_min,?) END,
+                latency_max=CASE WHEN latency_max IS NULL THEN ? ELSE GREATEST(latency_max,?) END
+            WHERE host_id=? AND target=? AND minute_at=?
+                AND (latency_min IS NOT NULL OR healthy+degraded=?)
+            """, legacyRanges);
     }
 
     public List<br.com.scriptping.availability.AvailabilityPeriod.Interval> availableIntervals(
@@ -185,6 +223,8 @@ public class MinuteAggregationService {
     public int deleteMarkedHistory(int limit) {
         if(limit<1 || limit>10000) throw new IllegalArgumentException("Invalid cleanup batch");
         if(!history.ready()) return 0;
+        // Serialize cleanup with late-minute ownership and final source retirement.
+        repository.lockProgress();
         return history.deleteMarked(limit);
     }
 
@@ -193,7 +233,7 @@ public class MinuteAggregationService {
             return Map.of();
         }
         var result = new HashMap<Key, Summary>();
-        for (Summary summary : repository.totals(Math.max(from,history.watermarks().getOrDefault(MINUTE,0L)), to, keys(hosts))) {
+        for (Summary summary : minuteSummaries(from,to,hosts,false)) {
             result.put(summary.key(), summary);
         }
         return result;
@@ -204,7 +244,7 @@ public class MinuteAggregationService {
             return Map.of();
         }
         var result = new HashMap<Long, Summary>();
-        for (Summary summary : repository.series(Math.max(from,history.watermarks().getOrDefault(MINUTE,0L)), to, keys(hosts))) {
+        for (Summary summary : minuteSummaries(from,to,hosts,true)) {
             result.put(summary.minute(), summary);
         }
         return result;
@@ -231,8 +271,20 @@ public class MinuteAggregationService {
     public boolean historyReady() { return history.ready(); }
     public long earliest(List<Host> hosts, long fallback) { return history.earliest(hosts, fallback); }
 
-    private List<HostTarget> keys(List<Host> hosts) {
-        return hosts.stream().map(host -> new HostTarget(host.id(), host.ip())).distinct().toList();
+    private List<Summary> minuteSummaries(long from,long to,List<Host> hosts,boolean series) {
+        var keys=hosts.stream().map(h -> new Key(h.id(),h.ip())).distinct().toList();
+        var args=new ArrayList<Object>();
+        args.add(Math.max(from,history.watermarks().getOrDefault(MINUTE,0L)));
+        args.add(to);
+        keys.forEach(k -> { args.add(k.host()); args.add(k.target()); });
+        String columns=series?"'','',bucket_at":"host_id,target,CAST(0 AS BIGINT)";
+        return jdbc.query("SELECT "+columns+",SUM(total_pings),SUM(healthy),SUM(degraded),SUM(lost),"
+            +"SUM(errors),SUM(latency_sum),MAX(last_sample_at) FROM ping_aggregate_history WHERE resolution=60000"
+            +" AND bucket_at>=? AND bucket_at<? AND (host_id,target) IN ("
+            +String.join(",",Collections.nCopies(keys.size(),"(?,?)"))+") GROUP BY "
+            +(series?"bucket_at":"host_id,target"),(rs,n) -> new Summary(rs.getString(1),rs.getString(2),rs.getLong(3),
+            rs.getLong(4),rs.getLong(5),rs.getLong(6),rs.getLong(7),rs.getLong(8),rs.getDouble(9),rs.getLong(10)),
+            args.toArray());
     }
 
     private static long minuteAt(long timestamp) {

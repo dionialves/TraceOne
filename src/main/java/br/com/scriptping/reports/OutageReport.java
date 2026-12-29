@@ -107,7 +107,7 @@ class OutageReport {
         var points = jdbc.query("""
             WITH host_minutes AS (
                 SELECT host_id, bucket_at AS minute_at, SUM(healthy + degraded) AS replies, SUM(lost) AS losses
-                FROM ping_aggregate WHERE resolution=60000 AND bucket_at >= ? AND bucket_at < ? AND healthy + degraded + lost > 0
+                FROM ping_aggregate_history WHERE resolution=60000 AND bucket_at >= ? AND bucket_at < ? AND healthy + degraded + lost > 0
                 GROUP BY host_id, bucket_at
             )
             SELECT host_id,
@@ -145,7 +145,7 @@ class OutageReport {
             .sorted(java.util.Map.Entry.comparingByKey()).map(group -> group.getValue().averageTimes())
             .sorted((descending ? order.reversed() : order).thenComparing(byName)).toList();
         String coverage = jdbc.query("""
-            SELECT MIN(bucket_at), MAX(bucket_at) FROM ping_aggregate WHERE resolution=60000 AND bucket_at >= ? AND bucket_at < ?
+            SELECT MIN(bucket_at), MAX(bucket_at) FROM ping_aggregate_history WHERE resolution=60000 AND bucket_at >= ? AND bucket_at < ?
             """, rs -> {
                 rs.next();
                 Long first = rs.getObject(1, Long.class);

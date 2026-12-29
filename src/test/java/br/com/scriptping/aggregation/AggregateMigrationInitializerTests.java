@@ -15,7 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class AggregateMigrationInitializerTests {
     @Test
-    void migratesLegacyHistoryBeforeDatabaseDependentBeansAreInitialized() {
+    void exposesLegacyHistoryWithoutCopyBeforeDatabaseDependentBeansAreInitialized() {
         var source = new DriverManagerDataSource(
                 "jdbc:h2:mem:aggregate-startup;MODE=PostgreSQL;DB_CLOSE_DELAY=-1", "sa", "");
         var jdbc = new JdbcTemplate(source);
@@ -38,8 +38,9 @@ class AggregateMigrationInitializerTests {
                     assertThat(context.getBean(Observed.class).rows()).isOne();
                     assertThat(jdbc.queryForObject("""
                         SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name)='ping_minute'
-                        """, Long.class)).isZero();
-                    assertThat(jdbc.queryForObject("SELECT latency_min FROM ping_aggregate", Double.class)).isNull();
+                        """, Long.class)).isOne();
+                    assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate", Long.class)).isZero();
+                    assertThat(jdbc.queryForObject("SELECT latency_min FROM ping_aggregate_history", Double.class)).isNull();
                 });
     }
 
@@ -49,7 +50,7 @@ class AggregateMigrationInitializerTests {
         @DependsOnDatabaseInitialization
         Observed observed(DataSource dataSource) {
             return new Observed(new JdbcTemplate(dataSource).queryForObject(
-                    "SELECT COUNT(*) FROM ping_aggregate", Long.class));
+                    "SELECT COUNT(*) FROM ping_aggregate_history", Long.class));
         }
     }
 

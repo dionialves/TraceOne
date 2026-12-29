@@ -12,8 +12,9 @@ final class HistoricalAggregation {
     private static final List<Long> RESOLUTIONS = AggregationResolution.MILLIS;
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger("routiva.indicators");
     private final JdbcTemplate jdbc;
+    private final LegacyAggregateMigration legacy;
 
-    HistoricalAggregation(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    HistoricalAggregation(JdbcTemplate jdbc) { this.jdbc = jdbc; this.legacy = new LegacyAggregateMigration(jdbc); }
 
     void initialize() {
         if (ready()) return;
@@ -23,13 +24,19 @@ final class HistoricalAggregation {
         if (!cutoffs.isEmpty()) {
             long minuteFloor=cutoffs.getOrDefault(60_000L,0L);
             if (Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS(SELECT 1 FROM ping_aggregate WHERE resolution<>60000 AND bucket_at<?)", Boolean.class, minuteFloor)))
+                "SELECT EXISTS(SELECT 1 FROM ping_aggregate_history WHERE resolution<>60000 AND bucket_at<?)", Boolean.class, minuteFloor)))
                 throw new IllegalStateException("Cannot migrate parallel history with expired minute records without an explicit recovery migration");
             jdbc.update("DELETE FROM ping_history_retention");
         }
+        if (Boolean.TRUE.equals(jdbc.queryForObject("""
+            SELECT NOT EXISTS(SELECT 1 FROM ping_aggregate_history WHERE resolution=60000)
+                AND EXISTS(SELECT 1 FROM ping_aggregate_history WHERE resolution<>60000)
+            """,Boolean.class)))
+            throw new IllegalStateException("Cannot discard legacy rollups without minute history");
         // Older releases materialized duplicate rollups. Minutes are still authoritative
         // when no retention watermark exists; discard only those redundant copies.
         jdbc.update("DELETE FROM ping_aggregate WHERE resolution<>60000");
+        legacy.discardRedundantRollups();
         jdbc.update("UPDATE ping_aggregation_progress SET rollups_ready=TRUE, rollup_format=3 WHERE id=1");
         LOG.info("event=HISTORY_CASCADE_INITIALIZED");
     }
@@ -107,7 +114,7 @@ final class HistoricalAggregation {
         selectionArgs.add(batchSize+1);
         var rows=jdbc.query("""
             SELECT host_id,target,bucket_at,total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,
-                valid_minutes,latency_min,latency_max FROM ping_aggregate WHERE
+                valid_minutes,latency_min,latency_max FROM ping_aggregate_history WHERE
             """+range+" ORDER BY bucket_at,host_id,target LIMIT ?",(rs,n) -> new Contribution(
                 new Summary(rs.getString(1),rs.getString(2),rs.getLong(3),rs.getLong(4),rs.getLong(5),
                     rs.getLong(6),rs.getLong(7),rs.getLong(8),rs.getDouble(9),rs.getLong(10)),
@@ -194,6 +201,25 @@ final class HistoricalAggregation {
             if (deleted>=limit) break;
             long cutoff=cutoffs.getOrDefault(resolution,0L);
             if (cutoff<=0) continue;
+            // Remove legacy copies first (including any duplicate from an interrupted copy).
+            if (resolution==60_000L && legacy.exists("ping_minute")) {
+                deleted+=jdbc.update("""
+                    DELETE FROM ping_minute WHERE (host_id,target,minute_at) IN (
+                        SELECT host_id,target,minute_at FROM ping_minute
+                        WHERE minute_at<? ORDER BY minute_at LIMIT ?
+                    )
+                    """,cutoff,limit-deleted);
+            }
+            if (deleted>=limit) break;
+            if (legacy.exists("ping_rollup")) {
+                deleted+=jdbc.update("""
+                    DELETE FROM ping_rollup WHERE resolution=? AND (host_id,target,bucket_at) IN (
+                        SELECT host_id,target,bucket_at FROM ping_rollup
+                        WHERE resolution=? AND bucket_at<? ORDER BY bucket_at LIMIT ?
+                    )
+                    """,resolution,resolution,cutoff,limit-deleted);
+            }
+            if (deleted>=limit) break;
             deleted+=jdbc.update("""
                 DELETE FROM ping_aggregate WHERE resolution=? AND (host_id,target,bucket_at) IN (
                     SELECT host_id,target,bucket_at FROM ping_aggregate
@@ -201,6 +227,7 @@ final class HistoricalAggregation {
                 )
                 """,resolution,resolution,cutoff,limit-deleted);
         }
+        if (deleted==0) legacy.finishEmptySources();
         return deleted;
     }
 
@@ -275,7 +302,7 @@ final class HistoricalAggregation {
             String sql = "SELECT interval_id,host_id,target,SUM(total_pings),SUM(healthy),SUM(degraded),"
                 + "SUM(lost),SUM(errors),SUM(latency_sum),MAX(last_sample_at),SUM(coverage) FROM ("
                 + "SELECT CASE" + cases + " END AS interval_id,host_id,target,total_pings,healthy,degraded,"
-                + "lost,errors,latency_sum,last_sample_at,valid_minutes AS coverage FROM ping_aggregate"
+                + "lost,errors,latency_sum,last_sample_at,valid_minutes AS coverage FROM ping_aggregate_history"
                 + " WHERE " + time + ">=" + selected.stream().mapToLong(Segment::from).min().orElseThrow()
                 + " AND " + time + "<" + selected.stream().mapToLong(Segment::to).max().orElseThrow()
                 + " AND (" + ranges + ") AND resolution=" + resolution
@@ -385,11 +412,11 @@ final class HistoricalAggregation {
             "(CAST(? AS VARCHAR(255)),CAST(? AS VARCHAR(255)))"));
         var cutoffs=readWatermarks();
         var terms=new ArrayList<String>();
-        terms.add("(SELECT MIN(m.bucket_at) FROM ping_aggregate m WHERE m.host_id=selected.host_id AND m.target=selected.target AND m.resolution=60000 AND m.bucket_at>="+cutoffs.getOrDefault(60_000L,0L)+")");
+        terms.add("(SELECT MIN(m.bucket_at) FROM ping_aggregate_history m WHERE m.host_id=selected.host_id AND m.target=selected.target AND m.resolution=60000 AND m.bucket_at>="+cutoffs.getOrDefault(60_000L,0L)+")");
         for(int i=1;i<RESOLUTIONS.size();i++) {
             long size=RESOLUTIONS.get(i), lower=cutoffs.getOrDefault(size,0L), upper=cutoffs.getOrDefault(RESOLUTIONS.get(i-1),0L);
             if (lower>=upper) continue;
-            terms.add("(SELECT MIN(r.bucket_at) FROM ping_aggregate r WHERE r.host_id=selected.host_id AND r.target=selected.target AND r.resolution="+size+" AND r.bucket_at>="+lower+" AND r.bucket_at<"+upper+")");
+            terms.add("(SELECT MIN(r.bucket_at) FROM ping_aggregate_history r WHERE r.host_id=selected.host_id AND r.target=selected.target AND r.resolution="+size+" AND r.bucket_at>="+lower+" AND r.bucket_at<"+upper+")");
         }
         jdbc.query("SELECT selected.host_id,selected.target,"+
             (terms.size()==1?terms.getFirst():"LEAST("+String.join(",",terms)+")")+

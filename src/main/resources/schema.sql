@@ -144,22 +144,12 @@ CREATE TABLE IF NOT EXISTS ping_aggregate (
     PRIMARY KEY(host_id, target, resolution, bucket_at)
 );
 
--- The startup migration copies legacy history in bounded, resumable transactions.
--- Its checkpoint is independent of the raw aggregation cursor and retention cuts.
-CREATE TABLE IF NOT EXISTS ping_aggregate_migration (
-    id INTEGER PRIMARY KEY CHECK (id=1),
-    stage INTEGER NOT NULL DEFAULT 0,
-    cursor_host VARCHAR(255),
-    cursor_target VARCHAR(255),
-    cursor_resolution BIGINT,
-    cursor_at BIGINT,
-    processed_rows BIGINT NOT NULL DEFAULT 0,
-    inserted_rows BIGINT NOT NULL DEFAULT 0
-);
-INSERT INTO ping_aggregate_migration(id)
-SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM ping_aggregate_migration WHERE id=1);
-
+-- Keep the previous migration checkpoint intact for interrupted upgrades.
+-- The history view is extended by the metadata-only startup initializer when legacy tables exist.
 CREATE INDEX IF NOT EXISTS idx_ping_aggregate_time ON ping_aggregate(resolution, bucket_at);
+CREATE OR REPLACE VIEW ping_aggregate_history AS
+SELECT host_id,target,resolution,bucket_at,total_pings,healthy,degraded,lost,errors,
+    latency_sum,last_sample_at,valid_minutes,latency_min,latency_max FROM ping_aggregate;
 
 ALTER TABLE collector_batch ADD COLUMN IF NOT EXISTS rejection VARCHAR(255);
 

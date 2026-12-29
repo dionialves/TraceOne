@@ -24,16 +24,27 @@ class OutageReportTests {
             jdbc.execute("CREATE TABLE ping_history_retention(resolution BIGINT, retained_from BIGINT)");
             jdbc.execute("""
                 CREATE TABLE ping_aggregate(host_id VARCHAR, target VARCHAR, resolution BIGINT, bucket_at BIGINT,
-                    healthy BIGINT, degraded BIGINT, lost BIGINT, errors BIGINT)
+                    healthy BIGINT, degraded BIGINT, lost BIGINT, errors BIGINT,
+                    total_pings BIGINT DEFAULT 60, latency_sum DOUBLE PRECISION DEFAULT 0,
+                    last_sample_at BIGINT DEFAULT 0, valid_minutes BIGINT DEFAULT 1,
+                    latency_min DOUBLE PRECISION, latency_max DOUBLE PRECISION)
                 """);
             long start = Instant.parse("2026-11-01T03:00:00Z").toEpochMilli();
             jdbc.update("INSERT INTO ping_aggregation_progress VALUES (1, ?)", start + 120_000);
             for (long minute : List.of(start, start + 60_000)) {
-                jdbc.update("INSERT INTO ping_aggregate VALUES ('a', '10.0.0.1', 60000, ?, 0, 0, 60, 0)", minute);
-                jdbc.update("INSERT INTO ping_aggregate VALUES ('b', '10.0.0.2', 60000, ?, 0, 60, 0, 0)", minute);
-                jdbc.update("INSERT INTO ping_aggregate VALUES ('c', '10.0.0.3', 60000, ?, 0, 0, 60, 0)", minute);
-                jdbc.update("INSERT INTO ping_aggregate VALUES ('d', '10.0.0.4', 60000, ?, 0, 0, 0, 60)", minute);
+                jdbc.update("INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,healthy,degraded,lost,errors) VALUES ('a', '10.0.0.1', 60000, ?, 0, 0, 60, 0)", minute);
+                jdbc.update("INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,healthy,degraded,lost,errors) VALUES ('b', '10.0.0.2', 60000, ?, 0, 60, 0, 0)", minute);
+                jdbc.update("INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,healthy,degraded,lost,errors) VALUES ('c', '10.0.0.3', 60000, ?, 0, 0, 60, 0)", minute);
+                jdbc.update("INSERT INTO ping_aggregate(host_id,target,resolution,bucket_at,healthy,degraded,lost,errors) VALUES ('d', '10.0.0.4', 60000, ?, 0, 0, 0, 60)", minute);
             }
+            jdbc.execute("""
+                CREATE TABLE ping_minute AS SELECT host_id,target,bucket_at AS minute_at,
+                    total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,latency_min,latency_max
+                FROM ping_aggregate WHERE host_id IN ('a','c')
+                """);
+            // Keep one duplicate from an interrupted copy to verify report totals.
+            jdbc.update("DELETE FROM ping_aggregate WHERE host_id='a'");
+            new br.com.scriptping.aggregation.LegacyAggregateMigration(db).migrate();
             var hosts = mock(HostRepository.class);
             var inventory = List.of(host("a", "Misto", "Offline"), host("b", "Misto", "Online"),
                 host("c", "Offline"), host("d", "Misto"), host("e", "Misto"));

@@ -160,97 +160,89 @@ class HistoryRetentionTests extends MinuteTestSupport {
         jdbc.execute("CREATE TABLE ping_rollup AS SELECT host_id,target,CAST(3600000 AS BIGINT) AS resolution,bucket_at,total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,valid_minutes FROM ping_aggregate WHERE resolution=60000");
         jdbc.update("DELETE FROM ping_aggregate");
         new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.ClassPathResource("schema.sql")).execute(ds);
-        new br.com.scriptping.aggregation.LegacyAggregateMigration(ds, 1).migrate();
+        new br.com.scriptping.aggregation.LegacyAggregateMigration(ds).migrate();
         drain(10);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name) IN ('availability_snapshot','availability_change','availability_change_state')",Long.class)).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution<>60000",Long.class)).isZero();
-        assertThat(count("total_pings")).isOne();
+        assertThat(count("total_pings")).isZero();
+        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate_history",Long.class)).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name)='ping_rollup'",Long.class)).isZero();
     }
 
-    @Test void unificationMigratesBothLegacyTablesAndLateMinuteAfterRestart() {
+    @Test void naturalTransitionReadsBothSourcesAndPromotesWithoutCopyingOrDuplicating() {
         long old=Math.floorDiv(end-20*DAY,120000L)*120000L;
         long recent=end-6*3600000L;
         insert(old,10d,null);
         insert(old+60000,30d,null);
         insert(recent,15d,null);
-        // A minute with only collector errors does not yet contribute valid coverage.
         insert(recent+60000,null,"Coletor: SEND_ERROR");
         drain(10);
-        cascade(end);
-        clean();
         long rawCursor=summaries.progress().rawCursor();
-        var marks=jdbc.queryForList("SELECT * FROM ping_history_retention ORDER BY resolution");
-        // Simulate the two-table schema, including a partially committed migration;
-        // the recent minute is already copied, the other data still lives in the old tables.
         jdbc.execute("""
             CREATE TABLE ping_minute AS SELECT host_id,target,bucket_at AS minute_at,
                 total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,latency_min,latency_max
             FROM ping_aggregate WHERE resolution=60000
             """);
-        jdbc.execute("""
-            CREATE TABLE ping_rollup AS SELECT host_id,target,resolution,bucket_at,total_pings,
-                healthy,degraded,lost,errors,latency_sum,last_sample_at,valid_minutes
-            FROM ping_aggregate WHERE resolution<>60000
-            """);
-        jdbc.update("DELETE FROM ping_aggregate WHERE resolution<>60000 OR bucket_at<>?",recent);
-        var schema=new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
-            new org.springframework.core.io.ClassPathResource("schema.sql"));
-        schema.execute(ds);
-        var migration = new br.com.scriptping.aggregation.LegacyAggregateMigration(ds, 1);
-        assertThat(migration.migrateBatch()).isTrue();
-        assertThat(jdbc.queryForObject("SELECT processed_rows FROM ping_aggregate_migration WHERE id=1", Long.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute", Long.class)).isEqualTo(2);
-        schema.execute(ds);
-        new br.com.scriptping.aggregation.LegacyAggregateMigration(ds, 1).migrate();
-        new br.com.scriptping.aggregation.LegacyAggregateMigration(ds, 1).migrate();
+        // Simulate an interrupted previous migration: a single recent key was copied.
+        jdbc.update("DELETE FROM ping_aggregate WHERE bucket_at<>?",recent);
+        jdbc.update("UPDATE ping_aggregation_progress SET rollup_format=0");
+        var migration=new br.com.scriptping.aggregation.LegacyAggregateMigration(ds);
+        migration.migrate();
+        migration.migrate();
         startAggregation();
         assertThat(summaries.progress().rawCursor()).isEqualTo(rawCursor);
-        assertThat(jdbc.queryForList("SELECT * FROM ping_history_retention ORDER BY resolution")).isEqualTo(marks);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name) IN ('ping_minute','ping_rollup')",Long.class)).isZero();
-        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate",Long.class)).isEqualTo(4);
-        assertThat(jdbc.queryForObject("SELECT SUM(valid_minutes) FROM ping_aggregate",Long.class)).isEqualTo(3);
-        assertThat(jdbc.queryForObject("SELECT latency_min FROM ping_aggregate WHERE resolution=60000 AND bucket_at=?",Double.class,recent)).isEqualTo(15d);
+        assertThat(count("total_pings")).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute",Long.class)).isEqualTo(4);
+        assertThat(summaries.historicalTotals(old,end,List.of(host),true).totals().get(new br.com.scriptping.aggregation.MinuteAggregationService.Key(host.id(),host.ip())).total()).isEqualTo(4);
+        assertThat(summaries.totals(recent,end,List.of(host)).values().iterator().next().total()).isEqualTo(2);
+        assertThat(summaries.series(recent,end,List.of(host))).hasSize(2);
 
+        // Late sample for a copied key, an uncopied error-only minute, and a new key.
         insert(recent+1000,5d,null);
         insert(recent+61000,25d,null);
-        drain(1);
-        drain(1);
+        insert(recent+120000,8d,null);
+        drain(10);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate WHERE resolution=60000",Long.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate",Long.class)).isEqualTo(6);
-        assertThat(jdbc.queryForObject("SELECT SUM(valid_minutes) FROM ping_aggregate",Long.class)).isEqualTo(4);
-        assertThat(jdbc.queryForObject("SELECT latency_min FROM ping_aggregate WHERE resolution=60000 AND bucket_at=?",Double.class,recent)).isEqualTo(5d);
-        assertThat(jdbc.queryForObject("SELECT latency_max FROM ping_aggregate WHERE resolution=60000 AND bucket_at=?",Double.class,recent)).isEqualTo(15d);
+        assertThat(jdbc.queryForObject("SELECT total_pings FROM ping_minute WHERE minute_at=?",Long.class,recent+60000)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT latency_min FROM ping_minute WHERE minute_at=?",Double.class,recent+60000)).isEqualTo(25d);
+        assertThat(jdbc.queryForObject("SELECT latency_min FROM ping_aggregate WHERE bucket_at=?",Double.class,recent)).isEqualTo(5d);
+        cascade(end);
+        clean();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute",Long.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate WHERE resolution=120000",Long.class)).isEqualTo(2);
+        migration.migrate();
+        startAggregation();
+        advance(end+40*DAY);
+        clean();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name)='ping_minute'",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate WHERE resolution=300000",Long.class)).isEqualTo(7);
+        assertThat(jdbc.queryForObject("SELECT SUM(valid_minutes) FROM ping_aggregate WHERE resolution=300000",Long.class)).isEqualTo(5);
+        migration.migrate();
+        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate_history",Long.class)).isEqualTo(7);
     }
 
-    @Test void legacyMigrationRollsBackBatchWhenCheckpointCannotBeCommitted() {
-        insert(end-120000,10d,null);
-        insert(end-60000,20d,null);
+    @Test void naturalTransitionRetainsSourceWhenPromotionFails() {
+        long at=Math.floorDiv(end-20*DAY,120000L)*120000L;
+        insert(at,10d,null);
+        insert(at+60000,20d,null);
         drain(10);
         jdbc.execute("""
             CREATE TABLE ping_minute AS SELECT host_id,target,bucket_at AS minute_at,
                 total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,latency_min,latency_max
             FROM ping_aggregate
             """);
-        jdbc.execute("""
-            CREATE TABLE ping_rollup AS SELECT host_id,target,resolution,bucket_at,
-                total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,valid_minutes
-            FROM ping_aggregate WHERE 1=0
-            """);
         jdbc.update("DELETE FROM ping_aggregate");
-        var migration = new br.com.scriptping.aggregation.LegacyAggregateMigration(ds, 1);
-        assertThat(migration.migrateBatch()).isTrue();
-        jdbc.execute("ALTER TABLE ping_aggregate_migration ADD CONSTRAINT reject_checkpoint CHECK (processed_rows<=1)");
-        assertThatThrownBy(migration::migrateBatch).isInstanceOf(RuntimeException.class);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate", Long.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT processed_rows FROM ping_aggregate_migration", Long.class)).isOne();
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute", Long.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_rollup", Long.class)).isZero();
-
-        jdbc.execute("ALTER TABLE ping_aggregate_migration DROP CONSTRAINT reject_checkpoint");
-        new br.com.scriptping.aggregation.LegacyAggregateMigration(ds, 1).migrate();
-        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate", Long.class)).isEqualTo(2);
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name) IN ('ping_minute','ping_rollup')", Long.class)).isZero();
+        new br.com.scriptping.aggregation.LegacyAggregateMigration(ds).migrate();
+        jdbc.execute("ALTER TABLE ping_history_retention ADD CONSTRAINT reject_legacy_mark CHECK (resolution<>60000)");
+        assertThatThrownBy(() -> summaries.promoteHistory(AvailabilitySettings.seed(),end,0)).isInstanceOf(RuntimeException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_aggregate",Long.class)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM ping_minute",Long.class)).isEqualTo(2);
+        assertThat(summaries.deleteMarkedHistory(10)).isZero();
+        jdbc.execute("ALTER TABLE ping_history_retention DROP CONSTRAINT reject_legacy_mark");
+        cascade(end);
+        clean();
+        assertThat(jdbc.queryForObject("SELECT SUM(total_pings) FROM ping_aggregate",Long.class)).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE LOWER(table_name)='ping_minute'",Long.class)).isZero();
     }
 
     @Test void failedMarkRollsBackDestinationAndRetryDoesNotDuplicate() {
