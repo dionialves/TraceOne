@@ -317,9 +317,15 @@ O acesso continua em `http://IP_DO_SERVIDOR:8080`. Nesse modo, a porta do contê
 
 ### Atualizar, acompanhar e parar
 
+Para atualizar uma implantação Linux de produção existente, com backup verificado e disco suficiente para o build:
+
 ```sh
-git pull --ff-only
-docker compose up -d --build --wait
+bash deploy/update.sh
+```
+
+O script faz pull fast-forward de `main`, verifica o banco existente e vestígios de uma migração interrompida, constrói as imagens mantendo a aplicação atual em execução, atualiza o coletor/TFTP e a aplicação sem recriar o PostgreSQL. Aguarda a saúde da aplicação por até dez minutos (ajustável com `APP_HEALTH_TIMEOUT`, em segundos). Somente depois de verificar os serviços executa `docker system prune -a -f`: a limpeza é global no servidor, remove contêineres parados, imagens sem uso (inclusive imagens anteriores de rollback), redes sem uso e cache de build, mas **não remove volumes**. Em caso de falha não executa a limpeza nem tenta reverter o banco automaticamente. Requer Docker Compose v2 e `flock` (util-linux).
+
+```sh
 docker compose logs -f --tail=100 app
 ```
 
