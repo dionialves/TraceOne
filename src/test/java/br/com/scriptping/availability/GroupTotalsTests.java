@@ -16,10 +16,10 @@ class GroupTotalsTests {
         var period = new AvailabilityCalculation.PeriodData(0, List.of(), Map.of(
             "a", new AvailabilityCalculation.HostPeriod(one, List.of(), 0, "DEGRADADO", true, true),
             "b", new AvailabilityCalculation.HostPeriod(two, List.of(), 0, "CRITICO", true, true)));
-        var builder = mock(PacketLossAnalysisService.class);
+        var reader = mock(IndicatorReader.class);
         var monitor = mock(ZabbixService.class);
-        when(builder.calculate(eq(List.of(a,b)),eq(1440))).thenReturn(new AvailabilityCalculation(2,"v",100,100,null,List.of(a,b),Map.of(1440,period)));
-        var cache = new AvailabilityQueryService(builder, monitor, new PacketLossPolicy());
+        when(reader.read(eq(List.of(a,b)),eq(1440),eq(false))).thenReturn(new AvailabilityCalculation(2,"v",100,100,null,List.of(a,b),Map.of(1440,period)));
+        var cache = new AvailabilityQueryService(mock(PacketLossAnalysisService.class), monitor, new PacketLossPolicy(), reader);
         var row = cache.groupTotals(1440, List.of(a,b)).groups().getFirst();
         assertThat(row.metrics().technical()).isCloseTo(100d * 95 / 101, within(.00001));
         assertThat(row.metrics().operational()).isCloseTo(100d * 90 / 101, within(.00001));
@@ -32,7 +32,7 @@ class GroupTotalsTests {
         var noData = cache.groupTotals(1440, List.of(changed)).groups().getFirst();
         assertThat(noData.metrics().technical()).isNull();
         assertThat(noData.status()).isEqualTo("SEM_DADOS");
-        verify(builder).calculate(List.of(a,b),1440);
-        verify(builder).calculate(List.of(changed),1440);
+        verify(reader).read(List.of(a,b),1440,false);
+        verify(reader).read(List.of(changed),1440,false);
     }
 }

@@ -357,15 +357,35 @@ final class HistoricalAggregation {
         return end;
     }
 
-    private int activeTier(long time,Map<Long,Long> cutoffs) {
+    private static int activeTier(long time,Map<Long,Long> cutoffs) {
         for (int i=0;i<RESOLUTIONS.size();i++)
             if (time>=cutoffs.getOrDefault(RESOLUTIONS.get(i),0L)) return i;
         return -1;
     }
 
-    private long minimumResolution(long time,Map<Long,Long> cutoffs) {
+    private static long minimumResolution(long time,Map<Long,Long> cutoffs) {
         int tier=activeTier(time,cutoffs);
         return tier<0?RESOLUTIONS.getLast():RESOLUTIONS.get(tier);
+    }
+
+    MinuteAggregationService.HistoryLayout layout() {
+        var cutoffs=readWatermarks();
+        var tiers=new ArrayList<MinuteAggregationService.HistoryTier>();
+        long upper=Long.MAX_VALUE;
+        for (long size:RESOLUTIONS) {
+            long lower=cutoffs.getOrDefault(size,0L);
+            tiers.add(new MinuteAggregationService.HistoryTier(size,lower,upper));
+            if (lower==0) break;
+            upper=lower;
+        }
+        var boundaries=policyBoundaries();
+        return new MinuteAggregationService.HistoryLayout(List.copyOf(tiers),
+            time -> alignedStart(time,cutoffs,boundaries));
+    }
+
+    private static long alignedStart(long time,Map<Long,Long> cutoffs,NavigableSet<Long> boundaries) {
+        long size=minimumResolution(time,cutoffs);
+        return bucketStart(time,size,boundaries)==time ? time : bucketEnd(time,size,boundaries);
     }
 
     /** Preserve complete retained buckets; never split a coarse bucket or count it twice. */
@@ -377,9 +397,7 @@ final class HistoricalAggregation {
         var boundaries=policyBoundaries();
         var result=new ArrayList<br.com.scriptping.availability.AvailabilityPeriod.Interval>();
         long start=requested.getFirst().from(), end=requested.getLast().to();
-        long from=start;
-        long size=minimumResolution(from,cutoffs);
-        if(bucketStart(from,size,boundaries)!=from) from=bucketEnd(from,size,boundaries);
+        long from=alignedStart(start,cutoffs,boundaries);
         long last=bucketStart(end,minimumResolution(Math.max(0,end-1),cutoffs),boundaries);
         if(last!=end) end=last;
         if(from>=end) return List.of();

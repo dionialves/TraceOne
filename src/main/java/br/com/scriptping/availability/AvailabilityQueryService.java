@@ -7,15 +7,19 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Every request calculates only its selected period and hosts from durable history. */
+/** Standard windows use published counters. Explicit ranges use retained history. */
 @Service
 public class AvailabilityQueryService {
     private final PacketLossAnalysisService builder;
     private final ZabbixService monitor;
     private final PacketLossPolicy policy;
+    private final IndicatorReader indicators;
+    private final java.util.concurrent.Semaphore standardSlots = new java.util.concurrent.Semaphore(2);
+    private final java.util.concurrent.Semaphore historicalSlot = new java.util.concurrent.Semaphore(1);
 
-    public AvailabilityQueryService(PacketLossAnalysisService builder, ZabbixService monitor, PacketLossPolicy policy) {
-        this.builder=builder; this.monitor=monitor; this.policy=policy;
+    public AvailabilityQueryService(PacketLossAnalysisService builder, ZabbixService monitor,
+                                    PacketLossPolicy policy, IndicatorReader indicators) {
+        this.builder=builder; this.monitor=monitor; this.policy=policy; this.indicators=indicators;
     }
 
     private List<Host> catalogue(List<Host> active) {
@@ -27,7 +31,18 @@ public class AvailabilityQueryService {
     }
 
     private AvailabilityCalculation calculate(int minutes, List<Host> selected, List<Host> active) {
-        var data=builder.calculate(selected, minutes);
+        return calculate(minutes,selected,active,true);
+    }
+
+    private AvailabilityCalculation calculate(int minutes,List<Host> selected,List<Host> active,boolean graph) {
+        if (!standardSlots.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+            "Há consultas em andamento. Tente novamente em instantes.");
+        AvailabilityCalculation data;
+        try {
+            data=indicators.read(selected,minutes,graph);
+        } finally {
+            standardSlots.release();
+        }
         if (data==null) return null;
         return new AvailabilityCalculation(data.format(),data.version(),data.builtAt(),data.to(),data.load(),
             data.hosts(),data.periods(),active.stream().map(Host::id).collect(java.util.stream.Collectors.toSet()));
@@ -89,8 +104,11 @@ public class AvailabilityQueryService {
         if (builder.completeThrough()==0) return null;
         var host=findHost(catalogue,hostId);
         var hosts=List.of(host);
-        var view = from == null && bucket == null ? calculate(minutes,hosts,active).view(minutes,hosts,policy)
-            : historicalView(active, groups(catalogue), hosts, minutes, from, to, bucket, false).view();
+        if (from == null && bucket == null) {
+            var result=calculate(minutes,hosts,active);
+            return result==null ? null : new AvailabilityDashboard.HostView(host.name(),result.view(minutes,hosts,policy));
+        }
+        var view = historicalView(active, groups(catalogue), hosts, minutes, from, to, bucket, false).view();
         return new AvailabilityDashboard.HostView(host.name(),view);
     }
 
@@ -108,8 +126,15 @@ public class AvailabilityQueryService {
         }
         var option = new AvailabilityPeriod(duration, "", grouping, 0);
         var groups = groupTable ? new AvailabilityDashboard.GroupRows() : null;
-        var view = groupTable ? builder.historical(hosts, start, end, option, groups)
-            : builder.historical(hosts, start, end, option);
+        if (!historicalSlot.tryAcquire()) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+            "Já existe uma consulta histórica em andamento. Tente novamente em instantes.");
+        AvailabilityDashboard.View view;
+        try {
+            view = groupTable ? builder.historical(hosts, start, end, option, groups)
+                : builder.historical(hosts, start, end, option);
+        } finally {
+            historicalSlot.release();
+        }
         var activeIds = active.stream().map(Host::id).collect(java.util.stream.Collectors.toSet());
         var activeRows = view.hosts().stream().filter(row -> activeIds.contains(row.id())).toList();
         return new AvailabilityDashboard.Result(allGroups, new AvailabilityDashboard.View(view.report(), activeRows),
@@ -123,7 +148,7 @@ public class AvailabilityQueryService {
     /** Calculate the requested period and combine group memberships. */
     public GroupTotals groupTotals(int minutes, List<Host> inventory) {
         AvailabilityPeriod.of(minutes);
-        var calculation = calculate(minutes,catalogue(inventory),inventory);
+        var calculation = calculate(minutes,catalogue(inventory),inventory,false);
         var period = calculation == null ? null : calculation.periods().get(minutes);
         class Aggregate {
             String name;
@@ -176,7 +201,7 @@ public class AvailabilityQueryService {
     public MapMetrics mapMetrics(int minutes, Set<String> groups, Set<String> hosts, List<Host> inventory) {
         AvailabilityPeriod.of(minutes);
         var selected=catalogue(inventory).stream().filter(h -> hosts.contains(h.id()) || h.groups().stream().anyMatch(g -> groups.contains(g.id()))).toList();
-        var calculation = calculate(minutes,selected,inventory);
+        var calculation = calculate(minutes,selected,inventory,false);
         if (calculation == null) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Carregando indicadores");
         var period = calculation.periods().get(minutes);
         if (period == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período inválido");

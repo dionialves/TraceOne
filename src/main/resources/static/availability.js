@@ -168,7 +168,8 @@
     }
     loading(r.evaluatedAt==null);
   }
-  async function refresh(reset=false) {
+  let lastQuery = '', lastFullRead = 0;
+  async function refresh(reset=false, automatic=false) {
     clearTimeout(timer); clearTimeout(searchTimer); controller?.abort(); controller=new AbortController(); const active=controller, current=++generation;
     $('retry').hidden=true;
     if(reset) {$('collection-state').textContent='Aguardando indicadores';$('collection-state').dataset.state='neutral';$('last-measurement').textContent='Última medição: —';data=null;chart.clear();performanceChart.clear('Carregando período…');if (!host) AvailabilityView.reset();AvailabilityView.times(null);loading(true);for(const key of ['operational','technical','loss','latency']) $(key).textContent='—';}
@@ -178,7 +179,18 @@
     try {
       const request = query();
       if (groupTable) request.set('groupTable', 'true');
+      const signature = request.toString();
+      const version = data?.view?.report?.version?.split(':')[0];
+      if (automatic && version && signature === lastQuery && !range && Date.now() - lastFullRead < 60000) {
+        request.set('knownVersion', version);
+      }
       const response=await fetch('/api/availability/dashboard?'+request,{signal:active.signal,cache:'no-store'});
+      if (current !== generation) return;
+      if (response.status === 204) {
+        if (!host) globalThis.TableState?.done('availability-hosts');
+        return;
+      }
+      if (response.status === 429) throw new Error('Há consultas em andamento. Tente novamente em instantes.');
       if(!response.ok) throw new Error(response.status===400?'Período ou agrupamento inválido.':response.status===404?(host ? 'Host indisponível.' : 'Grupo indisponível. Selecione outro grupo.'):'Não foi possível atualizar os indicadores.');
       const result=await response.json();if(current!==generation || brush.drag)return;
       if (host) {
@@ -189,18 +201,21 @@
         if (name) $('availability-title').textContent = `Disponibilidade · ${name}`;
       }
       if (result.view) {
+        lastQuery = signature;
+        lastFullRead = Date.now();
         data = result;
         render();
         if (!host) globalThis.TableState?.done('availability-hosts');
-      } else {loading(true);$('collection-state').textContent='Carregando indicadores';$('availability-status').textContent='Carregando indicadores: aguardando a consolidação dos primeiros pings…';}
+      } else {loading(true);$('collection-state').textContent='Carregando indicadores';$('availability-status').textContent='Carregando indicadores: preparando o período selecionado…';}
     } catch(error) {
       if(current!==generation)return;
+      lastFullRead = 0;
       if (!host) globalThis.TableState?.error('availability-hosts', error.message);
       loading(false);$('retry').hidden=false;
       $('availability-status').textContent=(error.name==='AbortError'?'A consulta demorou mais que o esperado.':error.message)+(data?' Exibindo os últimos dados recebidos.':'');
       $('collection-state').textContent='Estado da coleta indisponível';$('collection-state').dataset.state='neutral';
     } finally {clearTimeout(timeout);if (current === generation && (!range || !data && $('retry').hidden)) {
-      timer = setTimeout(() => refresh(), Number(main.dataset.refresh));
+      timer = setTimeout(() => refresh(false, true), Number(main.dataset.refresh));
     }}
   }
   document.querySelector('.availability-filters').addEventListener('submit', event => {

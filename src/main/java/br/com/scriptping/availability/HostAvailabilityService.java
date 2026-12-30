@@ -5,7 +5,7 @@ import br.com.scriptping.ingestion.PingSample;
 import java.util.*;
 import org.springframework.stereotype.Service;
 
-/** Host reports are calculated on request from retained history. */
+/** Host reports use the same published windows as the dashboard. */
 @Service
 public class HostAvailabilityService {
     static final List<Integer> PERIODS = List.of(1, 8, 24, 48);

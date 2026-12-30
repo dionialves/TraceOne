@@ -15,6 +15,8 @@ public class AvailabilityDashboardController {
     private final AvailabilityDashboard dashboard;
     @org.springframework.beans.factory.annotation.Autowired
     private AvailabilitySettings settings;
+    @org.springframework.beans.factory.annotation.Autowired
+    private IndicatorProjection projection;
     private int number(String key) {
         return (settings==null ? AvailabilitySettings.seed() : settings.current()).number(key);
     }
@@ -47,7 +49,7 @@ public class AvailabilityDashboardController {
     public ResponseEntity<DashboardResponse> dashboard(int minutes, String groupId, String q,
         String sort, String direction, int page, Long from, Long to, Integer bucket,
         boolean groupTable, String tableGroups) {
-        return dashboard(minutes, groupId, q, sort, direction, page, from, to, bucket, groupTable, tableGroups, "");
+        return dashboard(minutes, groupId, q, sort, direction, page, from, to, bucket, groupTable, tableGroups, "", "");
     }
 
     @GetMapping("/api/availability/dashboard")
@@ -63,12 +65,17 @@ public class AvailabilityDashboardController {
         @RequestParam(required = false) Integer bucket,
         @RequestParam(defaultValue = "false") boolean groupTable,
         @RequestParam(defaultValue = "") String tableGroups,
-        @RequestParam(defaultValue = "") String hostId) {
+        @RequestParam(defaultValue = "") String hostId,
+        @RequestParam(defaultValue = "") String knownVersion) {
         if (!AvailabilityDashboard.MINUTES.contains(minutes) || (from == null) != (to == null)
             || (from != null && (from < 0 || to <= from || from % 60_000 != 0 || to % 60_000 != 0
                 || to > System.currentTimeMillis() || to - from > number("days") * 86_400_000L))
             || (bucket != null && !Set.of(0, 1, 2, 5, 10, 15, 30, 60, 180, 360, 720, 1440, 2880).contains(bucket))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período ou agrupamento inválido");
+        }
+        if (from==null && bucket==null && !knownVersion.isBlank()
+            && knownVersion.equals(projection.state(false).version())) {
+            return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
         }
         if (!hostId.isBlank()) {
             var host = dashboard.hostView(minutes, hostId.strip(), from, to, bucket);

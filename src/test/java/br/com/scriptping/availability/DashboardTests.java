@@ -34,7 +34,20 @@ import br.com.scriptping.aggregation.MinuteAggregationScheduled;
 @org.springframework.security.test.context.support.WithMockUser(roles = "ADMIN")
 class DashboardTests {
 
+    @Test void exposesProgressAndConfigurationForAdministrators() throws Exception {
+        mvc.perform(get("/configuracao/servicos/indicadores"))
+            .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("period-rows")));
+        mvc.perform(get("/configuracao/servicos/indicadores/api"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.windows.length()").value(16));
+    }
+
     @Autowired AvailabilitySettings settings;
+    @Autowired IndicatorProjection indicators;
+
+    private void publish() {
+        for (int i=0;i<40;i++) if (indicators.step()<0) return;
+        throw new AssertionError("Indicator processing did not finish");
+    }
 
     @Test
     void adminCanSaveAndRecoverThePreviousLimits() throws Exception {
@@ -249,6 +262,9 @@ class DashboardTests {
         insertSample(first, 10d, null);
         insertSample(second, null, "Tempo esgotado");
         aggregation.aggregate();
+        publish();
+        mvc.perform(get("/api/availability/dashboard").param("minutes","5")
+            .param("knownVersion",indicators.state(false).version())).andExpect(status().isNoContent());
         for (int minutes : AvailabilityDashboard.MINUTES) {
             mvc.perform(get("/api/availability").param("minutes", String.valueOf(minutes)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.view.hosts.length()").value(2))
@@ -284,6 +300,7 @@ class DashboardTests {
         insertSample(h, 10d, null);
         insertSample(h, null, "Tempo esgotado");
         aggregation.aggregate();
+        publish();
         var result = availabilityDashboard.query(5, "");
         var summaries = jdbc.queryForMap("SELECT SUM(total_pings) AS total, SUM(lost) AS lost, SUM(latency_sum) AS latency FROM ping_aggregate WHERE resolution=60000 AND host_id='test'");
         assertThat(((Number)summaries.get("total")).longValue()).isEqualTo(2);
@@ -292,14 +309,17 @@ class DashboardTests {
     }
 
     @Test
-    void queriesSeeNewlyAggregatedDataWithoutPublication() {
+    void queriesSeeCorrectionsAfterIncrementalPublication() {
         var h=new Host("direct-query", "Direct", "127.0.0.4", java.util.List.of());
         org.mockito.Mockito.when(monitor.hosts()).thenReturn(java.util.List.of(h));
         insertSample(h,10d,null);
         aggregation.aggregate();
+        publish();
         assertThat(availabilityDashboard.query(5,"").view().report().total().loss()).isZero();
         insertSample(h,null,"Tempo esgotado");
         aggregation.aggregate();
+        assertThat(availabilityDashboard.query(5,"").view().report().total().loss()).isZero();
+        publish();
         assertThat(availabilityDashboard.query(5,"").view().report().total().loss()).isEqualTo(50);
     }
 

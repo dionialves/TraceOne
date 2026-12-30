@@ -17,11 +17,11 @@ class MapMetricsTests {
         var noSamples = new Host("c", "C", "10.0.0.3", List.of(group));
         var period = new AvailabilityCalculation.PeriodData(0, List.of(), Map.of(
             "a", data(999, 0, 9990), "b", data(0, 1, 0), "c", data(0, 0, 0)));
-        var builder = mock(PacketLossAnalysisService.class);
+        var reader = mock(IndicatorReader.class);
         var inventory = mock(ZabbixService.class);
         when(inventory.hosts()).thenReturn(List.of(a,b,noSamples));
-        when(builder.calculate(eq(List.of(a,b,noSamples)),eq(60))).thenReturn(new AvailabilityCalculation(2,"v",100,100,null,List.of(a,b,noSamples),Map.of(60,period)));
-        var cache = new AvailabilityQueryService(builder, inventory, new PacketLossPolicy());
+        when(reader.read(eq(List.of(a,b,noSamples)),eq(60),eq(false))).thenReturn(new AvailabilityCalculation(2,"v",100,100,null,List.of(a,b,noSamples),Map.of(60,period)));
+        var cache = new AvailabilityQueryService(mock(PacketLossAnalysisService.class), inventory, new PacketLossPolicy(), reader);
         var controller = new NetworkMapController(new NetworkMapService(null, null, inventory, null), cache, new PacketLossPolicy());
         var result = controller.metrics(new NetworkMapController.MetricRequest(Set.of("g", "missing"), Set.of("a", "b"), 60));
         var combined = result.elements().stream().filter(e -> e.id().equals("g")).findFirst().orElseThrow();
@@ -54,9 +54,9 @@ class MapMetricsTests {
         assertThat(missing.availabilityState()).isEqualTo("SEM_DADOS");
         var changed = new Host("a", "A", "10.0.0.9", List.of(group));
         var empty = new AvailabilityCalculation.PeriodData(0,List.of(),Map.of("a",data(0,0,0)));
-        when(builder.calculate(eq(List.of(changed)),eq(60))).thenReturn(new AvailabilityCalculation(2,"v",100,100,null,List.of(changed),Map.of(60,empty)));
+        when(reader.read(eq(List.of(changed)),eq(60),eq(false))).thenReturn(new AvailabilityCalculation(2,"v",100,100,null,List.of(changed),Map.of(60,empty)));
         assertThat(cache.mapMetrics(60, Set.of(), Set.of("a"), List.of(changed,b)).elements().getFirst().metrics().latency()).isNull();
-        verify(builder).calculate(List.of(a,b,noSamples),60);
+        verify(reader).read(List.of(a,b,noSamples),60,false);
         assertThatThrownBy(() -> controller.metrics(new NetworkMapController.MetricRequest(Set.of(), Set.of(), 123)))
             .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }

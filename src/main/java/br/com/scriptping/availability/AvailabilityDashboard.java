@@ -7,7 +7,7 @@ import java.util.*;
 import org.springframework.stereotype.Service;
 import static br.com.scriptping.availability.HostAvailabilityService.*;
 
-/** Dashboard queries calculate indicators on demand. */
+/** Dashboard views combine published windows or explicit historical ranges. */
 @Service
 public class AvailabilityDashboard {
     static final List<Integer> MINUTES=java.util.stream.Stream.concat(AvailabilityPeriod.OPTIONS.stream().map(AvailabilityPeriod::minutes), java.util.stream.Stream.of(480)).toList();

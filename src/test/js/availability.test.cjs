@@ -342,3 +342,18 @@ test('host action preserves the selected period and opens charts without paginat
   host.elements.period.emit('change');
   assert.match(host.requests[1].url, /minutes=60&hostId=0$/);
 });
+
+test('automatic refresh checks the published version and keeps rows on HTTP 204', async () => {
+  const ui = surface();
+  const value = data();
+  value.view.report.version = '120000-2-1:2880:[]';
+  ui.respond(0, value);
+  await flush();
+  [...ui.timers.values()].find(t => t.ms === 10000).fn();
+  assert.match(ui.requests[1].url, /knownVersion=120000-2-1/);
+  ui.respond(1, null, 204);
+  await flush();
+  assert.equal(ui.elements.technical.textContent, '99,00%');
+  ui.elements.next.emit('click');
+  assert.doesNotMatch(ui.requests[2].url, /knownVersion/);
+});

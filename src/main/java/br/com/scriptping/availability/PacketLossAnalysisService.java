@@ -92,12 +92,12 @@ public class PacketLossAnalysisService {
             reference, load, hosts, periods);
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 10)
     public AvailabilityDashboard.View historical(List<Host> hosts, long from, long to, AvailabilityPeriod option) {
         return historical(hosts, from, to, option, null);
     }
 
-    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 10)
     public AvailabilityDashboard.View historical(List<Host> hosts, long from, long to, AvailabilityPeriod option,
         AvailabilityDashboard.GroupRows groups) {
         var intervals = store.availableIntervals(policy.split(option.intervals(from, to)));
@@ -148,7 +148,7 @@ public class PacketLossAnalysisService {
         return option.grouping();
     }
 
-    private String status(Host host, Metrics metrics) {
+    static String status(Host host, Metrics metrics) {
         if (!IpAddress.isValid(host.ip())) return "SEM_IP";
         if (metrics.total()==0) return metrics.errors()>0 ? "FALHA_COLETA" : "SEM_DADOS";
         var rating=metrics.rating();

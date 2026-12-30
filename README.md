@@ -381,7 +381,7 @@ O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resul
 
 O cursor bruto `raw_cursor_id` e a revisão de resumos `cursor_id` permanecem separados. Cada página atualiza os resumos e o progresso na mesma transação. Lotes podem contribuir para o mesmo minuto, e pings atrasados corrigem minutos anteriores. O agregador drena imediatamente o limite capturado, sem esperar um minuto entre páginas. A limpeza incremental preserva pings ainda não processados e não bloqueia o progresso.
 
-Períodos relativos e personalizados consultam os resumos persistidos sob demanda. As séries são agrupadas diretamente no banco. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
+Períodos relativos usam contadores e tendências publicados incrementalmente. Consultas personalizadas usam o histórico consolidado sob demanda. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
 
 A primeira execução agrega automaticamente o histórico bruto ainda disponível. As cinco tabelas antigas de checkpoints e limites por host são excluídas automaticamente na inicialização; os pings, resumos, progresso, recibos e configurações são preservados. A interface informa processamento pendente e o limite consolidado. Consulte [agregação por minuto, consistência, migração e operação](docs/agregacao-por-minuto.md).
 
@@ -440,7 +440,7 @@ Referências: [user.login](https://www.zabbix.com/documentation/current/en/manua
 
 ### Disponibilidade
 
-A página `/disponibilidade` calcula os indicadores sob demanda no backend, sem snapshots ou cache de indicadores. As consultas usam as resoluções ativas de 1, 2 e 5 minutos e o histórico legado em `ping_aggregate`, respeitando as retenções e o limite consolidado. Os períodos predefinidos vão de 5 minutos a 2 anos. Veja [a arquitetura, agrupamentos e retenções](docs/dashboard-disponibilidade.md).
+A página `/disponibilidade` lê contadores e tendências persistidos por período e destino. Em **Configuração → Serviços → Indicadores de disponibilidade**, acompanhe a carga progressiva e ajuste o lote, a pausa e o tempo limite de consulta. Os períodos predefinidos vão de 5 minutos a 2 anos. Veja [a arquitetura, agrupamentos e retenções](docs/dashboard-disponibilidade.md).
 
 Os cálculos ficam no backend: H = respostas dentro do limite, D = respostas acima dele, P = pings sem resposta; T = H + D + P. Disponibilidade técnica = 100 × (H + D) / T; operacional = 100 × H / T. Erros internos não entram no denominador. Sem amostras válidas, os percentuais são nulos (`SEM_DADOS`). O total usa contagens de todas as amostras, nunca médias dos percentuais das janelas.
 

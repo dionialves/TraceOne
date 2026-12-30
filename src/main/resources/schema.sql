@@ -688,3 +688,64 @@ CREATE TABLE IF NOT EXISTS ping_aggregation_execution_stage (
     destination_rows BIGINT NOT NULL DEFAULT 0,
     PRIMARY KEY (execution_id, source_minutes)
 );
+
+-- Derived, restartable availability projections. No history scans during startup.
+CREATE TABLE IF NOT EXISTS indicator_service (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    batch_size INTEGER NOT NULL DEFAULT 5000,
+    pause_ms INTEGER NOT NULL DEFAULT 100,
+    timeout_seconds INTEGER NOT NULL DEFAULT 5,
+    revision BIGINT NOT NULL DEFAULT 0,
+    live_revision BIGINT NOT NULL DEFAULT 0,
+    batch_id BIGINT NOT NULL DEFAULT 0,
+    loaded_from BIGINT NOT NULL DEFAULT 0,
+    through_at BIGINT NOT NULL DEFAULT 0,
+    updated_at BIGINT,
+    source_rows BIGINT NOT NULL DEFAULT 0,
+    duration_ms BIGINT NOT NULL DEFAULT 0
+);
+-- Upgrade existing projections without resetting their historical or live cursors.
+ALTER TABLE indicator_service ADD COLUMN IF NOT EXISTS live_revision BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE indicator_service ADD COLUMN IF NOT EXISTS batch_id BIGINT NOT NULL DEFAULT 0;
+INSERT INTO indicator_service(id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM indicator_service);
+
+CREATE TABLE IF NOT EXISTS indicator_window (
+    period_minutes INTEGER PRIMARY KEY,
+    start_at BIGINT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS indicator_late (
+    revision BIGINT NOT NULL, bucket_at BIGINT NOT NULL,
+    host_id VARCHAR(255) NOT NULL, target VARCHAR(255) NOT NULL,
+    healthy BIGINT NOT NULL, degraded BIGINT NOT NULL, lost BIGINT NOT NULL,
+    errors BIGINT NOT NULL, latency_sum DOUBLE PRECISION NOT NULL,
+    last_sample_at BIGINT NOT NULL, valid_minutes BIGINT NOT NULL,
+    PRIMARY KEY(revision,bucket_at,host_id,target)
+);
+CREATE TABLE IF NOT EXISTS ping_trend (
+    period_minutes INTEGER NOT NULL, bucket_at BIGINT NOT NULL,
+    host_id VARCHAR(255) NOT NULL, target VARCHAR(255) NOT NULL,
+    healthy BIGINT NOT NULL, degraded BIGINT NOT NULL, lost BIGINT NOT NULL,
+    errors BIGINT NOT NULL, latency_sum DOUBLE PRECISION NOT NULL,
+    last_sample_at BIGINT NOT NULL, valid_minutes BIGINT NOT NULL,
+    PRIMARY KEY(period_minutes,bucket_at,host_id,target)
+);
+CREATE INDEX IF NOT EXISTS idx_trend_host ON ping_trend(period_minutes,host_id,target);
+CREATE TABLE IF NOT EXISTS availability_indicator (
+    period_minutes INTEGER NOT NULL, policy_at BIGINT NOT NULL,
+    host_id VARCHAR(255) NOT NULL, target VARCHAR(255) NOT NULL,
+    healthy BIGINT NOT NULL, degraded BIGINT NOT NULL, lost BIGINT NOT NULL,
+    errors BIGINT NOT NULL, latency_sum DOUBLE PRECISION NOT NULL,
+    last_sample_at BIGINT NOT NULL, valid_minutes BIGINT NOT NULL,
+    PRIMARY KEY(period_minutes,policy_at,host_id,target)
+);
+CREATE TABLE IF NOT EXISTS indicator_endpoint (
+    host_id VARCHAR(255) NOT NULL, target VARCHAR(255) NOT NULL,
+    first_at BIGINT NOT NULL, last_at BIGINT NOT NULL, valid_at BIGINT NOT NULL,
+    PRIMARY KEY(host_id,target)
+);
+CREATE TABLE IF NOT EXISTS indicator_execution (
+    batch_id BIGINT PRIMARY KEY, finished_at BIGINT NOT NULL,
+    stage VARCHAR(32) NOT NULL, duration_ms BIGINT NOT NULL,
+    source_rows BIGINT NOT NULL, hosts INTEGER NOT NULL, indicators INTEGER NOT NULL
+);

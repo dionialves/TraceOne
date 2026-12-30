@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.HashSet;
 import java.util.Collections;
 
 import br.com.scriptping.zabbix.Host;
@@ -100,12 +99,22 @@ public class MinuteAggregationService {
         long through = samples.isEmpty() ? boundary : samples.getLast().id();
         long revision = through > previous.rawCursor() ? Math.max(previous.cursor() + 1, through) : previous.cursor();
         long minuteFloor=history.frozenMinuteFrom();
-        var legacyKeys = legacyKeys(keys, existing);
+        var legacyCoverage = legacyCoverage(keys, existing);
+        var legacyKeys = legacyCoverage.keySet();
         var legacyUpdates = new ArrayList<Object[]>();
         var additions = new ArrayList<PingAggregate>();
+        var late = new ArrayList<Object[]>();
         contributions.forEach((key, contribution) -> {
             if (key.bucketAt()<minuteFloor) throw new IllegalStateException("Raw sample is older than the consolidated minute frontier: "+key.bucketAt());
             var stored = existing.get(key);
+            if (key.bucketAt() < previous.completeThrough()) {
+                boolean valid = contribution.healthy()+contribution.degraded()+contribution.lost()>0;
+                boolean covered = stored == null ? legacyCoverage.getOrDefault(key,false)
+                    : stored.snapshot().metrics().total()>0;
+                late.add(new Object[]{revision, key.bucketAt(), contribution.host(), contribution.target(),
+                    contribution.healthy(), contribution.degraded(), contribution.lost(), contribution.errors(),
+                    contribution.sum(), contribution.last(), valid && !covered ? 1 : 0});
+            }
             if (legacyKeys.contains(key)) {
                 legacyUpdates.add(new Object[]{contribution.total(),contribution.healthy(),contribution.degraded(),
                     contribution.lost(),contribution.errors(),contribution.sum(),contribution.last(),
@@ -117,6 +126,12 @@ public class MinuteAggregationService {
             }
         });
         repository.saveAllAndFlush(additions);
+        // Only already closed minutes need a correction. The projection consumes these
+        // deltas in the same transaction that advances its own checkpoint.
+        if (!late.isEmpty()) jdbc.batchUpdate("""
+            INSERT INTO indicator_late(revision,bucket_at,host_id,target,healthy,degraded,lost,
+                errors,latency_sum,last_sample_at,valid_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+            """, late);
         if (!legacyUpdates.isEmpty()) jdbc.batchUpdate("""
             UPDATE ping_minute SET total_pings=total_pings+?,healthy=healthy+?,degraded=degraded+?,
                 lost=lost+?,errors=errors+?,latency_sum=latency_sum+?,last_sample_at=GREATEST(last_sample_at,?)
@@ -133,17 +148,17 @@ public class MinuteAggregationService {
     }
 
     /** Existing uncopied minutes retain ownership; genuinely new keys go to ping_aggregate. */
-    private Set<AggregateKey> legacyKeys(List<AggregateKey> keys, Map<AggregateKey, PingAggregate> existing) {
-        var found = new HashSet<AggregateKey>();
+    private Map<AggregateKey,Boolean> legacyCoverage(List<AggregateKey> keys, Map<AggregateKey, PingAggregate> existing) {
+        var found = new HashMap<AggregateKey,Boolean>();
         if (keys.isEmpty() || !new LegacyAggregateMigration(jdbc).exists("ping_minute")) return found;
         var missing = keys.stream().filter(k -> !existing.containsKey(k)).toList();
         for (int start=0; start<missing.size(); start+=MINUTE_LOOKUP_BATCH_SIZE) {
             var chunk=missing.subList(start,Math.min(start+MINUTE_LOOKUP_BATCH_SIZE,missing.size()));
             var args=new ArrayList<Object>();
             chunk.forEach(k -> { args.add(k.endpoint().host()); args.add(k.endpoint().target()); args.add(k.bucketAt()); });
-            jdbc.query("SELECT host_id,target,minute_at FROM ping_minute WHERE (host_id,target,minute_at) IN ("
+            jdbc.query("SELECT host_id,target,minute_at,healthy+degraded+lost>0 FROM ping_minute WHERE (host_id,target,minute_at) IN ("
                 + String.join(",",Collections.nCopies(chunk.size(),"(?,?,?)")) + ")",rs -> {
-                found.add(new AggregateKey(new HostTarget(rs.getString(1),rs.getString(2)),MINUTE,rs.getLong(3)));
+                found.put(new AggregateKey(new HostTarget(rs.getString(1),rs.getString(2)),MINUTE,rs.getLong(3)),rs.getBoolean(4));
             },args.toArray());
         }
         return found;
@@ -180,6 +195,13 @@ public class MinuteAggregationService {
                 AND (latency_min IS NOT NULL OR healthy+degraded=?)
             """, legacyRanges);
     }
+
+    public record HistoryTier(long resolution,long from,long to) {}
+    public record HistoryLayout(List<HistoryTier> tiers,java.util.function.LongUnaryOperator align) {
+        public long start(long time) { return align.applyAsLong(time); }
+    }
+
+    public HistoryLayout historyLayout() { return history.layout(); }
 
     public List<br.com.scriptping.availability.AvailabilityPeriod.Interval> availableIntervals(
         List<br.com.scriptping.availability.AvailabilityPeriod.Interval> intervals) {

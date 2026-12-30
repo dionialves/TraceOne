@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Indicadores de disponibilidade • TraceOne</title><link rel="icon" href="/favicon.svg">
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <th:block th:replace="~{design-system :: actions}"></th:block>
+  <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
+  <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
+  <link rel="stylesheet" href="/services.css?v=4">
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+  <script src="/indicator-service.js?v=1" defer></script>
+</head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('services')}"></aside>
+<div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
+<main class="page-content availability-page service-detail-page">
+  <div class="page-heading">
+    <div th:replace="~{design-system :: breadcrumbHeading('settings', ${breadcrumbs}, 'Indicadores de disponibilidade', null, ~{})}"></div>
+  </div>
+  <section class="card service-config-card" aria-labelledby="service-config-title">
+    <div class="service-section-heading">
+      <h2 id="service-config-title">Configuração do serviço</h2>
+      <span id="service-state" role="status">Carregando…</span>
+    </div>
+    <form id="indicator-form">
+      <div class="service-enabled"><label for="indicator-enabled">Serviço ativo</label><input id="indicator-enabled" type="checkbox" role="switch" class="system-switch" disabled></div>
+      <p class="service-note">Ao desativar, o serviço encerra o processamento após a transação atual. A coleta de pings continua.</p>
+      <div class="service-config-grid">
+        <label for="indicator-batch">Registros por lote histórico<input id="indicator-batch" type="number" min="1" max="50000" required disabled></label>
+        <label for="indicator-pause">Pausa entre lotes (ms)<input id="indicator-pause" type="number" min="0" max="10000" required disabled></label>
+        <label for="indicator-timeout">Limite por consulta (s)<input id="indicator-timeout" type="number" min="1" max="25" required disabled></label>
+      </div>
+      <p class="service-note">Cada lote inclui todos os hosts do último horário lido, mesmo quando ultrapassa o tamanho indicado. Novos minutos têm prioridade sobre a carga histórica.</p>
+      <p id="service-error" role="alert"></p>
+      <div class="service-config-actions">
+        <button id="service-cancel" type="button" class="system-button" disabled><svg th:replace="~{shell :: icon('close')}"></svg>Cancelar alterações</button>
+        <button id="service-save" type="submit" class="system-button system-button-primary" disabled><svg th:replace="~{shell :: icon('check')}"></svg>Salvar</button>
+      </div>
+    </form>
+  </section>
+  <section class="card">
+    <dl class="service-stats">
+      <div><dt>Agregação concluída até</dt><dd id="indicator-complete">—</dd></div>
+      <div><dt>Indicadores atualizados até</dt><dd id="indicator-through">—</dd></div>
+      <div><dt>Atraso em relação à agregação</dt><dd id="indicator-lag">—</dd></div>
+      <div><dt>Início da faixa processada</dt><dd id="indicator-from">—</dd></div>
+      <div><dt>Registros recebidos no lote</dt><dd id="indicator-rows">—</dd></div>
+      <div><dt>Duração do lote</dt><dd id="indicator-duration">—</dd></div>
+    </dl>
+  </section>
+  <section class="card availability-host-section">
+    <div th:replace="~{design-system :: tableHeading('period-title', 'Progresso por período', 'settings', 'period-rows')}"></div>
+    <p class="service-note">O progresso indica a parcela do período verificada, inclusive intervalos sem medições.</p>
+    <div th:replace="~{design-system :: dataTable('Períodos de disponibilidade', ~{indicator-service :: periodRows})}"></div>
+    <nav th:replace="~{design-system :: tablePagination('Paginação dos períodos', 'period-pagination', 'registros', 'period-rows', 20)}"></nav>
+  </section>
+  <section class="card availability-host-section">
+    <div th:replace="~{design-system :: tableHeading('batch-title', 'Últimos lotes confirmados', 'settings', 'batch-rows')}"></div>
+    <div th:replace="~{design-system :: dataTable('Lotes dos indicadores', ~{indicator-service :: batchRows})}"></div>
+    <nav th:replace="~{design-system :: tablePagination('Paginação de lotes', 'batch-pagination', 'registros', 'batch-rows', 10)}"></nav>
+  </section>
+</main></div>
+<th:block th:remove="all">
+<th:block th:fragment="batchRows">
+  <thead><tr><th scope="col">Conclusão</th><th scope="col">Etapa</th><th scope="col">Registros recebidos</th>
+    <th scope="col">Hosts e destinos</th><th scope="col">Indicadores alterados</th><th scope="col">Duração</th></tr></thead>
+  <tbody id="batch-rows"></tbody>
+</th:block>
+<th:block th:fragment="periodRows">
+  <thead><tr><th scope="col">Período</th><th scope="col">Situação</th><th scope="col">Progresso</th></tr></thead>
+  <tbody id="period-rows"></tbody>
+</th:block>
+</th:block>
+</body></html>

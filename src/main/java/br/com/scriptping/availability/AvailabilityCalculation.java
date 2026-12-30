@@ -46,7 +46,10 @@ public record AvailabilityCalculation(int format, String version, long builtAt, 
     }
 
     public record PeriodData(long from, List<AvailabilityPeriod.Interval> intervals,
-        Map<String, HostPeriod> hosts) {
+        Map<String, HostPeriod> hosts, List<Observation> combined) {
+        public PeriodData(long from, List<AvailabilityPeriod.Interval> intervals, Map<String,HostPeriod> hosts) {
+            this(from, intervals, hosts, null);
+        }
         public PeriodData {
             intervals = List.copyOf(intervals);
             hosts = Map.copyOf(hosts);
@@ -62,7 +65,8 @@ public record AvailabilityCalculation(int format, String version, long builtAt, 
         if (period == null) throw new IllegalArgumentException("Período inválido");
         var total = Observation.EMPTY;
         var points = new Observation[period.intervals.size()];
-        Arrays.fill(points, Observation.EMPTY);
+        if (period.combined == null) Arrays.fill(points, Observation.EMPTY);
+        else points = period.combined.toArray(Observation[]::new);
         var rows = new ArrayList<AvailabilityDashboard.Row>();
         long retainedFrom = to;
         int participants = 0;
@@ -76,7 +80,7 @@ public record AvailabilityCalculation(int format, String version, long builtAt, 
             participants++;
             total = total.plus(data.total);
             retainedFrom = Math.min(retainedFrom, data.retainedFrom);
-            for (int i=0; i<points.length; i++) points[i] = points[i].plus(data.points.get(i));
+            if (period.combined == null) for (int i=0; i<points.length; i++) points[i] = points[i].plus(data.points.get(i));
             if (activeHostIds.contains(host.id())) rows.add(new AvailabilityDashboard.Row(host.id(), host.name(), data.total.metrics().rated(data.rating()),
                 host.ip(), host.groups(), data.status, data.fresh, data.collectorHealthy));
         }

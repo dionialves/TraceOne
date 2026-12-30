@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
   <script src="/shell.js?v=20261129-submenu" defer></script>
   <script src="/services.js?v=8" defer></script>
+  <script src="/indicator-service.js?v=1" defer></script>
 </head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('services')}"></aside>
@@ -28,6 +29,9 @@
   <tbody id="service-rows"><tr>
     <td><a class="system-table-link" id="open-aggregation-service" href="/configuracao/servicos/agregacao">Agregação de registros de Ping</a></td>
     <td id="service-state">Carregando…</td><td id="service-last">—</td>
+  </tr><tr>
+    <td><a class="system-table-link" href="/configuracao/servicos/indicadores">Indicadores de disponibilidade</a></td>
+    <td id="indicator-state">Carregando…</td><td id="indicator-last">—</td>
   </tr></tbody>
 </th:block>
 </th:block>
