@@ -317,14 +317,27 @@ O acesso continua em `http://IP_DO_SERVIDOR:8080`. Nesse modo, a porta do contê
 
 ### Atualizar, acompanhar e parar
 
-Para atualizar uma implantação Linux de produção existente, com backup verificado e disco suficiente para o build:
+#### Preparar o GitHub e o servidor
+
+1. Em [Settings → Actions → General](https://github.com/dionialves/TraceOne/settings/actions), habilite o Actions e permita as ações de `actions` e `docker` usadas em `.github/workflows/tests.yml`. Apenas o job de publicação solicita `packages: write` com o `GITHUB_TOKEN` automático. Não cadastre credenciais do servidor no GitHub.
+2. Envie as alterações à `main` de `dionialves/TraceOne`. Em [Actions](https://github.com/dionialves/TraceOne/actions), aguarde **TraceOne CI e GHCR** concluir os quatro testes e os três jobs de publicação. Pull requests e outras branches só testam. Para republicar, use **Run workflow** em `main`.
+3. Confira em [Packages](https://github.com/dionialves?tab=packages) os pacotes privados `traceone-app`, `traceone-collector` e `traceone-tftp` com o SHA completo. Se um pacote já existia e a publicação falhar por permissão, conceda acesso de escrita ao repositório em **Package settings → Manage Actions access**.
+4. No servidor, confirme Linux x86_64 com `uname -sm`, Docker Compose v2.24.4 ou superior e `flock`. Use o mesmo usuário, diretório, projeto Compose e `.env` da instalação existente. Crie um [token clássico](https://github.com/settings/tokens/new) com apenas `read:packages` em uma conta com acesso aos pacotes. Autentique o Docker pelo prompt de senha, usando o token. Renove o login quando ele expirar.
+
+```sh
+docker login ghcr.io -u dionialves
+```
+
+#### Atualizar produção
+
+Antes de **cada** atualização, gere um backup do PostgreSQL, valide sua integridade e teste a restauração em banco isolado. Mantenha o backup anterior até validar a nova versão. Essa etapa é externa ao script. Aguarde a publicação do commit mais recente de `main` antes de executar:
 
 ```sh
 git pull --ff-only origin main &&
 bash deploy/update.sh
 ```
 
-O pull inicial garante que a versão atualizada do próprio script seja executada; nas próximas atualizações, o script também faz pull fast-forward de `main`. Ele verifica o banco existente e vestígios de uma migração interrompida, constrói as imagens mantendo a aplicação atual em execução e atualiza o coletor/TFTP. Antes de iniciar a nova aplicação, para explicitamente a versão anterior, que pode não registrar as correções dos indicadores. O PostgreSQL não é recriado.
+O pull inicial carrega a versão atual do script. O script confere a branch e o banco existente, verifica vestígios de migração interrompida e usa `compose.yaml` com `compose.prod.yaml`. Baixa as três imagens Linux AMD64 pelo SHA de HEAD antes de substituir serviços. Se o download falhar, confira o login e o Actions do commit e repita o comando. Não há compilação local. O coletor e o TFTP podem ser recriados a cada versão. A aplicação anterior é encerrada antes da migração. O PostgreSQL não é recriado.
 
 Aguarda a saúde da aplicação por até dez minutos (ajustável com `APP_HEALTH_TIMEOUT`, em segundos) e valida o esquema de agregação e indicadores criado pela própria aplicação, consultando apenas metadados e os registros de progresso. Não executa migrações SQL manualmente, não redefine os cursores e não aguarda a carga histórica: acompanhe a publicação progressiva em **Configuração → Serviços → Indicadores de disponibilidade**.
 
@@ -334,7 +347,7 @@ Somente depois de verificar os serviços e o esquema executa `docker system prun
 docker compose logs -f --tail=100 app
 ```
 
-Atualizações da aplicação preservam o banco. Para parar a aplicação, use `docker compose stop app`; para remover os três contêineres preservando o banco, use `docker compose down`. Não use `down -v` se quiser manter os dados. Após mudar o `.env`, use `docker compose up -d` para recriar o contêiner com os novos valores; apenas `restart` não atualiza variáveis de ambiente.
+Atualizações da aplicação preservam o banco. Para parar a aplicação, use `docker compose stop app`; para remover os três contêineres preservando o banco, use `docker compose down`. Não use `down -v` se quiser manter os dados. Após mudar o `.env` em produção, repita a atualização pelo script. Usar apenas `docker compose up` seleciona a configuração local de desenvolvimento e build.
 
 ## PostgreSQL em Docker
 

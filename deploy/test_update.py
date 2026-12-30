@@ -20,6 +20,7 @@ class UpdateTests(unittest.TestCase):
                 "git": """#!/bin/sh
 case "$*" in
     'rev-parse --git-path routiva-update.lock') echo routiva-update.lock ;;
+    'diff --quiet '*deploy/update.sh) [ "$FAIL_AT" != script_changed ] ;;
     'branch --show-current') echo main ;;
     'rev-parse '* ) echo abc123 ;;
 esac
@@ -29,13 +30,14 @@ esac
 set -eu
 echo "$*" >> "$EVENTS"
 case "$*" in
-    'compose -f compose.yaml ps -a -q postgres'|'compose -f compose.yaml ps -q postgres')
+    'compose -f compose.yaml -f compose.prod.yaml ps -a -q postgres'|'compose -f compose.yaml -f compose.prod.yaml ps -q postgres')
         echo postgres ;;
-    'compose -f compose.yaml ps -a -q app')
+    'compose -f compose.yaml -f compose.prod.yaml ps -a -q app')
         echo app ;;
-    'compose -f compose.yaml build app collector tftp')
-        [ "$FAIL_AT" != build ] ;;
-    'compose -f compose.yaml stop app')
+    'compose -f compose.yaml -f compose.prod.yaml pull --policy always app collector tftp')
+        [ "$TRACEONE_SHA" = abc123 ]
+        [ "$FAIL_AT" != pull ] ;;
+    'compose -f compose.yaml -f compose.prod.yaml stop app')
         [ "$FAIL_AT" != stop ] ;;
     *'psql -X '*)
         sql=$(cat)
@@ -64,20 +66,21 @@ esac
             post_sql = Path(str(events) + ".post.sql")
             return result, events.read_text().splitlines(), post_sql.read_text() if post_sql.exists() else ""
 
-    def test_build_then_stop_then_start_then_validate_then_cleanup(self):
+    def test_pull_then_stop_then_start_then_validate_then_cleanup(self):
         result, events, sql = self.run_update()
         self.assertEqual(result.returncode, 0, result.stderr)
         ordered = [
             "preflight",
-            "compose -f compose.yaml build app collector tftp",
-            "compose -f compose.yaml up -d --no-deps --no-build --wait --wait-timeout 180 collector tftp",
-            "compose -f compose.yaml stop app",
-            "compose -f compose.yaml up -d --no-deps --no-build app",
+            "compose -f compose.yaml -f compose.prod.yaml pull --policy always app collector tftp",
+            "compose -f compose.yaml -f compose.prod.yaml up -d --no-deps --no-build --pull never --wait --wait-timeout 180 collector tftp",
+            "compose -f compose.yaml -f compose.prod.yaml stop app",
+            "compose -f compose.yaml -f compose.prod.yaml up -d --no-deps --no-build --pull never app",
             "postflight",
             "system prune -a -f",
         ]
         self.assertEqual([events.index(event) for event in ordered],
                          sorted(events.index(event) for event in ordered))
+        self.assertFalse(any(" build " in event for event in events))
         self.assertIn("BEGIN READ ONLY", sql)
         for name in ("ping_aggregate_history", "indicator_service", "indicator_late",
                      "availability_indicator", "ping_trend", "live_revision", "batch_id"):
@@ -85,18 +88,24 @@ esac
         self.assertFalse(any("--volumes" in event or " down " in event for event in events))
         self.assertFalse(any(" up " in event and " postgres" in event for event in events))
 
-    def test_preflight_or_build_failure_does_not_stop_app(self):
-        for failure in ("preflight", "build"):
+    def test_preflight_or_pull_failure_does_not_stop_app(self):
+        for failure in ("preflight", "pull"):
             with self.subTest(failure=failure):
                 result, events, _ = self.run_update(failure)
                 self.assertNotEqual(result.returncode, 0)
-                self.assertNotIn("compose -f compose.yaml stop app", events)
+                self.assertFalse(any(" up " in event or " stop " in event for event in events))
                 self.assertNotIn("system prune -a -f", events)
+
+    def test_script_change_requires_new_invocation(self):
+        result, events, _ = self.run_update("script_changed")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("script mudou", result.stderr)
+        self.assertNotIn("preflight", events)
 
     def test_stop_failure_does_not_start_app(self):
         result, events, _ = self.run_update("stop")
         self.assertNotEqual(result.returncode, 0)
-        self.assertNotIn("compose -f compose.yaml up -d --no-deps --no-build app", events)
+        self.assertNotIn("compose -f compose.yaml -f compose.prod.yaml up -d --no-deps --no-build --pull never app", events)
         self.assertNotIn("system prune -a -f", events)
 
     def test_invalid_schema_does_not_prune(self):

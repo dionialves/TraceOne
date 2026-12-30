@@ -1,0 +1,11 @@
+# Sobreposição de produção para compose.yaml. O script define o SHA completo.
+services:
+  app:
+    build: !reset null
+    image: ghcr.io/dionialves/traceone-app:${TRACEONE_SHA:?Defina TRACEONE_SHA}
+  collector:
+    build: !reset null
+    image: ghcr.io/dionialves/traceone-collector:${TRACEONE_SHA:?Defina TRACEONE_SHA}
+  tftp:
+    build: !reset null
+    image: ghcr.io/dionialves/traceone-tftp:${TRACEONE_SHA:?Defina TRACEONE_SHA}

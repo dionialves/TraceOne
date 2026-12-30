@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-compose=(docker compose -f compose.yaml)
+compose=(docker compose -f compose.yaml -f compose.prod.yaml)
 health_timeout="${APP_HEALTH_TIMEOUT:-600}"
 
 log() { printf '\n[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
@@ -23,12 +23,15 @@ flock -n 9 || fail "Já existe uma atualização em execução."
 
 [[ "$(git branch --show-current)" == main ]] || fail "A atualização exige a branch main."
 git diff --quiet && git diff --cached --quiet || fail "Existem alterações locais em arquivos versionados."
-old_commit="$(git rev-parse --short HEAD)"
+old_commit="$(git rev-parse HEAD)"
 
-log "1/7 - Atualizando código (versão anterior: $old_commit)"
+log "1/7 - Atualizando código (checkout anterior: $old_commit)"
 git pull --ff-only origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || fail "HEAD não corresponde a origin/main."
-new_commit="$(git rev-parse --short HEAD)"
+new_commit="$(git rev-parse HEAD)"
+git diff --quiet "$old_commit" "$new_commit" -- deploy/update.sh ||
+    fail "O script mudou durante o pull. Execute bash deploy/update.sh novamente."
+export TRACEONE_SHA="$new_commit"
 "${compose[@]}" config --quiet
 log "Versão selecionada: $new_commit"
 
@@ -81,11 +84,11 @@ END $$;
 COMMIT;
 SQL
 
-log "3/7 - Construindo imagens (os contêineres atuais permanecem em execução)"
-"${compose[@]}" build app collector tftp
+log "3/7 - Baixando imagens do GHCR (os contêineres atuais permanecem em execução)"
+"${compose[@]}" pull --policy always app collector tftp
 
 log "4/7 - Atualizando coletor e TFTP, sem recriar o PostgreSQL"
-"${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 180 collector tftp
+"${compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 180 collector tftp
 
 log "5/7 - Atualizando aplicação para $new_commit"
 # A versão anterior não registra correções em indicator_late. Encerre-a
@@ -94,7 +97,7 @@ log "5/7 - Atualizando aplicação para $new_commit"
 if [[ -n "$("${compose[@]}" ps -a -q app)" ]]; then
     "${compose[@]}" stop app
 fi
-"${compose[@]}" up -d --no-deps --no-build app
+"${compose[@]}" up -d --no-deps --no-build --pull never app
 
 # O healthcheck do Docker pode marcar o app como unhealthy durante um startup
 # demorado. Consultamos diretamente o Actuator por até o prazo configurado.
@@ -151,6 +154,6 @@ log "7/7 - Aplicação saudável e esquema validado. Limpando recursos Docker n�
 # e cache de build. Não usar --volumes nem down -v.
 docker system prune -a -f
 
-log "Atualização concluída: $old_commit -> $new_commit"
+log "Atualização concluída no commit $new_commit"
 "${compose[@]}" ps
 docker system df

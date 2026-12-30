@@ -15,7 +15,7 @@ mvn spring-boot:run
 # Full Docker stack (app + collector + postgres)
 docker compose up -d --build --wait
 
-# Atualização de produção existente (carrega a versão atual do script)
+# Produção Linux AMD64 após backup verificado, login GHCR e publicação da main
 git pull --ff-only origin main &&
 bash deploy/update.sh
 
@@ -53,6 +53,7 @@ node --test src/test/js/*.test.cjs
 | Java config | `src/main/resources/application.properties` |
 | YAML overrides | `src/main/resources/application.yml` |
 | Docker compose | `compose.yaml` |
+| Produção | `.github/workflows/tests.yml` publica app, collector e tftp no GHCR após os testes da main. Mantenha `compose.prod.yaml` e `deploy/update.sh` alinhados ao SHA completo, sem build local. |
 | Java Dockerfile | `Dockerfile` |
 | Docker development | `compose.dev.yaml`, `Dockerfile.dev`, `deploy/dev/watch.py` |
 | Collector Dockerfile | `collector/Dockerfile` |
