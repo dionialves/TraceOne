@@ -11,6 +11,11 @@ import br.com.scriptping.zabbix.Host;
 import br.com.scriptping.ingestion.PingSample;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.jdbc.core.ConnectionCallback;
+import br.com.scriptping.availability.AvailabilitySettings.Values;
+import java.util.function.Supplier;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,7 +49,11 @@ public class MinuteAggregationService {
     private final HistoricalAggregation history;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
 
-    public MinuteAggregationService(MinuteAggregationRepository repository, org.springframework.jdbc.core.JdbcTemplate jdbc) {
+    private final PlatformTransactionManager transactions;
+
+    public MinuteAggregationService(MinuteAggregationRepository repository, org.springframework.jdbc.core.JdbcTemplate jdbc,
+                                    PlatformTransactionManager transactions) {
+        this.transactions=transactions;
         this.history = new HistoricalAggregation(jdbc);
         this.jdbc = jdbc;
         this.repository = repository;
@@ -81,10 +90,17 @@ public class MinuteAggregationService {
 
         var samples = repository.samples(previous.rawCursor(), boundary, PageRequest.of(0, pageSize));
         var contributions = new HashMap<AggregateKey, Summary>();
+        var extremes = new HashMap<AggregateKey, double[]>();
         for (PingSample sample : samples) {
             if (sample.hostId().startsWith(br.com.scriptping.ingestion.ClientPingSessions.PREFIX)) continue;
             long minute = minuteAt(sample.measuredAt());
             var key = new AggregateKey(new HostTarget(sample.hostId(), sample.target()), MINUTE, minute);
+            if (sample.outcome() == PingSample.SUCCESS) {
+                var range = extremes.computeIfAbsent(key,
+                    ignored -> new double[]{sample.latency(), sample.latency()});
+                range[0] = Math.min(range[0], sample.latency());
+                range[1] = Math.max(range[1], sample.latency());
+            }
             contributions.merge(key, summarize(sample, minute), MinuteAggregationService::combine);
         }
 
@@ -116,13 +132,15 @@ public class MinuteAggregationService {
                     contribution.sum(), contribution.last(), valid && !covered ? 1 : 0});
             }
             if (legacyKeys.contains(key)) {
-                legacyUpdates.add(new Object[]{contribution.total(),contribution.healthy(),contribution.degraded(),
+                var range=extremes.get(key);
+                Double min=range==null?null:range[0], max=range==null?null:range[1];
+                legacyUpdates.add(new Object[]{min,min,max,max,contribution.total(),contribution.healthy(),contribution.degraded(),
                     contribution.lost(),contribution.errors(),contribution.sum(),contribution.last(),
                     key.endpoint().host(),key.endpoint().target(),key.bucketAt()});
             } else if (stored == null) {
-                additions.add(new PingAggregate(key, contribution));
+                additions.add(new PingAggregate(key, contribution, extremes.get(key)));
             } else {
-                stored.setSummary(combine(stored.snapshot(), contribution));
+                stored.setSummary(combine(stored.snapshot(), contribution), extremes.get(key));
             }
         });
         repository.saveAllAndFlush(additions);
@@ -133,11 +151,14 @@ public class MinuteAggregationService {
                 errors,latency_sum,last_sample_at,valid_minutes) VALUES(?,?,?,?,?,?,?,?,?,?,?)
             """, late);
         if (!legacyUpdates.isEmpty()) jdbc.batchUpdate("""
-            UPDATE ping_minute SET total_pings=total_pings+?,healthy=healthy+?,degraded=degraded+?,
+            UPDATE ping_minute SET
+                latency_min=CASE WHEN healthy+degraded=0 THEN ? WHEN latency_min IS NULL THEN NULL ELSE LEAST(latency_min,COALESCE(?,latency_min)) END,
+                latency_max=CASE WHEN healthy+degraded=0 THEN ? WHEN latency_max IS NULL THEN NULL ELSE GREATEST(latency_max,COALESCE(?,latency_max)) END,
+                total_pings=total_pings+?,healthy=healthy+?,degraded=degraded+?,
                 lost=lost+?,errors=errors+?,latency_sum=latency_sum+?,last_sample_at=GREATEST(last_sample_at,?)
             WHERE host_id=? AND target=? AND minute_at=?
             """,legacyUpdates);
-        updateExtremes(samples, contributions, legacyKeys);
+
 
         long complete = through == boundary
             ? Math.max(previous.completeThrough(), minuteAt(now))
@@ -164,38 +185,6 @@ public class MinuteAggregationService {
         return found;
     }
 
-    /** Extrema are maintained by the scheduled aggregation, never the ACK path. */
-    private void updateExtremes(List<PingSample> samples, Map<AggregateKey, Summary> contributions, Set<AggregateKey> legacyKeys) {
-        var extremes = new HashMap<AggregateKey, double[]>();
-        for (var sample : samples) {
-            if (sample.hostId().startsWith(br.com.scriptping.ingestion.ClientPingSessions.PREFIX)) continue;
-            var key = new AggregateKey(new HostTarget(sample.hostId(), sample.target()), MINUTE, minuteAt(sample.measuredAt()));
-            if (sample.outcome() == PingSample.SUCCESS) {
-                var range = extremes.computeIfAbsent(key,
-                    ignored -> new double[]{sample.latency(), sample.latency()});
-                range[0] = Math.min(range[0], sample.latency());
-                range[1] = Math.max(range[1], sample.latency());
-            }
-        }
-        var ranges = new ArrayList<Object[]>();
-        var legacyRanges = new ArrayList<Object[]>();
-        extremes.forEach((key, range) -> (legacyKeys.contains(key)?legacyRanges:ranges).add(new Object[]{range[0], range[0], range[1], range[1],
-            key.endpoint().host(), key.endpoint().target(), key.bucketAt(),
-            contributions.get(key).healthy() + contributions.get(key).degraded()}));
-        if (!ranges.isEmpty()) jdbc.batchUpdate("""
-            UPDATE ping_aggregate SET latency_min=CASE WHEN latency_min IS NULL THEN ? ELSE LEAST(latency_min,?) END,
-                latency_max=CASE WHEN latency_max IS NULL THEN ? ELSE GREATEST(latency_max,?) END
-            WHERE host_id=? AND target=? AND resolution=60000 AND bucket_at=?
-                AND (latency_min IS NOT NULL OR healthy+degraded=?)
-            """, ranges);
-        if (!legacyRanges.isEmpty()) jdbc.batchUpdate("""
-            UPDATE ping_minute SET latency_min=CASE WHEN latency_min IS NULL THEN ? ELSE LEAST(latency_min,?) END,
-                latency_max=CASE WHEN latency_max IS NULL THEN ? ELSE GREATEST(latency_max,?) END
-            WHERE host_id=? AND target=? AND minute_at=?
-                AND (latency_min IS NOT NULL OR healthy+degraded=?)
-            """, legacyRanges);
-    }
-
     public record HistoryTier(long resolution,long from,long to) {}
     public record HistoryLayout(List<HistoryTier> tiers,java.util.function.LongUnaryOperator align) {
         public long start(long time) { return align.applyAsLong(time); }
@@ -210,34 +199,96 @@ public class MinuteAggregationService {
 
     /** Promote one source level, independently of physical cleanup. */
     public record Promotion(int pending, boolean advanced, int destinationRows, long sourceRows) {}
-    @Transactional
-    public int promoteHistory(br.com.scriptping.availability.AvailabilitySettings.Values settings,long now,int level) {
+    private <T> T bounded(AggregationCycle cycle, Supplier<T> work) {
+        var tx=new TransactionTemplate(transactions);
+        tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tx.setTimeout(cycle.transactionSeconds());
+        return tx.execute(status -> {
+            if (Boolean.TRUE.equals(jdbc.execute((ConnectionCallback<Boolean>) c ->
+                    "PostgreSQL".equals(c.getMetaData().getDatabaseProductName())))) {
+                jdbc.execute("SET LOCAL lock_timeout = '"+cycle.lockMs()+"ms'");
+                jdbc.execute("SET LOCAL statement_timeout = '"+cycle.querySeconds()+"s'");
+                jdbc.execute("SET LOCAL transaction_timeout = '"+cycle.transactionSeconds()+"s'");
+            }
+            return work.get();
+        });
+    }
+
+    record RawTarget(long boundary,long reference) {}
+
+    RawTarget capture(AggregationCycle cycle,long now) {
+        return bounded(cycle,()->{
+            repository.lockIngestion();
+            var saved=jdbc.query("SELECT through_id,reference_at FROM ping_raw_target WHERE id=1",
+                (rs,n)->new RawTarget(rs.getLong(1),rs.getLong(2)));
+            if (!saved.isEmpty()) return saved.getFirst();
+            long boundary=legacyBoundary();
+            jdbc.update("INSERT INTO ping_raw_target(id,through_id,reference_at) VALUES(1,?,?)",boundary,now);
+            return new RawTarget(boundary,now);
+        });
+    }
+
+    Batch rawBatch(AggregationCycle cycle,RawTarget target,int limit) {
+        return bounded(cycle,()->{
+            var batch=aggregate(target.boundary(),limit,target.reference());
+            if (batch.cursor()>=target.boundary())
+                jdbc.update("DELETE FROM ping_raw_target WHERE id=1 AND through_id=? AND reference_at=?",
+                    target.boundary(),target.reference());
+            return batch;
+        });
+    }
+
+    public Long historyEdge(long resolution,long from,long to,boolean reverse) {
+        return history.edge(resolution,from,to,reverse);
+    }
+
+    public int promoteHistory(Values settings,long now,int level) {
         return promoteHistoryDetailed(settings, now, level).pending();
     }
 
-    @Transactional
-    public Promotion promoteHistoryDetailed(br.com.scriptping.availability.AvailabilitySettings.Values settings,long now,int level) {
-        if(level<0 || level>=AggregationResolution.READABLE_MINUTES.size()) throw new IllegalArgumentException("Invalid history level");
-        if(level>=AggregationResolution.PROMOTION_SOURCES.size()) return new Promotion(0,false,0,0);
-        var progress=repository.lockProgress().snapshot();
-        if(!history.ready() || progress.completeThrough()==0 || progress.cursor()<progress.boundary()) return new Promotion(0, false, 0, 0);
-        now=Math.min(now,progress.completeThrough());
-        long age=settings.number("retain"+AggregationResolution.MINUTES.get(level))*86_400_000L;
-        // With an equal replay and retention window, keep one extra minute:
-        // new arrivals accepted after the raw boundary cannot reach the marked range.
-        if(level==0) {
-            age=Math.max(age, settings.number("replay")*3_600_000L+MINUTE);
-            long cutoff=Math.max(AggregationResolution.floor(Math.max(0L,now-age),120000L),history.frozenMinuteFrom());
-            if(cutoff<=history.watermarks().getOrDefault(MINUTE,0L)) return new Promotion(0, false, 0, 0);
-            // Coordinate with ingestion if its replay settings changed since the captured boundary.
-            // A newly accepted raw record must never be stranded behind the minute mark.
-            repository.lockIngestion();
-            if(Boolean.TRUE.equals(jdbc.queryForObject(
-                "SELECT EXISTS(SELECT 1 FROM ping_sample WHERE id>? AND measured_at<?)",
-                Boolean.class,progress.rawCursor(),cutoff))) return new Promotion(0, false, 0, 0);
+    public Promotion promoteHistoryDetailed(Values settings,long now,int level) {
+        if (level<0 || level>=AggregationResolution.READABLE_MINUTES.size()) throw new IllegalArgumentException("Invalid history level");
+        if (level>=AggregationResolution.PROMOTION_SOURCES.size()) return new Promotion(0,false,0,0);
+        var cycle=AggregationCycle.of(settings,AggregationResolution.MINUTES.get(level+1));
+        return promoteBatch(settings,now,cycle,Math.min(settings.number("batch"),cycle.batch()));
+    }
+
+    Promotion promoteBatch(Values settings,long now,AggregationCycle cycle,int limit) {
+        int level=AggregationResolution.MINUTES.indexOf(cycle.minutes())-1;
+        var progress=progress();
+        if (!history.ready() || progress.completeThrough()==0 || progress.cursor()<progress.boundary())
+            return new Promotion(0,false,0,0);
+        long age=settings.number("retain"+cycle.source())*86_400_000L;
+        if (level==0) age=Math.max(age,settings.number("replay")*3_600_000L+MINUTE);
+        long desired=Math.max(0,Math.min(now,progress.completeThrough())-age);
+        var window=bounded(cycle,()->history.plan(level,desired,cycle.windowMinutes()));
+        if (window==null) return new Promotion(0,false,0,0);
+        if (!window.reserved()) {
+            // Do all potentially expensive reads before taking the ingestion guard.
+            long checked=level==0?bounded(cycle,()->{
+                long last=legacyBoundary();
+                if (last>progress.rawCursor() && Boolean.TRUE.equals(jdbc.queryForObject(
+                    "SELECT EXISTS(SELECT 1 FROM ping_sample WHERE id>? AND id<=? AND measured_at<?)",
+                    Boolean.class,progress.rawCursor(),last,window.through()))) return -1L;
+                return last;
+            }):0L;
+            if (checked<0) return new Promotion(1,false,0,0);
+            boolean reserved=bounded(cycle,()->{
+                var current=repository.lockProgress().snapshot();
+                if (current.rawCursor()!=progress.rawCursor() || history.watermarks().getOrDefault(window.source(),0L)!=window.published())
+                    return false;
+                if (level==0) {
+                    repository.lockIngestion();
+                    if (legacyBoundary()!=checked) return false;
+                }
+                history.reserve(window);
+                return true;
+            });
+            if (!reserved) return new Promotion(1,false,0,0);
         }
-        var result=history.promote(level,Math.max(0L,now-age),settings.number("batch"));
-        return new Promotion(result.pending(), result.advanced(), result.destinationRows(), result.sourceRows());
+        // Only the per-resolution cursor is locked while reading and writing the actual batch.
+        var result=bounded(cycle,()->history.promote(level,window,limit));
+        return new Promotion(result.pending(),result.advanced(),result.destinationRows(),result.sourceRows());
     }
 
     /** Delete at most X marked summary rows across all resolutions. */

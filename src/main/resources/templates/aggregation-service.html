@@ -3,22 +3,22 @@
 <head>
   <th:block th:replace="~{shell :: security}"></th:block>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Agregação de registros de Ping • TraceOne</title><link rel="icon" href="/favicon.svg">
+  <title>Agregação de dados • TraceOne</title><link rel="icon" href="/favicon.svg">
   <th:block th:replace="~{design-system :: base}"></th:block>
   <th:block th:replace="~{design-system :: layout}"></th:block>
   <th:block th:replace="~{design-system :: actions}"></th:block>
   <th:block th:replace="~{design-system :: dialogStyles}"></th:block>
   <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
-  <link rel="stylesheet" href="/services.css?v=4">
+  <link rel="stylesheet" href="/services.css?v=5">
   <script src="/shell.js?v=20261129-submenu" defer></script>
-  <script src="/services.js?v=8" defer></script>
+  <script src="/services.js?v=9" defer></script>
 </head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('services')}"></aside>
 <div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
 <main class="page-content availability-page service-detail-page">
   <div class="page-heading">
-    <div th:replace="~{design-system :: breadcrumbHeading('settings', ${breadcrumbs}, 'Agregação de registros de Ping', null, ~{})}"></div>
+    <div th:replace="~{design-system :: breadcrumbHeading('settings', ${breadcrumbs}, 'Agregação de dados', null, ~{})}"></div>
   </div>
   <section class="card service-config-card" aria-labelledby="service-config-title">
     <div class="service-section-heading">
@@ -29,11 +29,36 @@
       <div class="service-enabled"><label for="aggregation-enabled">Serviço ativo</label><input id="aggregation-enabled" type="checkbox" role="switch" class="system-switch" disabled></div>
       <p class="service-note">Ao desativar, o serviço encerra o processamento após a transação atual. A coleta de pings continua.</p>
       <div class="service-config-grid">
+        <th:block th:each="field : ${cycleFields}">
+          <label th:if="${field.key == 'cyclePool' or field.key == 'cycleLag'}" th:title="${field.hint}">
+            <span th:text="${field.label}"></span>
+            <input type="number" th:data-cycle="${field.key}" th:min="${field.min}" th:max="${field.max}" required disabled>
+          </label>
+        </th:block>
+      </div>
+      <p class="service-note">Os limites de uso do pool e atraso se aplicam às etapas de 2 e 5 minutos. A etapa de 1 minuto tem prioridade.</p>
+      <details class="service-cycle" th:each="minutes : ${destinations}" th:with="prefix=${'cycle' + minutes}" th:attr="open=${minutes == 1 ? 'open' : null}">
+        <summary th:text="${'→ ' + minutes + ' min · Prioridade ' + (minutes == 1 ? 'máxima' : (minutes == 2 ? 'média' : 'baixa'))}"></summary>
+        <div class="service-enabled">
+          <label th:for="${prefix + 'Enabled'}">Etapa ativa</label>
+          <input th:id="${prefix + 'Enabled'}" th:data-cycle="${prefix + 'Enabled'}" type="checkbox" role="switch" class="system-switch" disabled>
+        </div>
+      <div class="service-config-grid" th:if="${minutes == 1}">
         <label for="aggregation-interval">Intervalo (minutos)<input id="aggregation-interval" type="number" min="0.016666666666666666" max="1440" step="any" required disabled></label>
         <label for="aggregation-batch">Registros por transação<input id="aggregation-batch" type="number" min="1" max="100000" step="1" required disabled></label>
         <label for="aggregation-delay">Atraso ao iniciar o aplicativo (minutos)<input id="aggregation-delay" type="number" min="0" max="1440" step="any" required disabled></label>
       </div>
-      <p class="service-note">Limite de registros de origem por transação, tanto para pings brutos quanto para agregações históricas.</p>
+        <div class="service-config-grid">
+          <th:block th:each="field : ${cycleFields}">
+            <label th:if="${#strings.startsWith(field.key,prefix) and field.key != prefix + 'Enabled'}" th:title="${field.hint}">
+              <span th:text="${field.label}"></span>
+              <input type="number" th:data-cycle="${field.key}" th:min="${field.min}" th:max="${field.max}"
+                     th:step="${#strings.endsWith(field.key,'Window') ? minutes : 1}" required disabled>
+            </label>
+          </th:block>
+        </div>
+      </details>
+      <p class="service-note">Cada ciclo para ao atingir o limite de registros, lotes ou tempo. O próximo ciclo retoma do último lote confirmado.</p>
       <p id="service-error" role="alert"></p>
       <div class="service-config-actions">
         <button id="service-cancel" type="button" class="system-button" disabled><svg th:replace="~{shell :: icon('close')}"></svg>Cancelar alterações</button>
@@ -41,10 +66,15 @@
       </div>
     </form>
   </section>
+  <section class="card availability-host-section" aria-labelledby="schedule-title">
+    <div th:replace="~{design-system :: tableHeading('schedule-title', 'Ciclos de agregação', 'settings', 'schedule-rows')}"></div>
+    <div th:replace="~{design-system :: dataTable('Ciclos de agregação', ~{aggregation-service :: scheduleRows})}"></div>
+    <nav th:replace="~{design-system :: tablePagination('Paginação dos ciclos programados', 'schedule-pages', 'etapas', 'schedule-rows', 3)}"></nav>
+  </section>
   <section class="card availability-host-section" aria-labelledby="service-history-title">
     <div th:replace="~{design-system :: tableHeading('service-history-title', 'Histórico de execuções', 'settings', 'service-history-rows')}"></div>
     <p id="service-feedback" role="status" aria-live="polite"></p>
-    <p class="service-note">Últimos 1.000 ciclos. Clique na data de início para consultar os detalhes e as etapas da execução. Um ciclo concluído pode deixar compactações históricas para o próximo ciclo.</p>
+    <p class="service-note">Últimos 1.000 ciclos. Clique no início para consultar os detalhes. Gerados inclui registros criados ou atualizados em cada lote. Ciclos anteriores à atualização aparecem como combinados.</p>
     <div th:replace="~{design-system :: dataTable('Histórico da agregação', ~{aggregation-service :: historyRows})}"></div>
     <nav th:replace="~{design-system :: tablePagination('Paginação dos ciclos', 'service-history-pagination', 'registros', 'service-history-rows', null)}"></nav>
   </section>
@@ -72,6 +102,7 @@
         <div><dt>Cursor bruto</dt><dd id="cycle-cursor">—</dd></div>
         <div><dt>Limite do ciclo</dt><dd id="cycle-boundary">—</dd></div>
       </dl>
+      <p class="service-note" id="cycle-limits"></p>
       <p id="cycle-error" role="status" hidden></p>
 
     </section>
@@ -90,8 +121,12 @@
   <thead><tr><th scope="col" data-sort-disabled>Agregação</th><th scope="col" data-sort-disabled>Status</th><th scope="col" data-sort-disabled>Duração</th><th scope="col" data-sort-disabled>Registros de origem</th><th scope="col" data-sort-disabled>Registros de destino</th><th scope="col" data-sort-disabled>Lotes</th></tr></thead>
   <tbody id="service-stage-rows"></tbody>
 </th:block>
+<th:block th:fragment="scheduleRows">
+  <thead><tr><th scope="col">Agregação</th><th scope="col">Prioridade</th><th scope="col">Frequência</th><th scope="col">Último início</th><th scope="col">Próxima execução</th><th scope="col">Situação</th></tr></thead>
+  <tbody id="schedule-rows"></tbody>
+</th:block>
 <th:block th:fragment="historyRows">
-  <thead><tr><th scope="col">Início</th><th scope="col">Término</th><th scope="col">Status</th><th scope="col">Duração</th><th scope="col">Pings</th><th scope="col">Lotes</th><th scope="col">Resumos</th><th scope="col">Histórico</th><th scope="col">Erro</th></tr></thead>
+  <thead><tr><th scope="col">Início</th><th scope="col">Agregação</th><th scope="col">Término</th><th scope="col">Status</th><th scope="col">Duração</th><th scope="col">Processados</th><th scope="col">Gerados</th><th scope="col">Lotes</th><th scope="col">Erro</th></tr></thead>
   <tbody id="service-history-rows"></tbody>
 </th:block>
 </th:block>

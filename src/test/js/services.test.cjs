@@ -183,3 +183,16 @@ test('execution modal shows selected cycle details and stages, follows polling a
   assert.equal(modal.open, false);
   assert.doesNotMatch(requests.at(-1), /executionId=/);
 });
+
+test('history durations switch units at one minute and one hour without changing stored values', () => {
+  const exposed = {};
+  const extract = source.slice(source.indexOf('  const number ='), source.indexOf('  let page ='));
+  vm.runInNewContext(extract + 'this.format = tableDuration;', exposed);
+  const format = elapsed => exposed.format({ startedAt: 100, finishedAt: 100 + elapsed });
+  assert.equal(format(135), '135 ms');
+  assert.equal(format(1200), '1,2 s');
+  assert.equal(format(60000), '1 min');
+  assert.equal(format(2204500), '36 min 44,5 s');
+  assert.equal(format(3600000), '1 h');
+  assert.equal(format(5814300), '1 h 36 min 54,3 s');
+});

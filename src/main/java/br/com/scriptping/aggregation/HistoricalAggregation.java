@@ -87,10 +87,24 @@ final class HistoricalAggregation {
             """,Long.class);
     }
 
-    Promotion promote(int index,long desired,int batchSize) {
-        if (index<0 || index>=AggregationResolution.PROMOTION_SOURCE_MILLIS.size())
-            throw new IllegalArgumentException("No destination resolution");
-        if (batchSize<1) throw new IllegalArgumentException("Invalid promotion batch");
+    // Probe each physical time index independently. Sorting the UNION of the
+    // legacy anti-join and the current table can spill an entire backlog to disk.
+    Long edge(long resolution,long from,long to,boolean reverse) {
+        var edges=new ArrayList<Long>();
+        String order=reverse?" DESC LIMIT 1":" ASC LIMIT 1";
+        String range=" WHERE resolution=? AND bucket_at>=? AND bucket_at<? ORDER BY bucket_at"+order;
+        edges.addAll(jdbc.queryForList("SELECT bucket_at FROM ping_aggregate"+range,Long.class,resolution,from,to));
+        if (resolution==60_000L && legacy.exists("ping_minute"))
+            edges.addAll(jdbc.queryForList("SELECT minute_at FROM ping_minute WHERE minute_at>=? AND minute_at<? ORDER BY minute_at"
+                +order,Long.class,from,to));
+        if (legacy.exists("ping_rollup"))
+            edges.addAll(jdbc.queryForList("SELECT bucket_at FROM ping_rollup"+range,Long.class,resolution,from,to));
+        return edges.isEmpty()?null:reverse?Collections.max(edges):Collections.min(edges);
+    }
+
+    record Window(long source,long published,long start,long through,long desired,boolean reserved) {}
+
+    Window plan(int index,long desired,int windowMinutes) {
         long source=RESOLUTIONS.get(index);
         var cutoffs=watermarks();
         long from=cutoffs.getOrDefault(source,0L);
@@ -98,20 +112,32 @@ final class HistoricalAggregation {
         long alignment=RESOLUTIONS.get(index+1);
         desired=AggregationResolution.floor(desired,alignment);
         var pending=pending(source);
-        // Retention changes cannot abandon already committed partial contributions.
-        if (pending!=null) desired=Math.max(desired,pending.through());
-        if (desired<=from) return new Promotion(0,false,0,0);
+        if (pending!=null) return new Window(source,from,from,pending.through(),Math.max(desired,pending.through()),true);
+        if (desired<=from) return null;
+        Long first=edge(source,from,desired,false);
+        long start=first==null?desired:Math.max(from,AggregationResolution.floor(first,alignment));
+        return new Window(source,from,start,Math.min(desired,start+windowMinutes*60_000L),desired,false);
+    }
 
-        long upper=pending==null?desired:pending.through();
-        var args=new ArrayList<Object>(List.of(source,from,upper));
-        String range="resolution=? AND bucket_at>=? AND bucket_at<?";
-        if (pending!=null) {
-            var cursor=pending.cursor();
-            range+=" AND bucket_at>=? AND (bucket_at,host_id,target)>(?,?,?)";
-            args.addAll(List.of(cursor.at(),cursor.at(),cursor.host(),cursor.target()));
-        }
-        var selectionArgs=new ArrayList<>(args);
-        selectionArgs.add(batchSize+1);
+    void reserve(Window window) {
+        // The sentinel precedes the first timestamp, including an empty host ID.
+        jdbc.update("""
+            INSERT INTO ping_history_promotion(resolution,through_at,cursor_at,cursor_host,cursor_target)
+            VALUES(?,?,?,'','')
+            """,window.source(),window.through(),window.start()-1);
+    }
+
+    Promotion promote(int index,Window window,int batchSize) {
+        long source=window.source(), desired=window.desired();
+        var locked=jdbc.queryForList("SELECT through_at FROM ping_history_promotion WHERE resolution=? FOR UPDATE",
+            Long.class,source);
+        if (locked.isEmpty() || locked.getFirst()!=window.through()) return new Promotion(1,false,0,0);
+        var pending=pending(source);
+        long upper=pending.through();
+        long from=Math.max(window.published(),pending.cursor().at());
+        var cursor=pending.cursor();
+        String range="resolution=? AND bucket_at>=? AND bucket_at<? AND (bucket_at,host_id,target)>(?,?,?)";
+        var selectionArgs=List.of(source,from,upper,cursor.at(),cursor.host(),cursor.target(),batchSize+1);
         var rows=jdbc.query("""
             SELECT host_id,target,bucket_at,total_pings,healthy,degraded,lost,errors,latency_sum,last_sample_at,
                 valid_minutes,latency_min,latency_max FROM ping_aggregate_history WHERE
@@ -122,9 +148,8 @@ final class HistoricalAggregation {
         int sourceRows=Math.min(batchSize,rows.size());
         var last=sourceRows==0?null:rows.get(sourceRows-1).position();
         var next=rows.size()>sourceRows?rows.get(sourceRows).position():null;
-        long through=pending!=null?pending.through():next==null?desired:
-            Math.min(desired,AggregationResolution.floor(last.at(),alignment)+alignment);
-        boolean partial=next!=null && next.at()<through;
+        long through=upper;
+        boolean partial=next!=null;
         int written=0;
         if (last!=null) {
             long target=RESOLUTIONS.get(index+1);
@@ -177,17 +202,13 @@ final class HistoricalAggregation {
             written=grouped.size();
         }
         if (partial) {
-            if (jdbc.update("""
-                UPDATE ping_history_promotion SET through_at=?,cursor_at=?,cursor_host=?,cursor_target=? WHERE resolution=?
-                """,through,last.at(),last.host(),last.target(),source)==0)
-                jdbc.update("""
-                    INSERT INTO ping_history_promotion(resolution,through_at,cursor_at,cursor_host,cursor_target)
-                    VALUES(?,?,?,?,?)
-                    """,source,through,last.at(),last.host(),last.target());
+            jdbc.update("""
+                UPDATE ping_history_promotion SET cursor_at=?,cursor_host=?,cursor_target=? WHERE resolution=?
+                """,last.at(),last.host(),last.target(),source);
         } else {
             if (jdbc.update("UPDATE ping_history_retention SET retained_from=? WHERE resolution=?",through,source)==0)
                 jdbc.update("INSERT INTO ping_history_retention(resolution,retained_from) VALUES(?,?)",source,through);
-            if (pending!=null) jdbc.update("DELETE FROM ping_history_promotion WHERE resolution=?",source);
+            jdbc.update("DELETE FROM ping_history_promotion WHERE resolution=?",source);
         }
         LOG.info("event=HISTORY_CASCADE_PREPARED source_minutes={} marked_through={} batch_through={} partial={} source_rows={} destination_rows={}",
             source/60_000L,partial?from:through,through,partial,sourceRows,written);

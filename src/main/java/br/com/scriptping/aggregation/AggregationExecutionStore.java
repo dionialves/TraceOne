@@ -20,7 +20,9 @@ public class AggregationExecutionStore {
 
     public record Execution(long id, long startedAt, Long finishedAt, String status, String phase,
                             Integer resolutionMinutes, long rawBatches, long rawPings, long minuteSummaries,
-                            long historyBatches, long historyRows, Long rawCursor, Long rawBoundary, String error) {}
+                            long historyBatches, long historyRows, Long rawCursor, Long rawBoundary, String error,
+                            Integer destinationMinutes, long sourceRows, Integer effectiveBatch, int retries,
+                            Long referenceAt, Long cursorAt, Long throughAt) {}
 
     public record Stage(int sourceMinutes, Integer destinationMinutes, Long startedAt, Long finishedAt,
                         String status, long batches, long sourceRows, long destinationRows) {}
@@ -39,13 +41,52 @@ public class AggregationExecutionStore {
         rs.getString("status"), rs.getString("phase"), rs.getObject("resolution_minutes", Integer.class),
         rs.getLong("raw_batches"), rs.getLong("raw_pings"), rs.getLong("minute_summaries"),
         rs.getLong("history_batches"), rs.getLong("history_rows"), rs.getObject("raw_cursor", Long.class),
-        rs.getObject("raw_boundary", Long.class), rs.getString("error"));
+        rs.getObject("raw_boundary", Long.class), rs.getString("error"),rs.getObject("destination_minutes",Integer.class),
+        rs.getLong("source_rows"),rs.getObject("effective_batch",Integer.class),rs.getInt("retries"),
+        rs.getObject("reference_at",Long.class),rs.getObject("cursor_at",Long.class),rs.getObject("through_at",Long.class));
 
     @PostConstruct
     void recover() {
         jdbc.update("UPDATE ping_aggregation_execution_stage SET status='INTERRUPTED' WHERE status='RUNNING'");
         jdbc.update("UPDATE ping_aggregation_execution_stage SET status='NOT_RUN' WHERE status='WAITING'");
         jdbc.update("UPDATE ping_aggregation_execution SET status='INTERRUPTED' WHERE status='RUNNING'");
+    }
+
+    @Transactional
+    public long begin(long time, AggregationCycle cycle,int batchSize) {
+        var key=new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            var stmt=connection.prepareStatement("""
+                INSERT INTO ping_aggregation_execution(started_at,status,phase,resolution_minutes,destination_minutes,effective_batch)
+                VALUES(?,'RUNNING',?,?,?,?)
+                """,new String[]{"id"});
+            stmt.setLong(1,time);
+            stmt.setString(2,cycle.source()==0?"RAW":"HISTORY");
+            stmt.setInt(3,cycle.source());
+            stmt.setInt(4,cycle.minutes());
+            stmt.setInt(5,batchSize);
+            return stmt;
+        },key);
+        long id=key.getKey().longValue();
+        jdbc.update("""
+            INSERT INTO ping_aggregation_execution_stage(execution_id,source_minutes,started_at,status)
+            VALUES(?,?,?,'RUNNING')
+            """,id,cycle.source(),time);
+        return id;
+    }
+
+    public void retry(long id,int batch,String reason) {
+        jdbc.update("UPDATE ping_aggregation_execution SET effective_batch=?,retries=retries+1,error=? WHERE id=?",batch,reason,id);
+    }
+
+    public void capture(long id,MinuteAggregationService.RawTarget target) {
+        jdbc.update("UPDATE ping_aggregation_execution SET raw_boundary=?,reference_at=? WHERE id=?",
+            target.boundary(),target.reference(),id);
+    }
+
+    public Execution latestFor(int minutes) {
+        return jdbc.query("SELECT * FROM ping_aggregation_execution WHERE destination_minutes=? ORDER BY id DESC LIMIT 1",
+            MAPPER,minutes).stream().findFirst().orElse(null);
     }
 
     @Transactional
@@ -76,8 +117,8 @@ public class AggregationExecutionStore {
     public void raw(long id, MinuteAggregationService.Batch batch) {
         jdbc.update("""
             UPDATE ping_aggregation_execution SET raw_batches=raw_batches+1, raw_pings=raw_pings+?,
-                minute_summaries=minute_summaries+?, raw_cursor=?, raw_boundary=? WHERE id=?
-            """, batch.rows(), batch.summaries(), batch.cursor(), batch.boundary(), id);
+                minute_summaries=minute_summaries+?, source_rows=source_rows+?, raw_cursor=?, raw_boundary=? WHERE id=?
+            """, batch.rows(), batch.summaries(), batch.rows(), batch.cursor(), batch.boundary(), id);
         stageProgress(id, 0, 1, batch.rows(), batch.summaries());
     }
 
@@ -85,8 +126,13 @@ public class AggregationExecutionStore {
     public void history(long id, int minutes, MinuteAggregationService.Promotion result) {
         jdbc.update("""
             UPDATE ping_aggregation_execution SET phase='HISTORY', resolution_minutes=?,
-                history_batches=history_batches+?, history_rows=history_rows+? WHERE id=?
-            """, minutes, result.sourceRows() > 0 ? 1 : 0, result.destinationRows(), id);
+                history_batches=history_batches+?, history_rows=history_rows+?, source_rows=source_rows+?,
+                cursor_at=COALESCE((SELECT cursor_at FROM ping_history_promotion WHERE resolution=?),
+                    (SELECT retained_from FROM ping_history_retention WHERE resolution=?)),
+                through_at=COALESCE((SELECT through_at FROM ping_history_promotion WHERE resolution=?),
+                    (SELECT retained_from FROM ping_history_retention WHERE resolution=?)) WHERE id=?
+            """, minutes, result.sourceRows() > 0 ? 1 : 0, result.destinationRows(),result.sourceRows(),
+            minutes*60000L,minutes*60000L,minutes*60000L,minutes*60000L,id);
         stageProgress(id, minutes, result.sourceRows() > 0 ? 1 : 0, result.sourceRows(), result.destinationRows());
     }
 

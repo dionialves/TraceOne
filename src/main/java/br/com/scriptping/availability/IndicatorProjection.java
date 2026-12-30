@@ -54,13 +54,17 @@ public class IndicatorProjection {
     }
 
     @Transactional(isolation=Isolation.REPEATABLE_READ,timeout=30)
-    public int step() {
+    public int step() { return step(Integer.MAX_VALUE,10); }
+
+    @Transactional(isolation=Isolation.REPEATABLE_READ,timeout=30)
+    public int step(int batchLimit,int windowMinutes) {
         long started=System.currentTimeMillis();
         var state=state(true);
         if (!state.enabled()) return -1;
         boolean postgres=Boolean.TRUE.equals(db.execute((ConnectionCallback<Boolean>) c ->
             c.getMetaData().getDatabaseProductName().equals("PostgreSQL")));
         if (postgres) db.execute("SET LOCAL statement_timeout = '"+state.timeoutSeconds()+"s'");
+        int effective=Math.min(batchLimit,state.batchSize());
         long complete=history.progress().completeThrough();
         if (complete==0 || !history.historyReady()) return -1;
         long previous=state.through()==0?complete:state.through();
@@ -72,13 +76,13 @@ public class IndicatorProjection {
         var tiers=layout.tiers();
         var changes=new IndicatorDeltas(policy);
         var late=db.query("SELECT "+COLUMNS+" FROM indicator_late ORDER BY revision FETCH FIRST "
-            +state.batchSize()+" ROWS WITH TIES",IndicatorDeltas::sample);
+            +effective+" ROWS WITH TIES",IndicatorDeltas::sample);
         if (!late.isEmpty()) {
             db.update("DELETE FROM indicator_late WHERE revision <= (SELECT MAX(revision) FROM "
-                +"(SELECT revision FROM indicator_late ORDER BY revision LIMIT ?) l)",state.batchSize());
+                +"(SELECT revision FROM indicator_late ORDER BY revision LIMIT ?) l)",effective);
         }
         // Drain a backlog before moving either edge past an unapplied correction.
-        if (late.size()>=state.batchSize()) end=previous;
+        if (late.size()>=effective) end=previous;
         var live=read(tiers,previous,end,0);
         long lower=floor;
         List<Sample> older=List.of();
@@ -90,8 +94,27 @@ public class IndicatorProjection {
             } else for (var p : PERIODS) {
                 long target=layout.start(p.from(end));
                 if (target>=floor) continue;
-                older=read(tiers,target,floor,state.batchSize());
-                lower=older.size()<state.batchSize()?target:older.getLast().at();
+                // Never order the whole requested history. Probe one timestamp
+                // per physical source to jump over gaps, then read a short slice.
+                lower=target;
+                for (var tier:tiers) {
+                    long from=Math.max(target,tier.from()), to=Math.min(floor,tier.to());
+                    if (from>=to) continue;
+                    long span=Math.max(tier.resolution(),windowMinutes*60_000L);
+                    long left=Math.max(from,Math.floorDiv(to-span,tier.resolution())*tier.resolution());
+                    older=read(tiers,left,to,effective);
+                    if (older.isEmpty() && left>from) {
+                        Long last=history.historyEdge(tier.resolution(),from,left,true);
+                        if (last==null) continue;
+                        to=Math.min(left,last+tier.resolution());
+                        left=Math.max(from,Math.floorDiv(to-span,tier.resolution())*tier.resolution());
+                        older=read(tiers,left,to,effective);
+                    }
+                    if (!older.isEmpty()) {
+                        lower=older.size()<effective?left:older.getLast().at();
+                        break;
+                    }
+                }
                 break;
             }
             if (lower==floor && state.through()!=0) return -1;

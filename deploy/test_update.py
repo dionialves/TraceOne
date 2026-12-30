@@ -83,6 +83,8 @@ esac
         self.assertFalse(any(" build " in event for event in events))
         self.assertIn("BEGIN READ ONLY", sql)
         for name in ("ping_aggregate_history", "indicator_service", "indicator_late",
+                     "ping_raw_target", "ping_history_promotion", "ping_history_retention",
+                     "ping_aggregation_execution_stage", "destination_minutes", "effective_batch",
                      "availability_indicator", "ping_trend", "live_revision", "batch_id"):
             self.assertIn(name, sql)
         self.assertFalse(any("--volumes" in event or " down " in event for event in events))

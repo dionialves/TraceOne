@@ -126,6 +126,8 @@ DECLARE
 BEGIN
     FOREACH relation_name IN ARRAY ARRAY[
         'ping_aggregate', 'ping_aggregate_history', 'ping_aggregation_progress',
+        'ping_history_promotion', 'ping_history_retention', 'ping_raw_target',
+        'ping_aggregation_execution', 'ping_aggregation_execution_stage',
         'indicator_service', 'indicator_window', 'indicator_late', 'ping_trend',
         'availability_indicator', 'indicator_endpoint', 'indicator_execution'
     ] LOOP
@@ -140,6 +142,9 @@ END $$;
 SELECT rollup_format, rollups_ready, raw_cursor_id,
        to_timestamp(NULLIF(complete_through, 0) / 1000.0) AS agregado_ate
 FROM ping_aggregation_progress WHERE id = 1;
+SELECT through_id, reference_at FROM ping_raw_target WHERE id = 1;
+SELECT destination_minutes, source_rows, effective_batch, retries, reference_at, cursor_at, through_at
+FROM ping_aggregation_execution ORDER BY id DESC LIMIT 1;
 SELECT enabled, batch_size, pause_ms, timeout_seconds, revision, live_revision, batch_id,
        to_timestamp(NULLIF(loaded_from, 0) / 1000.0) AS historico_desde,
        to_timestamp(NULLIF(through_at, 0) / 1000.0) AS indicadores_ate

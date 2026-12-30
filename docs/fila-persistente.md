@@ -13,7 +13,7 @@ O limite permanece em **10.000 hosts ativos por coletor**. O intervalo dos pings
 
 Reenvios preservam a identidade e não duplicam pings nem contagens. O ACK não espera a análise, não consulta resumos e não exige o bloqueio de progresso. A fila local protege resultados ainda não recebidos; o PostgreSQL protege resultados recebidos ainda não analisados.
 
-O serviço Agregação de registros de Ping em Configuração → Serviços define a ativação, a cadência e o tamanho de cada página transacional. As páginas do mesmo ciclo são processadas consecutivamente até alcançar o limite capturado. `MINUTE_BATCH_COMMITTED` e `MINUTE_AGGREGATION_COMPLETED` registram avanço e conclusão em `indicators.log`.
+O serviço [Agregação de dados](agregacao-por-minuto.md) em Configuração → Serviços define a cadência e os limites por transação e por ciclo de cada resolução. Ao atingir um limite de ciclo, o saldo fica para a próxima execução. `MINUTE_BATCH_COMMITTED` e `MINUTE_AGGREGATION_COMPLETED` registram avanço e conclusão em `indicators.log`.
 
 Resumos preservam respostas saudáveis/degradadas, perdas, erros internos, soma de latências e última medição. Mínimo/máximo são armazenados para novos minutos; ficam desconhecidos em minutos históricos sem extremos completos. Os gráficos existentes mantêm média ponderada e perda. Ausência de resposta não vira latência zero; erro de coleta não vira perda de rede.
 

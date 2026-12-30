@@ -395,9 +395,9 @@ Perda é a fração de tentativas válidas sem resposta. Erros internos e lacuna
 
 ### Agregação persistida e consultas dos indicadores
 
-O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resultados individuais em `ping_sample`, preservando os horários, status e limite de latência de cada tentativa. Na cadência configurada, o agregador lê os novos IDs em páginas transacionais e atualiza `ping_aggregate` na resolução de um minuto e compacta em cadeia os níveis vencidos. A ingestão não consulta nem atualiza resumos por lote.
+O coletor persiste temporariamente os lotes na fila SQLite. O app grava os resultados individuais em `ping_sample`, preservando os horários, status e limite de latência de cada tentativa. Na cadência configurada, o agregador lê os novos IDs em páginas transacionais e atualiza `ping_aggregate` na resolução de um minuto e executa os ciclos históricos de 2 e 5 minutos em horários próprios. A ingestão não consulta nem atualiza resumos por lote.
 
-O cursor bruto `raw_cursor_id` e a revisão de resumos `cursor_id` permanecem separados. Cada página atualiza os resumos e o progresso na mesma transação. Lotes podem contribuir para o mesmo minuto, e pings atrasados corrigem minutos anteriores. O agregador drena imediatamente o limite capturado, sem esperar um minuto entre páginas. A limpeza incremental preserva pings ainda não processados e não bloqueia o progresso.
+O cursor bruto `raw_cursor_id` e a revisão de resumos `cursor_id` permanecem separados. Cada página atualiza os resumos e o progresso na mesma transação. Lotes podem contribuir para o mesmo minuto, e pings atrasados corrigem minutos anteriores. A [Agregação de dados](docs/agregacao-por-minuto.md) limita registros, lotes e tempo por ciclo. O saldo é retomado pelo cursor persistido. A limpeza incremental preserva pings ainda não processados e não bloqueia o progresso.
 
 Períodos relativos usam contadores e tendências publicados incrementalmente. Consultas personalizadas usam o histórico consolidado sob demanda. As médias usam a soma de latências dividida pelo total de respostas. Os períodos terminam em minutos completos; o minuto em andamento não é apresentado.
 

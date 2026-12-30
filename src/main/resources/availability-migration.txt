@@ -10,8 +10,8 @@ normalAvailability|99.9|0|100|Disponibilidade normal (%)|A disponibilidade mostr
 criticalAvailability|99|0|100|Disponibilidade crítica (%)|A disponibilidade é Crítica quando fica abaixo deste percentual. Se for igual a ele, ainda é Atenção.
 #Indicadores
 aggregationEnabled|1|0|1|Serviço de agregação ativo|Habilita a execução automática da agregação dos registros de ping.
-aggregation|60000|1000|86400000|Intervalo de agregação (ms)|De quanto em quanto tempo o sistema consolida os pings em minutos e transfere os dados vencidos ao próximo nível. Um intervalo menor permite processar os dados mais cedo.|INDICATORS_AGGREGATION_INTERVAL_MS
-batch|10000|1|100000|Registros por transação|Limite de registros de origem em cada transação: pings brutos ou resumos de uma resolução histórica.|INDICATORS_AGGREGATION_PAGE_SIZE
+aggregation|60000|1000|86400000|Intervalo de agregação (ms)|De quanto em quanto tempo o sistema consolida os pings em minutos. Um intervalo menor permite processar os dados mais cedo.|INDICATORS_AGGREGATION_INTERVAL_MS
+batch|5000|1|100000|Registros por transação|Limite de registros de origem em cada transação: pings brutos.|INDICATORS_AGGREGATION_PAGE_SIZE
 aggregationDelay|0|0|86400000|Atraso inicial da agregação (ms)|Quanto tempo o sistema espera depois de iniciar para começar a reunir os resultados dos pings. Essa espera só ocorre na primeira vez.|indicators.aggregation.initial-delay-ms
 window|5|1|1440|Saúde da coleta (min)|Quantos minutos recentes o sistema verifica para saber se está recebendo resultados dos pings. Um período curto revela interrupções mais cedo.
 tolerance|120|0|86400|Tolerância de atraso (s)|Tempo extra que o sistema aceita além do intervalo de cálculo dos indicadores antes de considerar que os dados estão atrasados.
@@ -48,3 +48,38 @@ buffer|32768|1|1000000|Buffer de resultados|Quantos resultados podem aguardar na
 sendWindow|16|1|32|Janela de envio|Quantos grupos de resultados o coletor pode enviar por conexão sem receber confirmação. Ao atingir esse limite, ele espera uma confirmação para enviar mais.|COLLECTOR_SEND_WINDOW
 maxResults|5000|5000|20000|Resultados por transação|Quantos resultados de ping o sistema pode gravar de uma só vez no banco de dados. Gravações menores dividem o trabalho em mais etapas.|COLLECTOR_PERSISTENCE_MAX_RESULTS
 waitMs|100|0|1000|Espera para persistência (ms)|Quanto tempo o sistema espera para juntar resultados recebidos antes de gravá-los no banco de dados. Uma espera menor permite gravar os dados mais cedo.|COLLECTOR_PERSISTENCE_WAIT_MS
+#Agregação
+cyclePool|70|1|100|Uso máximo do pool (%)|Suspende etapas históricas quando as conexões ocupadas atingem esse percentual.
+cycleLag|2|1|1440|Atraso máximo (min)|Suspende etapas históricas enquanto a consolidação dos minutos estiver atrasada.
+cycle1Enabled|1|0|1|Etapa ativa|Permite executar este ciclo.
+cycle1Rows|100000|1|10000000|Registros por ciclo|O saldo fica para a próxima execução.
+cycle1Batches|20|1|1000|Lotes por ciclo|Quantidade máxima de transações de dados.
+cycle1Seconds|45|1|3600|Duração máxima (s)|Ao atingir o limite, conclui o lote em andamento e salva o progresso.
+cycle1Pause|50|0|10000|Pausa entre lotes (ms)|Espera sem manter conexão com o banco.
+cycle1Query|10|1|120|Limite por consulta (s)|Cancela consultas demoradas no PostgreSQL.
+cycle1Transaction|15|1|180|Limite por transação (s)|Reverte o lote se a transação exceder o tempo disponível.
+cycle1Lock|1000|10|10000|Espera por bloqueio (ms)|Desiste de um bloqueio demorado e tenta novamente.
+cycle2Enabled|1|0|1|Etapa ativa|Permite executar este ciclo.
+cycle2Interval|5|1|1440|Frequência (min)|Tempo entre os inícios dos ciclos.
+cycle2Delay|2|0|1440|Atraso inicial (min)|Espera após iniciar o aplicativo.
+cycle2Batch|1000|1|10000|Registros por transação|Quantidade máxima de registros de origem por lote.
+cycle2Window|2|2|60|Janela de leitura (min)|Use múltiplos de 2 minutos para manter os blocos completos.
+cycle2Rows|10000|1|10000000|Registros por ciclo|O saldo fica para a próxima execução.
+cycle2Batches|10|1|1000|Lotes por ciclo|Quantidade máxima de transações de dados.
+cycle2Seconds|20|1|3600|Duração máxima (s)|Ao atingir o limite, conclui o lote em andamento e salva o progresso.
+cycle2Pause|200|0|10000|Pausa entre lotes (ms)|Espera sem manter conexão com o banco.
+cycle2Query|3|1|120|Limite por consulta (s)|Cancela consultas demoradas no PostgreSQL.
+cycle2Transaction|5|1|180|Limite por transação (s)|Reverte o lote se a transação exceder o tempo disponível.
+cycle2Lock|500|10|10000|Espera por bloqueio (ms)|Desiste de um bloqueio demorado e tenta novamente.
+cycle5Enabled|1|0|1|Etapa ativa|Permite executar este ciclo.
+cycle5Interval|10|1|1440|Frequência (min)|Tempo entre os inícios dos ciclos.
+cycle5Delay|5|0|1440|Atraso inicial (min)|Espera após iniciar o aplicativo.
+cycle5Batch|1000|1|10000|Registros por transação|Quantidade máxima de registros de origem por lote.
+cycle5Window|5|5|60|Janela de leitura (min)|Use múltiplos de 5 minutos para manter os blocos completos.
+cycle5Rows|15000|1|10000000|Registros por ciclo|O saldo fica para a próxima execução.
+cycle5Batches|15|1|1000|Lotes por ciclo|Quantidade máxima de transações de dados.
+cycle5Seconds|30|1|3600|Duração máxima (s)|Ao atingir o limite, conclui o lote em andamento e salva o progresso.
+cycle5Pause|300|0|10000|Pausa entre lotes (ms)|Espera sem manter conexão com o banco.
+cycle5Query|3|1|120|Limite por consulta (s)|Cancela consultas demoradas no PostgreSQL.
+cycle5Transaction|5|1|180|Limite por transação (s)|Reverte o lote se a transação exceder o tempo disponível.
+cycle5Lock|500|10|10000|Espera por bloqueio (ms)|Desiste de um bloqueio demorado e tenta novamente.

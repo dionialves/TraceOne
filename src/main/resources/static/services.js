@@ -8,6 +8,7 @@
   const dialog = $('aggregation-execution-dialog');
   let historyTriggers = new Map();
   const fields = ['aggregation-enabled', 'aggregation-interval', 'aggregation-batch', 'aggregation-delay'].map($);
+  const cycleFields = Array.from(document.querySelectorAll?.('[data-cycle]') || []);
   const dateFormat = new Intl.DateTimeFormat('pt-BR', {
     dateStyle: 'short', timeStyle: 'medium', timeZone: 'America/Sao_Paulo',
   });
@@ -19,6 +20,8 @@
   const number = value => value == null ? '—' : Number(value).toLocaleString('pt-BR');
   const date = value => value == null ? '—' : dateFormat.format(new Date(value));
   const labels = {
+    LIMIT: 'Limite atingido', PRIORITY: 'Suspenso por prioridade', OVERLOAD: 'Suspenso por sobrecarga',
+    BACKLOG: 'Aguardando dados brutos', RETRY: 'Aguardando nova tentativa',
     RUNNING: 'Em execução', COMPLETED: 'Concluído', FAILED: 'Falhou',
     STOPPED: 'Interrompido pelo serviço', INTERRUPTED: 'Interrompido',
     WAITING: 'Aguardando', NOT_RUN: 'Não executado', NO_DATA: 'Sem processamento', DEFERRED: 'Continua no próximo ciclo',
@@ -29,16 +32,32 @@
     const ms = Math.max(0, (cycle.finishedAt ?? Date.now()) - cycle.startedAt);
     return ms < 1000 ? number(ms) + ' ms' : (ms / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' s';
   };
+  function tableDuration(cycle) {
+    if (cycle?.startedAt == null || (cycle.finishedAt == null && cycle.status !== 'RUNNING')) return '—';
+    const ms = Math.max(0, (cycle.finishedAt ?? Date.now()) - cycle.startedAt);
+    if (ms < 60000) return duration(cycle);
+    const hours = Math.floor(ms / 3600000);
+    const minutes = Math.floor(ms / 60000) % 60;
+    const seconds = Math.floor((ms % 60000) / 100) / 10;
+    return [hours && hours + ' h', minutes && minutes + ' min',
+      seconds && number(seconds) + ' s'].filter(Boolean).join(' ');
+  }
+
   let page = 1, revision = null, timer, requestId = 0, saving = false, controller, selectedExecutionId = null;
 
   function controls(disabled) {
-    fields.forEach(field => { field.disabled = disabled; });
+    [...fields, ...cycleFields].forEach(field => { field.disabled = disabled; });
     save.disabled = disabled;
     cancel.disabled = disabled;
   }
 
   function fill(config) {
     revision = config.revision;
+    for (const field of cycleFields) {
+      const value = config.cycles[field.dataset.cycle];
+      if (field.type === 'checkbox') field.checked = value === 1;
+      else field.value = value;
+    }
     fields[0].checked = config.enabled;
     fields[1].value = toMinutes(config.intervalMs);
     fields[2].value = config.batchSize;
@@ -64,7 +83,7 @@
       const row = document.createElement('tr');
       const started = stage.startedAt != null;
       const values = ['→ ' + resolution(stage.destinationMinutes), status(stage.status),
-        duration(stage), started ? number(stage.sourceRows) : '—',
+        tableDuration(stage), started ? number(stage.sourceRows) : '—',
         started && stage.destinationMinutes != null ? number(stage.destinationRows) : '—',
         started ? number(stage.batches) : '—'];
       values.forEach((value, index) => {
@@ -94,6 +113,15 @@
       cursor: number(cycle?.rawCursor), boundary: number(cycle?.rawBoundary),
     };
     for (const [key, value] of Object.entries(entries)) $('cycle-' + key).textContent = value;
+    if ($('cycle-limits')) {
+      const notes = [];
+      if (cycle?.effectiveBatch != null) notes.push('Lote configurado após ajustes ' + number(cycle.effectiveBatch));
+      if (cycle?.retries) notes.push('Retentativas ' + number(cycle.retries));
+      if (cycle?.referenceAt) notes.push('Referência ' + date(cycle.referenceAt));
+      if (cycle?.cursorAt) notes.push('Cursor ' + date(cycle.cursorAt));
+      if (cycle?.throughAt) notes.push('Corte ' + date(cycle.throughAt));
+      $('cycle-limits').textContent = notes.join(' · ');
+    }
     $('cycle-error').hidden = !cycle?.error;
     $('cycle-error').textContent = cycle?.error ? 'Erro: ' + cycle.error : '';
   }
@@ -116,6 +144,23 @@
       : (cycle?.status === 'RUNNING' ? 'Parando…' : 'Desativado');
     if ($('service-last')) $('service-last').textContent = date(cycle?.startedAt);
     if (!form) return;
+    if (data.schedule) {
+      const rows = data.schedule.map(stage => {
+        const row = document.createElement('tr');
+        const priority = { 1: 'Máxima', 2: 'Média', 5: 'Baixa' }[stage.minutes];
+        const last = stage.latest;
+        const state = !stage.enabled ? 'Desativada' : last ? status(last.status) : 'Aguardando';
+        for (const value of ['→ ' + resolution(stage.minutes), priority, number(toMinutes(stage.intervalMs)) + ' min',
+          date(last?.startedAt), date(stage.nextAt), state]) {
+          const cell = document.createElement('td');
+          cell.textContent = value;
+          row.append(cell);
+        }
+        return row;
+      });
+      $('schedule-rows').replaceChildren(...rows);
+      TableState.done('schedule-rows');
+    }
     if (dialog.open && selectedExecutionId != null) {
       const execution = data.stageExecution;
       renderExecution(execution, data.stages || []);
@@ -143,10 +188,19 @@
       if (focusedExecution === String(item.id)) focusTarget = link;
       startCell.append(link);
       row.append(startCell);
-      for (const value of [date(item.finishedAt), status(item.status), duration(item),
-        number(item.rawPings), number(item.rawBatches), number(item.minuteSummaries), number(item.historyRows), item.error || '—']) {
+      const legacy = item.destinationMinutes == null;
+      const destination = legacy ? 'Combinado' : '→ ' + resolution(item.destinationMinutes);
+      const generated = legacy ? item.minuteSummaries + item.historyRows
+        : item.destinationMinutes === 1 ? item.minuteSummaries : item.historyRows;
+      const values = [destination, date(item.finishedAt), status(item.status), tableDuration(item),
+        legacy ? '—' : number(item.sourceRows), number(generated),
+        number((item.rawBatches || 0) + (item.historyBatches || 0)), item.error || '—'];
+      for (const [index, value] of values.entries()) {
         const cell = document.createElement('td');
         cell.textContent = value;
+        if (index === 3 && value !== '—') {
+          cell.setAttribute('data-sort-value', String((item.finishedAt ?? Date.now()) - item.startedAt));
+        }
         row.append(cell);
       }
       return row;
@@ -171,6 +225,7 @@
     });
     if (!response.ok || response.redirected) {
       if (response.status === 409) throw new Error('Configuração alterada. Atualize a página.');
+      if (response.status === 400) throw new Error('Confira as janelas, os lotes e os limites de tempo das etapas.');
       throw new Error('Não foi possível consultar ou salvar o serviço.');
     }
     return response.json();
@@ -199,6 +254,7 @@
       if (id !== requestId || error.name === 'AbortError') return;
       if (form) {
         $('service-feedback').textContent = 'Não foi possível atualizar as estatísticas.';
+        TableState.error('schedule-rows', 'Falha ao consultar os ciclos.');
         TableState.error('service-history-rows', 'Falha ao consultar o histórico.');
         if (dialog.open) {
           $('service-execution-feedback').textContent = 'Não foi possível atualizar os detalhes da execução.';
@@ -216,6 +272,7 @@
     return;
   }
   controls(true);
+  TableState.loading('schedule-rows');
   TableState.loading('service-history-rows');
   const closeExecution = () => dialog.close();
   $('service-execution-close').addEventListener('click', closeExecution);
@@ -238,6 +295,11 @@
     if (saving || revision == null) return;
     const body = { revision, enabled: fields[0].checked, intervalMs: toMilliseconds(fields[1].value),
       batchSize: Number(fields[2].value), initialDelayMs: toMilliseconds(fields[3].value) };
+    if (cycleFields.length) {
+      body.cycles = Object.fromEntries(cycleFields.map(field => [
+        field.dataset.cycle, Number(field.type === 'checkbox' ? field.checked : field.value),
+      ]));
+    }
     saving = true;
     ++requestId;
     controller?.abort();

@@ -39,7 +39,7 @@ class AggregationServicesTests {
     @Test
     void exposesServicePersistsCycleAndDisablesFutureProcessing() throws Exception {
         mvc.perform(get("/configuracao/servicos")).andExpect(status().isOk()).andExpect(view().name("services"))
-            .andExpect(content().string(org.hamcrest.Matchers.containsString("Agregação de registros de Ping")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("Agregação de dados")))
             .andExpect(content().string(org.hamcrest.Matchers.containsString("href=\"/configuracao/servicos/agregacao\"")))
             .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("aggregation-service-dialog"))));
         String detail = mvc.perform(get("/configuracao/servicos/agregacao"))
@@ -49,6 +49,8 @@ class AggregationServicesTests {
             .doesNotContain("aggregation-service-dialog");
         assertThat(detail).contains("id=\"aggregation-execution-dialog\"", "standard-modal",
             "id=\"service-execution-dismiss\"", "id=\"service-execution-close\"");
+        assertThat(detail).contains("data-cycle=\"cycle1Rows\"", "data-cycle=\"cycle2Interval\"",
+            "data-cycle=\"cycle5Window\"", "data-cycle=\"cyclePool\"");
         assertThat(detail.indexOf("id=\"aggregation-service-form\"")).isLessThan(detail.indexOf("id=\"service-history-rows\""));
         assertThat(detail.indexOf("id=\"service-history-rows\"")).isLessThan(detail.indexOf("id=\"aggregation-execution-dialog\""));
         assertThat(detail.indexOf("id=\"aggregation-execution-dialog\"")).isLessThan(detail.indexOf("id=\"cycle-status\""));
@@ -66,19 +68,24 @@ class AggregationServicesTests {
         mvc.perform(get("/configuracao/servicos/agregacao/api")).andExpect(status().isOk())
             .andExpect(jsonPath("$.latest.status").value("COMPLETED"))
             .andExpect(jsonPath("$.history[0].rawPings").value(2))
-            .andExpect(jsonPath("$.stages.length()").value(3))
+            .andExpect(jsonPath("$.stages.length()").value(1))
             .andExpect(jsonPath("$.stages[0].sourceMinutes").value(0))
             .andExpect(jsonPath("$.stages[0].destinationMinutes").value(1))
             .andExpect(jsonPath("$.stages[0].sourceRows").value(2))
             .andExpect(jsonPath("$.stages[0].destinationRows").value(2))
             .andExpect(jsonPath("$.stages[0].status").value("COMPLETED"))
-            .andExpect(jsonPath("$.stages[1].sourceMinutes").value(1))
-            .andExpect(jsonPath("$.stages[1].destinationMinutes").value(2))
-            .andExpect(jsonPath("$.stages[1].sourceRows").value(1))
-            .andExpect(jsonPath("$.stages[1].destinationRows").value(1))
-            .andExpect(jsonPath("$.stages[1].status").value("COMPLETED"))
-            .andExpect(jsonPath("$.stages[1].finishedAt").isNumber())
-            .andExpect(jsonPath("$.stages[2].status").value("NO_DATA"));
+            .andExpect(jsonPath("$.schedule.length()").value(3))
+            .andExpect(jsonPath("$.latest.destinationMinutes").value(1));
+        aggregation.run(AggregationCycle.of(settings.current(),2),()->null);
+        var history=executions.latest();
+        assertThat(history.destinationMinutes()).isEqualTo(2);
+        assertThat(history.sourceRows()).isOne();
+        assertThat(history.historyRows()).isOne();
+        assertThat(executions.stages(history.id())).singleElement().satisfies(stage->{
+            assertThat(stage.sourceMinutes()).isOne();
+            assertThat(stage.destinationMinutes()).isEqualTo(2);
+            assertThat(stage.status()).isEqualTo("COMPLETED");
+        });
 
         long revision = settings.state().revision();
         String update = """
@@ -104,13 +111,13 @@ class AggregationServicesTests {
             .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
         long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
-            var resumed = executions.latest();
+            var resumed = executions.latestFor(1);
             if (resumed.id() > latest.id() && resumed.status().equals("COMPLETED")) break;
             Thread.sleep(25);
         }
-        assertThat(executions.latest().id()).isGreaterThan(latest.id());
-        assertThat(executions.latest().status()).isEqualTo("COMPLETED");
-        assertThat(executions.latest().rawPings()).isEqualTo(1);
+        assertThat(executions.latestFor(1).id()).isGreaterThan(latest.id());
+        assertThat(executions.latestFor(1).status()).isEqualTo("COMPLETED");
+        assertThat(executions.latestFor(1).rawPings()).isEqualTo(1);
         mvc.perform(get("/configuracao/servicos/agregacao/api").param("executionId", String.valueOf(latest.id())))
             .andExpect(status().isOk()).andExpect(jsonPath("$.stageExecution.id").value(latest.id()))
             .andExpect(jsonPath("$.stages[0].sourceRows").value(2));
@@ -165,10 +172,10 @@ class AggregationServicesTests {
         stopped.put("aggregationEnabled", 0d);
         when(config.current()).thenReturn(new AvailabilitySettings.Values(running));
         when(config.number("batch")).thenReturn(10);
-        when(store.start(anyLong())).thenReturn(42L);
-        when(summaries.committedBoundary()).thenReturn(20L);
+        when(store.begin(anyLong(),any(),anyInt())).thenReturn(42L);
+        when(summaries.capture(any(),anyLong())).thenReturn(new MinuteAggregationService.RawTarget(20,1));
         var batch = new MinuteAggregationService.Batch(10,20,10,1);
-        when(summaries.aggregate(eq(20L),eq(10),anyLong())).thenAnswer(invocation -> {
+        when(summaries.rawBatch(any(),any(),anyInt())).thenAnswer(invocation -> {
             when(config.current()).thenReturn(new AvailabilitySettings.Values(stopped));
             return batch;
         });
@@ -176,9 +183,9 @@ class AggregationServicesTests {
         ReflectionTestUtils.setField(worker,"settings",config);
         ReflectionTestUtils.setField(worker,"executions",store);
         worker.aggregate();
-        verify(summaries,times(1)).aggregate(eq(20L),eq(10),anyLong());
+        verify(summaries,times(1)).rawBatch(any(),any(),anyInt());
         verify(store).raw(42,batch);
         verify(store).finish(42,"STOPPED",null);
-        verify(summaries,never()).promoteHistoryDetailed(any(),anyLong(),anyInt());
+        verify(summaries,never()).promoteBatch(any(),anyLong(),any(),anyInt());
     }
 }

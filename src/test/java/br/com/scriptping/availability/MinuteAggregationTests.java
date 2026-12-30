@@ -9,6 +9,35 @@ import static org.assertj.core.api.Assertions.*;
 import br.com.scriptping.aggregation.MinuteAggregationScheduled;
 
 class MinuteAggregationTests extends MinuteTestSupport {
+    @Test void capsEachCycleAndResumesCapturedIdsBeforeNewArrivals() {
+        var settings=context.getBean(AvailabilitySettings.class);
+        var values=new HashMap<>(settings.current().values());
+        values.put("cycle1Rows",5d);
+        values.put("cycle1Pause",0d);
+        settings.save(settings.state().revision(),values,"test");
+        for(int i=0;i<8;i++) insert(end-10000+i,10d,null);
+        long first=boundary();
+        runCycle();
+        assertThat(count("total_pings")).isEqualTo(5);
+        assertThat(summaries.progress().completeThrough()).isZero();
+        assertThat(jdbc.queryForObject("SELECT through_id FROM ping_raw_target",Long.class)).isEqualTo(first);
+        jdbc.update("UPDATE ping_raw_target SET reference_at=?",now);
+        startAggregation();
+        for(int i=0;i<4;i++) insert(end-9000+i,10d,null);
+        runCycle();
+        assertThat(count("total_pings")).isEqualTo(10);
+        assertThat(summaries.progress().completeThrough()).isEqualTo(end);
+        runCycle();
+        assertThat(count("total_pings")).isEqualTo(12);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ping_raw_target",Long.class)).isZero();
+    }
+
+    private void runCycle() {
+        var worker=new MinuteAggregationScheduled(summaries,5000);
+        org.springframework.test.util.ReflectionTestUtils.setField(worker,"settings",context.getBean(AvailabilitySettings.class));
+        worker.aggregate();
+    }
+
     @Test void transientClientPingsAdvanceCleanupCursorWithoutProducingHistory() {
         var client = new Host(br.com.scriptping.ingestion.ClientPingSessions.PREFIX + "test", "Client", "192.0.2.15", List.of());
         insert(client, end - 10000, 2d, null, 20);

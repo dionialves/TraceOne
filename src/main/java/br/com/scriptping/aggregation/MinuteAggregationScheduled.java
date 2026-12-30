@@ -1,99 +1,135 @@
 package br.com.scriptping.aggregation;
 
 import br.com.scriptping.availability.AvailabilitySettings;
-
+import java.util.function.Supplier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
-/** Drain the committed backlog, with one transaction per batch. */
+/** Each invocation accounts for one destination and one bounded cycle. */
 @Service
 public class MinuteAggregationScheduled {
-
-    private static final Logger LOG = LoggerFactory.getLogger("routiva.indicators");
+    private static final Logger LOG=LoggerFactory.getLogger("routiva.indicators");
     private final MinuteAggregationService summaries;
     private final int pageSize;
+    private final java.util.Map<Integer,Integer> reducedBatches=new java.util.HashMap<>();
+    @Autowired private AvailabilitySettings settings;
+    @Autowired private AggregationExecutionStore executions;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private AvailabilitySettings settings;
-    @org.springframework.beans.factory.annotation.Autowired
-    private AggregationExecutionStore executions;
-    public MinuteAggregationScheduled(
-        MinuteAggregationService summaries,
-        @Value("#{availabilitySettings.number('batch')}")
-        int pageSize
-    ) {
-        if (pageSize < 1 || pageSize > 100000)
-            throw new IllegalArgumentException(
-                "Aggregation page size must be between 1 and 100000"
-            );
-
-        this.summaries = summaries;
-        this.pageSize = pageSize;
+    public MinuteAggregationScheduled(MinuteAggregationService summaries,
+            @Value("#{availabilitySettings.number('batch')}") int pageSize) {
+        if (pageSize<1 || pageSize>100000) throw new IllegalArgumentException("Invalid aggregation page size");
+        this.summaries=summaries;
+        this.pageSize=pageSize;
     }
 
-    private boolean enabled() {
-        return (settings == null || settings.current().flag("aggregationEnabled"))
-            && !Thread.currentThread().isInterrupted();
+    private AvailabilitySettings.Values config() {
+        return settings==null ? AvailabilitySettings.seed() : settings.current();
     }
 
-    public synchronized void aggregate() {
-        if (!enabled()) return;
-        long started = System.nanoTime();
-        long reference = System.currentTimeMillis();
-        Long execution = null;
+    public void aggregate() { run(AggregationCycle.of(config(),1),()->null); }
 
-        try {
-            if (executions != null) execution = executions.start(reference);
-            long boundary = summaries.committedBoundary();
-            Long cursor = null;
+    private boolean active(int minutes) {
+        return !Thread.currentThread().isInterrupted() && AggregationCycle.of(config(),minutes).active();
+    }
 
-            while (enabled()) {
-                var batch = summaries.aggregate(boundary, settings == null ? pageSize : settings.number("batch"), reference);
-                cursor = batch.cursor();
-                if (execution != null) executions.raw(execution, batch);
-                LOG.info("event=MINUTE_BATCH_COMMITTED cursor={} boundary={} pings={} summaries={} pending={}",
-                    cursor, batch.boundary(), batch.rows(), batch.summaries(), cursor < boundary);
-                if (cursor >= boundary) break;
-            }
+    private boolean delayed(long now) {
+        var progress=summaries.progress();
+        return progress.cursor()<progress.boundary() || progress.completeThrough()==0 ||
+            now-progress.completeThrough()>config().number("cycleLag")*60_000L;
+    }
 
-            if (execution != null && cursor != null && cursor >= boundary)
-                executions.finishStage(execution, 0, "COMPLETED");
-
-            if (cursor != null && cursor == boundary && settings != null && enabled()) {
-                var policy = settings.current();
-                // Each transaction remains independently committed; stop between batches.
-                for (int level=0; level<AggregationResolution.PROMOTION_SOURCES.size() && enabled(); level++) {
-                    int minutes = AggregationResolution.MINUTES.get(level);
-                    if (execution != null) executions.phase(execution, minutes);
-                    boolean drained = false;
-                    for (int chunk=0; chunk<24 && enabled(); chunk++) {
-                        var result = summaries.promoteHistoryDetailed(policy, reference, level);
-                        if (execution != null && result.advanced()) executions.history(execution, minutes, result);
-                        if (result.pending() == 0) {
-                            drained = true;
-                            break;
-                        }
-                    }
-                    if (execution != null) executions.finishStage(execution, minutes,
-                        drained ? "COMPLETED" : enabled() ? "DEFERRED" : "STOPPED");
-                }
-            }
-
-            boolean completed = enabled();
-            if (execution != null) executions.finish(execution, completed ? "COMPLETED" : "STOPPED", null);
-            LOG.info("event={} cursor={} boundary={} total_ms={}",
-                completed ? "MINUTE_AGGREGATION_COMPLETED" : "MINUTE_AGGREGATION_STOPPED",
-                cursor, boundary, (System.nanoTime() - started) / 1000000);
-
-        } catch (RuntimeException e) {
-            if (execution != null) {
-                try { executions.finish(execution, "FAILED", e.getClass().getSimpleName()); }
-                catch (RuntimeException recordingFailure) { e.addSuppressed(recordingFailure); }
-            }
-            LOG.error("event=MINUTE_AGGREGATION_FAILED next_cycle=retry error={}", e.getClass().getSimpleName(), e);
-            throw e;
+    private String waitBetween(int ms,AggregationCycle cycle,Supplier<String> guard,long deadline)
+            throws InterruptedException {
+        long until=Math.min(deadline,System.nanoTime()+ms*1_000_000L);
+        while (System.nanoTime()<until) {
+            if (!active(cycle.minutes())) return "STOPPED";
+            String reason=guard.get();
+            if (reason!=null) return reason;
+            Thread.sleep(Math.clamp((until-System.nanoTime())/1_000_000L,1,100));
         }
+        return null;
+    }
+
+    synchronized String run(AggregationCycle cycle,Supplier<String> guard) {
+        int m=cycle.minutes();
+        if (!active(m)) return "STOPPED";
+        long reference=System.currentTimeMillis();
+        long deadline=System.nanoTime()+cycle.seconds()*1_000_000_000L;
+        int configured=settings==null?pageSize:cycle.batch();
+        int batchSize=Math.min(configured,reducedBatches.getOrDefault(m,configured));
+        long id=executions==null?0:executions.begin(reference,cycle,batchSize);
+        int batches=0, rows=0, retries=0;
+        String status="LIMIT", error=null;
+        MinuteAggregationService.RawTarget target=null;
+        try {
+            while (rows<cycle.maxRows() && batches<cycle.maxBatches() && System.nanoTime()<deadline) {
+                if (!active(m)) { status="STOPPED"; break; }
+                String reason=guard.get();
+                if (reason!=null) { status=reason; break; }
+                int limit=Math.min(batchSize,cycle.maxRows()-rows);
+                boolean done;
+                try {
+                    if (m==1) {
+                        if (target==null) {
+                            target=summaries.capture(cycle,reference);
+                            if (executions!=null) executions.capture(id,target);
+                        }
+                        var batch=summaries.rawBatch(cycle,target,limit);
+                        rows+=Math.toIntExact(batch.rows());
+                        if (executions!=null) executions.raw(id,batch);
+                        LOG.info("event=MINUTE_BATCH_COMMITTED cursor={} boundary={} pings={} summaries={}",
+                            batch.cursor(),batch.boundary(),batch.rows(),batch.summaries());
+                        done=batch.cursor()>=target.boundary();
+                        // A resumed cut publishes its original time before capturing today's pending IDs.
+                        if (done && target.reference()<reference) { target=null; done=false; }
+                    } else {
+                        if (delayed(System.currentTimeMillis())) { status="BACKLOG"; break; }
+                        var result=summaries.promoteBatch(config(),reference,cycle,limit);
+                        if (!result.advanced() && result.pending()>0) { status="BACKLOG"; break; }
+                        rows+=Math.toIntExact(result.sourceRows());
+                        if (executions!=null && result.advanced()) executions.history(id,cycle.source(),result);
+                        done=result.pending()==0;
+                    }
+                } catch (RuntimeException failure) {
+                    if (!BatchTimeout.matches(failure) || retries>=3) throw failure;
+                    batchSize=BatchTimeout.reduce(limit);
+                    reducedBatches.put(m,batchSize);
+                    if (executions!=null) executions.retry(id,batchSize,"Tempo limite excedido");
+                    String stop=waitBetween(10000 << retries++,cycle,guard,deadline);
+                    if (stop!=null) { status=stop; break; }
+                    if (System.nanoTime()>=deadline) { status="RETRY"; error="Tempo limite excedido"; break; }
+                    continue;
+                }
+                batches++;
+                if (!active(m)) { status="STOPPED"; break; }
+                if (done) { status="COMPLETED"; break; }
+                if (rows>=cycle.maxRows() || batches>=cycle.maxBatches()) break;
+                String stop=waitBetween(cycle.pauseMs(),cycle,guard,deadline);
+                if (stop!=null) { status=stop; break; }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            status="STOPPED";
+        } catch (RuntimeException failure) {
+            status="FAILED";
+            error=BatchTimeout.matches(failure)?"Tempo limite excedido":failure.getClass().getSimpleName();
+            LOG.error("event=MINUTE_AGGREGATION_FAILED destination={} next_cycle=retry",m,failure);
+        } finally {
+            if (executions!=null) {
+                executions.finishStage(id,cycle.source(),status);
+                executions.finish(id,status,error);
+            }
+        }
+        if (retries==0 && rows>0 && ("COMPLETED".equals(status) || "LIMIT".equals(status))) {
+            int recovered=batchSize+Math.max(1,batchSize/4);
+            if (recovered>=configured) reducedBatches.remove(m);
+            else reducedBatches.put(m,recovered);
+        }
+        LOG.info("event=MINUTE_AGGREGATION_{} destination={} rows={} batches={} retries={} total_ms={}",
+            status,m,rows,batches,retries,System.currentTimeMillis()-reference);
+        return status;
     }
 }

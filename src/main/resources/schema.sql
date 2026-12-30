@@ -157,6 +157,13 @@ ALTER TABLE collector_batch ADD COLUMN IF NOT EXISTS rejection VARCHAR(255);
 ALTER TABLE ping_aggregation_progress ADD COLUMN IF NOT EXISTS raw_cursor_id BIGINT;
 UPDATE ping_aggregation_progress SET raw_cursor_id=cursor_id WHERE raw_cursor_id IS NULL;
 
+-- The captured ingestion boundary survives bounded cycles and restarts.
+CREATE TABLE IF NOT EXISTS ping_raw_target (
+    id INTEGER PRIMARY KEY CHECK (id=1),
+    through_id BIGINT NOT NULL,
+    reference_at BIGINT NOT NULL
+);
+
 -- Durable raw cleanup sweep. The floor advances only over verified empty ID ranges.
 CREATE TABLE IF NOT EXISTS ping_raw_cleanup_progress (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -676,6 +683,16 @@ CREATE TABLE IF NOT EXISTS ping_aggregation_execution (
     error VARCHAR(255)
 );
 
+-- NULL destination denotes a legacy execution combining all stages.
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS destination_minutes INTEGER;
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS source_rows BIGINT NOT NULL DEFAULT 0;
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS effective_batch INTEGER;
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS retries INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS reference_at BIGINT;
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS cursor_at BIGINT;
+ALTER TABLE ping_aggregation_execution ADD COLUMN IF NOT EXISTS through_at BIGINT;
+CREATE INDEX IF NOT EXISTS idx_execution_destination ON ping_aggregation_execution(destination_minutes,id);
+
 -- Per-resolution operational details, retained with their parent cycle.
 CREATE TABLE IF NOT EXISTS ping_aggregation_execution_stage (
     execution_id BIGINT NOT NULL REFERENCES ping_aggregation_execution(id) ON DELETE CASCADE,
@@ -693,8 +710,8 @@ CREATE TABLE IF NOT EXISTS ping_aggregation_execution_stage (
 CREATE TABLE IF NOT EXISTS indicator_service (
     id INTEGER PRIMARY KEY CHECK (id=1),
     enabled BOOLEAN NOT NULL DEFAULT TRUE,
-    batch_size INTEGER NOT NULL DEFAULT 5000,
-    pause_ms INTEGER NOT NULL DEFAULT 100,
+    batch_size INTEGER NOT NULL DEFAULT 1000,
+    pause_ms INTEGER NOT NULL DEFAULT 250,
     timeout_seconds INTEGER NOT NULL DEFAULT 5,
     revision BIGINT NOT NULL DEFAULT 0,
     live_revision BIGINT NOT NULL DEFAULT 0,

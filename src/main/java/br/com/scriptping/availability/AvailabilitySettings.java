@@ -128,7 +128,7 @@ public class AvailabilitySettings {
     }
     private static Values decode(String text) {
         var values = new HashMap<String,Double>();
-        SEED.forEach((key,value) -> { if (key.startsWith("retain") || key.equals("aggregationEnabled") || key.startsWith("cleanup")) values.put(key,value); });
+        SEED.forEach((key,value) -> { if (key.startsWith("cycle") || key.startsWith("retain") || key.equals("aggregationEnabled") || key.startsWith("cleanup")) values.put(key,value); });
         boolean legacyRetention=true;
         for (String entry : text.split(",")) {
             var pair = entry.split("=");
@@ -160,6 +160,13 @@ public class AvailabilitySettings {
         if (v.number("stale") > v.number("pingAge")) throw new IllegalArgumentException("Validade maior que a busca de ping.");
         if (v.number("spoolAge") > v.number("replay") || v.number("replay") >= v.number("receipts") * 24)
             throw new IllegalArgumentException("A fila deve caber no reprocessamento e os comprovantes devem durar mais que ele.");
+        for (int minutes : br.com.scriptping.aggregation.AggregationResolution.MINUTES) {
+            String prefix = "cycle"+minutes;
+            if (minutes>1 && v.number(prefix+"Window") % minutes != 0)
+                throw new IllegalArgumentException("Use uma janela múltipla de "+minutes+" minutos.");
+            if (v.number(prefix+"Query") > v.number(prefix+"Transaction"))
+                throw new IllegalArgumentException("O limite da consulta excede o da transação de "+minutes+" min.");
+        }
         int previous = 0;
         for (int minutes : br.com.scriptping.aggregation.AggregationResolution.PROMOTION_SOURCES) {
             int days = v.number("retain" + minutes);

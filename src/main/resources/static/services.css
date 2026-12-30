@@ -95,3 +95,16 @@
 .service-stage-status[data-status="FAILED"] { color:var(--error); }
 .service-stage-status:is([data-status="DEFERRED"],[data-status="STOPPED"],[data-status="INTERRUPTED"]) { color:var(--warning); }
 
+
+.service-cycle {
+  border-top:1px solid var(--border);
+  margin-top:16px;
+}
+.service-cycle summary {
+  padding:14px 0;
+  cursor:pointer;
+  font-size:13px;
+  font-weight:600;
+}
+.service-cycle summary:focus-visible { outline:2px solid var(--focus); }
+.service-cycle[open] + .service-note { margin-top:16px; }

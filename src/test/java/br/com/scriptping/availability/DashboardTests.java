@@ -79,8 +79,9 @@ class DashboardTests {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("Coleta ICMP","Classificação","Indicadores","Retenção de dados","Avançado",
             "name=\"critical\"","name=\"_csrf\"").doesNotContain("role=\"tablist\"");
-        assertThat(settings.current().values()).hasSize(45);
-        settings.current().values().keySet().forEach(key ->
+        var pageKeys=settings.current().values().keySet().stream().filter(k->!k.startsWith("cycle")).toList();
+        assertThat(pageKeys).hasSize(45);
+        pageKeys.forEach(key ->
             assertThat(html).as(key).containsOnlyOnce("name=\"" + key + "\""));
         assertThat(html.split("role=\"tooltip\"", -1)).hasSize(42);
         assertThat(html).contains("icons.svg#help", "Essa consulta não envia um novo ping.");

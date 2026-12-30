@@ -61,6 +61,10 @@ public class AvailabilitySettingsController {
         var input=new HashMap<String,Double>();
         try {
             for (var section:AvailabilitySettings.sections().values()) for (var field:section) {
+                if (field.key().startsWith("cycle")) {
+                    input.put(field.key(),settings.current().get(field.key()));
+                    continue;
+                }
                 String value=fields.get(field.key());
                 if (value==null || value.isBlank()) throw new IllegalArgumentException("Preencha todos os campos.");
                 input.put(field.key(),Double.valueOf(value.replace(',','.')));
