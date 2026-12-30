@@ -11,6 +11,7 @@
   <script src="/shell.js?v=20261129-submenu" defer></script>
   <script src="/services.js?v=9" defer></script>
   <script src="/indicator-service.js?v=1" defer></script>
+  <script src="/cleanup-service.js?v=1" defer></script>
 </head>
 <body class="availability-dashboard">
 <aside th:replace="~{shell :: sidebar('services')}"></aside>
@@ -32,6 +33,9 @@
   </tr><tr>
     <td><a class="system-table-link" href="/configuracao/servicos/indicadores">Indicadores de disponibilidade</a></td>
     <td id="indicator-state">Carregando…</td><td id="indicator-last">—</td>
+  </tr><tr>
+    <td><a class="system-table-link" href="/configuracao/servicos/limpeza">Limpeza de dados</a></td>
+    <td id="cleanup-list-state">Carregando…</td><td id="cleanup-list-last">—</td>
   </tr></tbody>
 </th:block>
 </th:block>

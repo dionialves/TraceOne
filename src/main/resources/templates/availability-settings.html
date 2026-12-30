@@ -62,13 +62,7 @@
       <p class="availability-note">Resumos antigos perdem resolução conforme a retenção. Aumentar a retenção não recupera dados já excluídos.</p>
       <th:block th:replace="~{availability-settings-fields :: group('Retenção por resolução','retain1,retain2')}"></th:block>
       <p class="availability-note">Resumos de 5 minutos são armazenados por tempo indeterminado, sem novas agregações ou exclusão por retenção.</p>
-      <th:block th:replace="~{availability-settings-fields :: group('Limpeza','cleanup,cleanupBatch,cleanupMinutes,cleanupWindow,cleanupTimeout,cleanupRetries,cleanupRetryDelay')}"></th:block>
-      <p class="availability-note">A limpeza manual usa as configurações salvas e preserva os pings ainda não agregados.</p>
-      <button type="submit" form="availability-cleanup" class="system-button"
-              th:disabled="${cleanupRunning or savedValues['cleanup'] != 1}">
-        <svg th:replace="~{shell :: icon('play')}"></svg>Executar limpeza agora
-      </button>
-      <p class="availability-note" role="status" th:if="${cleanupRunning}">Limpeza em andamento. Atualize a página para consultar o estado.</p>
+      <p class="availability-note">Controle a limpeza em <a class="system-table-link" href="/configuracao/servicos/limpeza">Limpeza de dados</a>.</p>
     </section>
     <section th:with="fields=${sections['Avançado']}">
       <h2><svg th:replace="~{shell :: icon('settings')}"></svg>Avançado</h2>
@@ -89,7 +83,6 @@
       </button>
     </footer>
   </form>
-  <form id="availability-cleanup" method="post" th:action="@{/configuracao/disponibilidade/limpeza/executar}"></form>
   <form id="availability-cancel" method="get" action="/configuracao/disponibilidade"></form>
 </main></div>
 </body></html>

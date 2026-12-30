@@ -18,7 +18,8 @@ class AvailabilitySchedulesTests {
         var scheduler = mock(TaskScheduler.class);
         var raw = mock(RawCleanup.class);
         var summaries = mock(MinuteAggregationService.class);
-        var schedules = new AvailabilitySchedules(settings, scheduler, raw, summaries);
+        when(summaries.deleteMarkedHistoryDetail(1000)).thenReturn(new MinuteAggregationService.CleanupResult(0,0,0));
+        var schedules = new AvailabilitySchedules(settings, scheduler, raw, summaries, mock(br.com.scriptping.cleanup.CleanupExecutionStore.class));
 
         assertThat(schedules.requestCleanup()).isTrue();
         assertThat(schedules.running()).isTrue();
@@ -27,8 +28,8 @@ class AvailabilitySchedulesTests {
         var job = ArgumentCaptor.forClass(Runnable.class);
         verify(scheduler).schedule(job.capture(), any(Instant.class));
         job.getValue().run();
-        verify(raw).cleanup();
-        verify(summaries).deleteMarkedHistory(1000);
+        verify(raw).cleanup(any(RawCleanup.Observer.class));
+        verify(summaries).deleteMarkedHistoryDetail(1000);
         assertThat(schedules.running()).isFalse();
     }
 
@@ -40,7 +41,7 @@ class AvailabilitySchedulesTests {
         when(settings.current()).thenReturn(new AvailabilitySettings.Values(values));
         var scheduler = mock(TaskScheduler.class);
         var schedules = new AvailabilitySchedules(settings, scheduler,
-            mock(RawCleanup.class), mock(MinuteAggregationService.class));
+            mock(RawCleanup.class), mock(MinuteAggregationService.class), mock(br.com.scriptping.cleanup.CleanupExecutionStore.class));
 
         assertThat(schedules.requestCleanup()).isFalse();
         assertThat(schedules.running()).isFalse();

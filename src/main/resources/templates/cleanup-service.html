@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <th:block th:replace="~{shell :: security}"></th:block>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Limpeza de dados • TraceOne</title><link rel="icon" href="/favicon.svg">
+  <th:block th:replace="~{design-system :: base}"></th:block>
+  <th:block th:replace="~{design-system :: layout}"></th:block>
+  <th:block th:replace="~{design-system :: actions}"></th:block>
+  <link rel="stylesheet" href="/availability.css?v=20261208-page-spacing">
+  <link rel="stylesheet" href="/services.css?v=5">
+  <script src="/shell.js?v=20261129-submenu" defer></script>
+  <script src="/cleanup-service.js?v=1" defer></script>
+</head>
+<body class="availability-dashboard">
+<aside th:replace="~{shell :: sidebar('services')}"></aside>
+<div class="app-workspace"><header th:replace="~{shell :: topbar}"></header>
+<main class="page-content availability-page service-detail-page" id="cleanup-service-page">
+  <div class="page-heading">
+    <div th:replace="~{design-system :: breadcrumbHeading('settings', ${breadcrumbs}, 'Limpeza de dados', null, ~{})}"></div>
+  </div>
+  <section class="card service-config-card" aria-labelledby="service-config-title">
+    <div class="service-section-heading">
+      <h2 id="service-config-title">Configuração do serviço</h2>
+      <span id="cleanup-state" role="status">Carregando…</span>
+    </div>
+    <p role="alert" th:if="${error}" th:text="${error}"></p>
+    <p role="status" th:if="${feedback}" th:text="${feedback}"></p>
+    <form method="post" th:action="@{/configuracao/servicos/limpeza}">
+      <input type="hidden" name="revision" th:value="${revision}">
+      <div class="service-enabled"><label for="cleanup-enabled">Serviço ativo</label>
+        <input id="cleanup-enabled" name="cleanup" type="checkbox" role="switch" class="system-switch" th:checked="${values['cleanup']==1}">
+      </div>
+      <p class="service-note">Desativar a limpeza preserva os dados e deixa a coleta e a agregação ativas. O trabalho em execução para entre transações.</p>
+      <div class="service-config-grid">
+        <label th:each="field : ${fields}" th:if="${field.key != 'cleanup'}" th:title="${field.hint}">
+          <span th:text="${field.label}"></span>
+          <input type="number" th:name="${field.key}" th:value="${values[field.key].intValue()}" th:min="${field.min}" th:max="${field.max}" required step="1">
+        </label>
+      </div>
+      <p class="service-note">As etapas processam lotes limitados. Pings ainda não agregados e resumos sem corte publicado não são excluídos. Configure a retenção em <a class="system-table-link" href="/configuracao/disponibilidade">Disponibilidade</a>.</p>
+      <div class="service-config-actions">
+        <button type="submit" form="cleanup-run" id="cleanup-run-button" class="system-button" disabled><svg th:replace="~{shell :: icon('play')}"></svg>Executar limpeza agora</button>
+        <a href="/configuracao/servicos/limpeza" class="system-button"><svg th:replace="~{shell :: icon('close')}"></svg>Cancelar alterações</a>
+        <button type="submit" class="system-button system-button-primary"><svg th:replace="~{shell :: icon('check')}"></svg>Salvar</button>
+      </div>
+    </form>
+    <form id="cleanup-run" method="post" th:action="@{/configuracao/servicos/limpeza/executar}"></form>
+  </section>
+  <section class="card" aria-labelledby="cleanup-current-title">
+    <div class="service-section-heading"><h2 id="cleanup-current-title">Última execução</h2><span id="cleanup-current-stage"></span></div>
+    <dl class="service-stats">
+      <div><dt>Status</dt><dd id="cleanup-current-status">—</dd></div>
+      <div><dt>Início</dt><dd id="cleanup-current-start">—</dd></div>
+      <div><dt>Duração</dt><dd id="cleanup-current-duration">—</dd></div>
+      <div><dt>Registros excluídos</dt><dd id="cleanup-current-total">—</dd></div>
+      <div><dt>Lotes confirmados</dt><dd id="cleanup-current-batches">—</dd></div>
+      <div><dt>Retentativas por timeout</dt><dd id="cleanup-current-retries">—</dd></div>
+      <div><dt>Cursor de limpeza</dt><dd id="cleanup-current-scan">—</dd></div>
+      <div><dt>Limite de IDs da varredura</dt><dd id="cleanup-current-boundary">—</dd></div>
+    </dl>
+    <p id="cleanup-current-error" role="status" class="service-note"></p>
+  </section>
+  <section class="card availability-host-section" aria-labelledby="cleanup-history-title">
+    <div th:replace="~{design-system :: tableHeading('cleanup-history-title', 'Histórico de execuções', 'settings', 'cleanup-history-rows')}"></div>
+    <p class="service-note">Últimos 1.000 ciclos. Os valores representam registros excluídos, não espaço liberado em disco.</p>
+    <div th:replace="~{design-system :: dataTable('Histórico da limpeza', ~{cleanup-service :: historyRows})}"></div>
+    <nav th:replace="~{design-system :: tablePagination('Paginação da limpeza', 'cleanup-history-pagination', 'registros', 'cleanup-history-rows', null)}"></nav>
+  </section>
+</main></div>
+<th:block th:remove="all">
+<th:block th:fragment="historyRows">
+  <thead><tr>
+    <th scope="col" data-sort-disabled>Início</th><th scope="col" data-sort-disabled>Disparo</th>
+    <th scope="col" data-sort-disabled>Status</th><th scope="col" data-sort-disabled>Duração</th>
+    <th scope="col" data-sort-disabled>ping_sample</th><th scope="col" data-sort-disabled>collector_batch</th>
+    <th scope="col" data-sort-disabled>ping_aggregate</th><th scope="col" data-sort-disabled>ping_minute</th>
+    <th scope="col" data-sort-disabled>ping_rollup</th><th scope="col" data-sort-disabled>Lotes</th>
+    <th scope="col" data-sort-disabled>Retentativas</th><th scope="col" data-sort-disabled>Erro</th>
+  </tr></thead>
+  <tbody id="cleanup-history-rows"></tbody>
+</th:block>
+</th:block>
+</body>
+</html>

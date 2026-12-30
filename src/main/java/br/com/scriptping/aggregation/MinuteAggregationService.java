@@ -293,9 +293,16 @@ public class MinuteAggregationService {
 
     /** Delete at most X marked summary rows across all resolutions. */
     @Transactional
-    public int deleteMarkedHistory(int limit) {
+    public int deleteMarkedHistory(int limit) { return deleteMarkedHistoryDetail(limit).total(); }
+
+    public record CleanupResult(int aggregate, int minute, int rollup) {
+        public int total() { return aggregate+minute+rollup; }
+    }
+
+    @Transactional
+    public CleanupResult deleteMarkedHistoryDetail(int limit) {
         if(limit<1 || limit>10000) throw new IllegalArgumentException("Invalid cleanup batch");
-        if(!history.ready()) return 0;
+        if(!history.ready()) return new CleanupResult(0,0,0);
         // Serialize cleanup with late-minute ownership and final source retirement.
         repository.lockProgress();
         return history.deleteMarked(limit);

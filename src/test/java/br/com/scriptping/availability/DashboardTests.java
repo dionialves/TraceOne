@@ -65,6 +65,8 @@ class DashboardTests {
     @org.springframework.security.test.context.support.WithMockUser(roles="USER")
     void settingsRequireAdmin() throws Exception {
         mvc.perform(get("/configuracao/disponibilidade")).andExpect(status().isForbidden());
+        mvc.perform(get("/configuracao/servicos/limpeza")).andExpect(status().isForbidden());
+        mvc.perform(get("/configuracao/servicos/limpeza/api")).andExpect(status().isForbidden());
         mvc.perform(post("/configuracao/disponibilidade")
             .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
             .andExpect(status().isForbidden());
@@ -79,11 +81,11 @@ class DashboardTests {
             .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
         assertThat(html).contains("Coleta ICMP","Classificação","Indicadores","Retenção de dados","Avançado",
             "name=\"critical\"","name=\"_csrf\"").doesNotContain("role=\"tablist\"");
-        var pageKeys=settings.current().values().keySet().stream().filter(k->!k.startsWith("cycle")).toList();
-        assertThat(pageKeys).hasSize(45);
+        var pageKeys=settings.current().values().keySet().stream().filter(k->!k.startsWith("cycle") && !k.startsWith("cleanup")).toList();
+        assertThat(pageKeys).hasSize(38);
         pageKeys.forEach(key ->
             assertThat(html).as(key).containsOnlyOnce("name=\"" + key + "\""));
-        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(42);
+        assertThat(html.split("role=\"tooltip\"", -1)).hasSize(35);
         assertThat(html).contains("icons.svg#help", "Essa consulta não envia um novo ping.");
         assertThat(html).containsOnlyOnce("<footer class=\"zabbix-actions\">")
             .containsOnlyOnce("</svg>Salvar")
@@ -91,7 +93,50 @@ class DashboardTests {
         assertThat(html).doesNotContain("name=\"retain2880\"", "name=\"retain5\"", "name=\"retain10\"").contains("armazenados por tempo indeterminado");
         assertThat(html).contains("Agregação", "Retenção por resolução",
             "Saúde e validade das leituras", "Atualização da página e do mapa", "Consultas e histórico",
-            "Armazenamento", "Limpeza", "Atenção ≥", "Normal ≤", "Normal ≥", "/availability-settings.js", "Executar limpeza agora", "/configuracao/disponibilidade/limpeza/executar");
+            "Armazenamento", "Limpeza", "Atenção ≥", "Normal ≤", "Normal ≥", "/availability-settings.js", "/configuracao/servicos/limpeza");
+    }
+
+    @Autowired br.com.scriptping.cleanup.CleanupExecutionStore cleanupExecutions;
+
+    @Test
+    void cleanupServiceExposesConfigurationAndCommittedCounters() throws Exception {
+        mvc.perform(get("/configuracao/servicos"))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("/configuracao/servicos/limpeza")));
+        var html=mvc.perform(get("/configuracao/servicos/limpeza")).andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(html).contains("Limpeza de dados","cleanupCycleBatches","cleanup-history-rows","Executar limpeza agora");
+        long id=cleanupExecutions.begin("MANUAL");
+        cleanupExecutions.raw(id,5,100,200);
+        cleanupExecutions.receipts(id,2);
+        cleanupExecutions.history(id,3,4,1);
+        cleanupExecutions.retry(id);
+        cleanupExecutions.finish(id,"COMPLETED",null);
+        mvc.perform(get("/configuracao/servicos/limpeza/api")).andExpect(status().isOk())
+            .andExpect(jsonPath("$.latest.rawDeleted").value(5))
+            .andExpect(jsonPath("$.latest.receiptDeleted").value(2))
+            .andExpect(jsonPath("$.latest.aggregateDeleted").value(3))
+            .andExpect(jsonPath("$.latest.minuteDeleted").value(4))
+            .andExpect(jsonPath("$.latest.rollupDeleted").value(1))
+            .andExpect(jsonPath("$.latest.batches").value(3))
+            .andExpect(jsonPath("$.latest.retries").value(1));
+        var before=settings.state();
+        try {
+            var request=post("/configuracao/servicos/limpeza")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("revision",Long.toString(before.revision()));
+            before.config().values().forEach((k,v) -> {
+                if (k.startsWith("cleanup") && !k.equals("cleanup"))
+                    request.param(k,k.equals("cleanupCycleBatches") ? "25" : v.toString());
+            });
+            mvc.perform(request).andExpect(redirectedUrl("/configuracao/servicos/limpeza"));
+            assertThat(settings.current().flag("cleanup")).isFalse();
+            assertThat(settings.current().number("cleanupCycleBatches")).isEqualTo(25);
+            mvc.perform(post("/configuracao/servicos/limpeza/executar")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(flash().attributeExists("error"));
+        } finally {
+            settings.save(settings.state().revision(),before.config().values(),"test");
+        }
     }
 
     @Test

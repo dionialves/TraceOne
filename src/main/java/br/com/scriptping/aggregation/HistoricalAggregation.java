@@ -215,41 +215,44 @@ final class HistoricalAggregation {
         return new Promotion(partial || through<desired?1:0,true,written,sourceRows);
     }
 
-    int deleteMarked(int limit) {
+    MinuteAggregationService.CleanupResult deleteMarked(int limit) {
         var cutoffs=watermarks();
-        int deleted=0;
+        int deleted=0, minutes=0, rollups=0, aggregates=0;
         for (long resolution:AggregationResolution.PROMOTION_SOURCE_MILLIS) {
             if (deleted>=limit) break;
             long cutoff=cutoffs.getOrDefault(resolution,0L);
             if (cutoff<=0) continue;
             // Remove legacy copies first (including any duplicate from an interrupted copy).
             if (resolution==60_000L && legacy.exists("ping_minute")) {
-                deleted+=jdbc.update("""
+                int count=jdbc.update("""
                     DELETE FROM ping_minute WHERE (host_id,target,minute_at) IN (
                         SELECT host_id,target,minute_at FROM ping_minute
                         WHERE minute_at<? ORDER BY minute_at LIMIT ?
                     )
                     """,cutoff,limit-deleted);
+                minutes+=count; deleted+=count;
             }
             if (deleted>=limit) break;
             if (legacy.exists("ping_rollup")) {
-                deleted+=jdbc.update("""
+                int count=jdbc.update("""
                     DELETE FROM ping_rollup WHERE resolution=? AND (host_id,target,bucket_at) IN (
                         SELECT host_id,target,bucket_at FROM ping_rollup
                         WHERE resolution=? AND bucket_at<? ORDER BY bucket_at LIMIT ?
                     )
                     """,resolution,resolution,cutoff,limit-deleted);
+                rollups+=count; deleted+=count;
             }
             if (deleted>=limit) break;
-            deleted+=jdbc.update("""
+            int count=jdbc.update("""
                 DELETE FROM ping_aggregate WHERE resolution=? AND (host_id,target,bucket_at) IN (
                     SELECT host_id,target,bucket_at FROM ping_aggregate
                     WHERE resolution=? AND bucket_at<? ORDER BY bucket_at LIMIT ?
                 )
                 """,resolution,resolution,cutoff,limit-deleted);
+            aggregates+=count; deleted+=count;
         }
         if (deleted==0) legacy.finishEmptySources();
-        return deleted;
+        return new MinuteAggregationService.CleanupResult(aggregates,minutes,rollups);
     }
 
     record Result(Map<Key, Summary> totals, long validHostMinutes) {}

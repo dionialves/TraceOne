@@ -61,7 +61,7 @@ public class AvailabilitySettingsController {
         var input=new HashMap<String,Double>();
         try {
             for (var section:AvailabilitySettings.sections().values()) for (var field:section) {
-                if (field.key().startsWith("cycle")) {
+                if (field.key().startsWith("cycle") || field.key().startsWith("cleanup")) {
                     input.put(field.key(),settings.current().get(field.key()));
                     continue;
                 }

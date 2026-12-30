@@ -30,6 +30,7 @@ keepRaw|0|0|1|Manter pings brutos|Escolha Sim para guardar o resultado de cada p
 retention|2880|1|5256000|Retenção de pings (min)|Por quantos minutos guardar os resultados individuais quando “Manter pings brutos” está ativo. Depois desse prazo, a limpeza pode apagar os resultados já processados.|PING_RAW_RETENTION_MINUTES
 cleanup|1|0|1|Limpeza automática|A limpeza automática libera espaço ao apagar resultados de pings já processados que podem ser removidos e comprovantes vencidos. Também apaga os resumos marcados após sua transferência ao próximo nível ou vencimento da última retenção.|PING_CLEANUP_ENABLED
 cleanupBatch|1000|1|10000|Registros por limpeza|Quantos registros a limpeza pode apagar de uma só vez. Um número menor reduz o trabalho do banco de dados em cada etapa.|PING_CLEANUP_BATCH_SIZE
+cleanupCycleBatches|1000|1|100000|Lotes por etapa e ciclo|Limita as transações de cada etapa, inclusive buscas sem exclusões. O próximo ciclo retoma a limpeza.
 cleanupMinutes|60|1|10080|Intervalo de limpeza (min)|Quantos minutos esperar após uma execução antes de iniciar a próxima limpeza automática.
 cleanupWindow|100000|100|1000000|Intervalo de IDs por busca|Limita a faixa de identificadores examinada por consulta, evitando percorrer toda a tabela de pings.
 cleanupTimeout|15|1|120|Timeout da limpeza (s)|Tempo máximo para cada consulta de limpeza de pings brutos. Se excedido, o sistema reduz a busca e tenta novamente.

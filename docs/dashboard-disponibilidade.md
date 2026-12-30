@@ -79,10 +79,19 @@ são reavaliados nas próximas varreduras, inclusive com medições fora de orde
 Timeouts reduzem a faixa e o lote, com retentativas limitadas; um ciclo incompleto retoma o
 checkpoint confirmado. A limpeza de comprovantes e dos resumos marcados permanece separada.
 
-Em **Configuração → Disponibilidade → Retenção de dados → Limpeza**, configure o intervalo
-em minutos, lote de exclusão, faixa de IDs, timeout por consulta, tentativas e espera. A
+Em **Configuração → Serviços → Limpeza de dados**, configure o intervalo
+em minutos, lote de exclusão, máximo de lotes por etapa e ciclo, faixa de IDs, timeout por consulta de dados brutos, tentativas e espera. A
 configuração anterior em horas é convertida automaticamente. O botão Executar limpeza agora
 usa as configurações salvas, inicia em segundo plano e não permite execuções simultâneas.
 Os eventos `CLEANUP_RAW_STARTED`, `CLEANUP_RAW_SCAN`, `CLEANUP_RAW_BATCH`,
-`CLEANUP_RAW_TIMEOUT`, `CLEANUP_RAW_PAUSED`, `CLEANUP_RAW_FAILED` e
-`CLEANUP_RAW_FINISHED` permitem acompanhar o resultado no log de indicadores.
+`CLEANUP_RAW_TIMEOUT`, `CLEANUP_RAW_PAUSED`, `CLEANUP_RAW_FAILED`,
+`CLEANUP_RAW_FINISHED` e `CLEANUP_RAW_LIMIT` permitem acompanhar o resultado no log de indicadores.
+
+A página de limpeza mantém os últimos 1.000 ciclos em `ping_cleanup_execution`, com
+disparo automático/manual, status, duração, lotes confirmados, retentativas de timeout
+e totais removidos por tabela. O limite de lotes vale separadamente para pings brutos,
+comprovantes e resumos; ao atingi-lo a etapa seguinte ainda pode executar e o ciclo
+seguinte usa o checkpoint existente. As regras de elegibilidade não mudam. O histórico
+operacional é atualizado após cada transação de exclusão; uma falha de telemetria ou
+interrupção exatamente entre os commits pode deixar a contagem incompleta, sem afetar
+o checkpoint de limpeza. A retenção de dados continua em Configuração → Disponibilidade.

@@ -127,7 +127,7 @@ BEGIN
     FOREACH relation_name IN ARRAY ARRAY[
         'ping_aggregate', 'ping_aggregate_history', 'ping_aggregation_progress',
         'ping_history_promotion', 'ping_history_retention', 'ping_raw_target',
-        'ping_aggregation_execution', 'ping_aggregation_execution_stage',
+        'ping_aggregation_execution', 'ping_aggregation_execution_stage', 'ping_cleanup_execution',
         'indicator_service', 'indicator_window', 'indicator_late', 'ping_trend',
         'availability_indicator', 'indicator_endpoint', 'indicator_execution'
     ] LOOP
