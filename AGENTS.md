@@ -15,6 +15,13 @@ mvn spring-boot:run
 # Full Docker stack (app + collector + postgres)
 docker compose up -d --build --wait
 
+# Atualização de produção existente (carrega a versão atual do script)
+git pull --ff-only origin main &&
+bash deploy/update.sh
+
+# Testes do script de atualização (sem Docker real)
+python3 -B -m unittest discover -s deploy -p test_update.py -v
+
 # Docker development (bind-mounted sources, automatic app rebuild/restart)
 docker compose -f compose.yaml -f compose.dev.yaml up -d --build
 docker compose -f compose.yaml -f compose.dev.yaml logs -f app
@@ -62,6 +69,9 @@ node --test src/test/js/*.test.cjs
 - `SERVER_ADDRESS` / `PORT` — local bind; `APP_BIND_ADDRESS` / `APP_PORT` — Docker publish
 
 ## Gotchas
+
+- A cada versão do sistema, revise e atualize `deploy/update.sh` para acompanhar as mudanças na arquitetura, nos serviços Docker, nas migrações do banco e nas verificações pós-deploy. Mantenha a documentação e os testes do script compatíveis com a versão entregue.
+- Antes de cada atualização de produção, gere ou atualize um backup do banco PostgreSQL e verifique sua integridade e possibilidade de restauração. Preserve o backup anterior até validar a nova versão. Só execute o script de atualização após verificar o backup; nunca exclua backups ou volumes de dados durante o deploy.
 
 - `.env` is `.gitignore`d; copy from `.env.example`. Use single quotes for passwords containing `#`, `$`, or spaces.
 - `mvn test` sets `collector.enabled=false` — the collector is not available in tests.

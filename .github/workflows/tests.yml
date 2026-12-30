@@ -28,6 +28,12 @@ jobs:
         with:
           node-version: '22'
       - run: node --test src/test/js/*.test.cjs
+  deployment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n deploy/update.sh
+      - run: python3 -B -m unittest discover -s deploy -p test_update.py -v
   collector:
     runs-on: ubuntu-latest
     defaults:

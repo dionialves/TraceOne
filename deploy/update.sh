@@ -25,14 +25,14 @@ flock -n 9 || fail "Já existe uma atualização em execução."
 git diff --quiet && git diff --cached --quiet || fail "Existem alterações locais em arquivos versionados."
 old_commit="$(git rev-parse --short HEAD)"
 
-log "1/6 - Atualizando código (versão anterior: $old_commit)"
+log "1/7 - Atualizando código (versão anterior: $old_commit)"
 git pull --ff-only origin main
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse origin/main)" ]] || fail "HEAD não corresponde a origin/main."
 new_commit="$(git rev-parse --short HEAD)"
 "${compose[@]}" config --quiet
 log "Versão selecionada: $new_commit"
 
-log "2/6 - Verificando PostgreSQL e migrações anteriores"
+log "2/7 - Verificando PostgreSQL e migrações anteriores"
 # Nunca criar/recriar um banco no deploy. Se o serviço existir e estiver parado,
 # start inicia exatamente o contêiner existente, com seus volumes.
 [[ -n "$("${compose[@]}" ps -a -q postgres)" ]] || fail "Contêiner postgres inexistente; confira o projeto Compose e o volume de produção."
@@ -54,6 +54,10 @@ DO $$
 BEGIN
     IF to_regclass('ping_aggregation_progress') IS NULL THEN
         RAISE EXCEPTION 'Banco de produção não reconhecido: ping_aggregation_progress ausente';
+    END IF;
+    IF to_regclass('ping_sample') IS NULL
+        OR NOT EXISTS (SELECT 1 FROM ping_aggregation_progress WHERE id = 1) THEN
+        RAISE EXCEPTION 'Banco de produção não reconhecido: amostras ou cursor de agregação ausentes';
     END IF;
     IF to_regclass('ping_minute') IS NULL AND to_regclass('ping_aggregate') IS NULL THEN
         RAISE EXCEPTION 'Histórico de agregação não encontrado';
@@ -77,13 +81,19 @@ END $$;
 COMMIT;
 SQL
 
-log "3/6 - Construindo imagens (os contêineres atuais permanecem em execução)"
+log "3/7 - Construindo imagens (os contêineres atuais permanecem em execução)"
 "${compose[@]}" build app collector tftp
 
-log "4/6 - Atualizando coletor e TFTP, sem recriar o PostgreSQL"
+log "4/7 - Atualizando coletor e TFTP, sem recriar o PostgreSQL"
 "${compose[@]}" up -d --no-deps --no-build --wait --wait-timeout 180 collector tftp
 
-log "5/6 - Atualizando aplicação para $new_commit"
+log "5/7 - Atualizando aplicação para $new_commit"
+# A versão anterior não registra correções em indicator_late. Encerre-a
+# explicitamente antes de iniciar a migração do esquema pela nova aplicação.
+# O coletor continua em execução, com sua fila persistente.
+if [[ -n "$("${compose[@]}" ps -a -q app)" ]]; then
+    "${compose[@]}" stop app
+fi
 "${compose[@]}" up -d --no-deps --no-build app
 
 # O healthcheck do Docker pode marcar o app como unhealthy durante um startup
@@ -100,7 +110,43 @@ done
 "${compose[@]}" exec -T collector routiva-collector --health >/dev/null
 "${compose[@]}" exec -T postgres sh -c 'pg_isready -U "$POSTGRES_USER" -d "$POSTGRES_DB"' >/dev/null
 
-log "6/6 - Aplicação saudável. Limpando recursos Docker não utilizados (todos os volumes preservados)"
+log "6/7 - Validando esquema e progresso dos indicadores"
+# schema.sql cria/migra as tabelas no startup; não executar DDL ou reiniciar
+# cursores aqui. A verificação lê apenas metadados e registros singleton,
+# sem varrer agregados ou aguardar a reconstrução histórica em segundo plano.
+"${compose[@]}" exec -T postgres sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+BEGIN READ ONLY;
+SET LOCAL statement_timeout = '10s';
+DO $$
+DECLARE
+    relation_name TEXT;
+BEGIN
+    FOREACH relation_name IN ARRAY ARRAY[
+        'ping_aggregate', 'ping_aggregate_history', 'ping_aggregation_progress',
+        'indicator_service', 'indicator_window', 'indicator_late', 'ping_trend',
+        'availability_indicator', 'indicator_endpoint', 'indicator_execution'
+    ] LOOP
+        IF to_regclass(relation_name) IS NULL THEN
+            RAISE EXCEPTION 'Esquema incompleto: % ausente', relation_name;
+        END IF;
+    END LOOP;
+    IF NOT EXISTS (SELECT 1 FROM indicator_service WHERE id = 1) THEN
+        RAISE EXCEPTION 'Configuração e cursor dos indicadores ausentes';
+    END IF;
+END $$;
+SELECT rollup_format, rollups_ready, raw_cursor_id,
+       to_timestamp(NULLIF(complete_through, 0) / 1000.0) AS agregado_ate
+FROM ping_aggregation_progress WHERE id = 1;
+SELECT enabled, batch_size, pause_ms, timeout_seconds, revision, live_revision, batch_id,
+       to_timestamp(NULLIF(loaded_from, 0) / 1000.0) AS historico_desde,
+       to_timestamp(NULLIF(through_at, 0) / 1000.0) AS indicadores_ate
+FROM indicator_service WHERE id = 1;
+COMMIT;
+SQL
+log "Esquema validado. A carga dos indicadores continua em segundo plano conforme a configuração."
+log "Acompanhe em Configuração → Serviços → Indicadores de disponibilidade."
+
+log "7/7 - Aplicação saudável e esquema validado. Limpando recursos Docker não utilizados (todos os volumes preservados)"
 # Remoção global: contêineres parados, redes sem uso, imagens não usadas
 # e cache de build. Não usar --volumes nem down -v.
 docker system prune -a -f

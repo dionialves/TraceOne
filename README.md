@@ -320,10 +320,15 @@ O acesso continua em `http://IP_DO_SERVIDOR:8080`. Nesse modo, a porta do contê
 Para atualizar uma implantação Linux de produção existente, com backup verificado e disco suficiente para o build:
 
 ```sh
+git pull --ff-only origin main &&
 bash deploy/update.sh
 ```
 
-O script faz pull fast-forward de `main`, verifica o banco existente e vestígios de uma migração interrompida, constrói as imagens mantendo a aplicação atual em execução, atualiza o coletor/TFTP e a aplicação sem recriar o PostgreSQL. Aguarda a saúde da aplicação por até dez minutos (ajustável com `APP_HEALTH_TIMEOUT`, em segundos). Somente depois de verificar os serviços executa `docker system prune -a -f`: a limpeza é global no servidor, remove contêineres parados, imagens sem uso (inclusive imagens anteriores de rollback), redes sem uso e cache de build, mas **não remove volumes**. Em caso de falha não executa a limpeza nem tenta reverter o banco automaticamente. Requer Docker Compose v2 e `flock` (util-linux).
+O pull inicial garante que a versão atualizada do próprio script seja executada; nas próximas atualizações, o script também faz pull fast-forward de `main`. Ele verifica o banco existente e vestígios de uma migração interrompida, constrói as imagens mantendo a aplicação atual em execução e atualiza o coletor/TFTP. Antes de iniciar a nova aplicação, para explicitamente a versão anterior, que pode não registrar as correções dos indicadores. O PostgreSQL não é recriado.
+
+Aguarda a saúde da aplicação por até dez minutos (ajustável com `APP_HEALTH_TIMEOUT`, em segundos) e valida o esquema de agregação e indicadores criado pela própria aplicação, consultando apenas metadados e os registros de progresso. Não executa migrações SQL manualmente, não redefine os cursores e não aguarda a carga histórica: acompanhe a publicação progressiva em **Configuração → Serviços → Indicadores de disponibilidade**.
+
+Somente depois de verificar os serviços e o esquema executa `docker system prune -a -f`: a limpeza é global no servidor, remove contêineres parados, imagens sem uso (inclusive imagens anteriores de rollback), redes sem uso e cache de build, mas **não remove volumes**. Em caso de falha não executa a limpeza nem tenta reverter o banco automaticamente. Requer Docker Compose v2 e `flock` (util-linux).
 
 ```sh
 docker compose logs -f --tail=100 app
