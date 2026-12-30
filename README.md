@@ -330,24 +330,43 @@ docker login ghcr.io -u dionialves
 
 #### Atualizar produção
 
-Antes de **cada** atualização, gere um backup do PostgreSQL, valide sua integridade e teste a restauração em banco isolado. Mantenha o backup anterior até validar a nova versão. Essa etapa é externa ao script. Aguarde a publicação do commit mais recente de `main` antes de executar:
+Antes de **cada** operação de troca de versão (inclusive rollback), gere um backup do PostgreSQL, valide sua integridade e teste a restauração em banco isolado. Mantenha o backup anterior até validar a versão. Essa etapa é externa ao script.
+
+Carregue o gerenciador de versões atualizado no checkout de produção:
 
 ```sh
-git pull --ff-only origin main &&
-bash deploy/update.sh
+git pull --ff-only origin main
 ```
 
-O pull inicial carrega a versão atual do script. O script confere a branch e o banco existente, verifica vestígios de migração interrompida e usa `compose.yaml` com `compose.prod.yaml`. Baixa as três imagens Linux AMD64 pelo SHA de HEAD antes de substituir serviços. Se o download falhar, confira o login e o Actions do commit e repita o comando. Não há compilação local. O coletor e o TFTP podem ser recriados a cada versão. A aplicação anterior é encerrada antes da migração. O PostgreSQL não é recriado.
+Use o mesmo script para todas as operações:
 
-Aguarda a saúde da aplicação por até dez minutos (ajustável com `APP_HEALTH_TIMEOUT`, em segundos) e valida o esquema de agregação e indicadores criado pela própria aplicação, consultando apenas metadados e os registros de progresso. Não executa migrações SQL manualmente, não redefine os cursores e não aguarda a carga histórica: acompanhe a publicação progressiva em **Configuração → Serviços → Indicadores de disponibilidade**.
+```sh
+# Atualizar para o commit mais recente de main publicado no GHCR
+bash deploy/update.sh
 
-Somente depois de verificar os serviços e o esquema executa `docker system prune -a -f`: a limpeza é global no servidor, remove contêineres parados, imagens sem uso (inclusive imagens anteriores de rollback), redes sem uso e cache de build, mas **não remove volumes**. Em caso de falha não executa a limpeza nem tenta reverter o banco automaticamente. Requer Docker Compose v2 e `flock` (util-linux).
+# Instalar uma versão específica publicada (SHA completo, abreviado ou tag Git)
+bash deploy/update.sh <SHA-ou-tag>
+
+# Retornar à versão anterior
+bash deploy/update.sh rollback
+
+# Consultar comandos
+bash deploy/update.sh --help
+```
+
+O script resolve o SHA completo, usa os manifests Compose da versão escolhida e obtém as imagens Linux AMD64 correspondentes antes de substituir os serviços. Não altera o checkout, não compila localmente e não recria o PostgreSQL. As três operações compartilham o mesmo fluxo; as migrações pertencem à aplicação, não ao script.
+
+Verifica apenas a disponibilidade do PostgreSQL existente e a saúde dos contêineres. O prazo para a verificação final é de dez minutos por padrão (`APP_HEALTH_TIMEOUT`, em segundos). Se as imagens ainda não estiverem publicadas, confira o login no GHCR e o Actions do commit.
+
+O estado local em `.git/traceone-deploy.state` registra a versão instalada, a anterior e uma eventual tentativa incompleta. Se a atualização falhar após iniciar a substituição dos serviços, o comando de rollback seleciona a última versão registrada antes da tentativa. Na primeira execução, identifica a versão existente pela imagem da aplicação. Se não houver histórico disponível, informe o SHA desejado. Use sempre o gerenciador para trocar versões; alterações manuais dos contêineres podem deixar seu estado desatualizado.
+
+**Rollback não restaura o banco.** Uma versão anterior pode não ser compatível com o esquema alterado pela versão mais recente. Verifique essa compatibilidade antes de voltar; quando necessário, planeje a restauração do backup separadamente. O script não executa SQL de migração, não redefine cursores e não faz limpeza automática de imagens, contêineres ou volumes. Mantém as imagens antigas disponíveis para rollback.
 
 ```sh
 docker compose logs -f --tail=100 app
 ```
 
-Atualizações da aplicação preservam o banco. Para parar a aplicação, use `docker compose stop app`; para remover os três contêineres preservando o banco, use `docker compose down`. Não use `down -v` se quiser manter os dados. Após mudar o `.env` em produção, repita a atualização pelo script. Usar apenas `docker compose up` seleciona a configuração local de desenvolvimento e build.
+Para parar a aplicação, use `docker compose stop app`; para remover os contêineres preservando o banco, use `docker compose down`. Não use `down -v` se quiser manter os dados. Após mudar o `.env` em produção, execute o script com o SHA instalado para reaplicar a configuração sem trocar de versão. Usar apenas `docker compose up` seleciona a configuração local de desenvolvimento e build.
 
 ## PostgreSQL em Docker
 

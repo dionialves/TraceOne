@@ -16,8 +16,10 @@ mvn spring-boot:run
 docker compose up -d --build --wait
 
 # Produção Linux AMD64 após backup verificado, login GHCR e publicação da main
-git pull --ff-only origin main &&
-bash deploy/update.sh
+git pull --ff-only origin main  # para carregar o gerenciador de versões atualizado
+bash deploy/update.sh             # última versão de origin/main
+bash deploy/update.sh <SHA-ou-tag> # versão específica publicada
+bash deploy/update.sh rollback    # versão anterior (não restaura o banco)
 
 # Testes do script de atualização (sem Docker real)
 python3 -B -m unittest discover -s deploy -p test_update.py -v
@@ -71,8 +73,8 @@ node --test src/test/js/*.test.cjs
 
 ## Gotchas
 
-- A cada versão do sistema, revise e atualize `deploy/update.sh` para acompanhar as mudanças na arquitetura, nos serviços Docker, nas migrações do banco e nas verificações pós-deploy. Mantenha a documentação e os testes do script compatíveis com a versão entregue.
-- Antes de cada atualização de produção, gere ou atualize um backup do banco PostgreSQL e verifique sua integridade e possibilidade de restauração. Preserve o backup anterior até validar a nova versão. Só execute o script de atualização após verificar o backup; nunca exclua backups ou volumes de dados durante o deploy.
+- Mantenha um único gerenciador de versões em `deploy/update.sh` para atualizar, instalar um SHA/tag e fazer rollback, usando os manifests e imagens GHCR da versão selecionada. Não adicione validações de tabelas, cursores, indicadores ou migrações específicas de cada versão; essas responsabilidades são da aplicação. O script verifica somente dependências operacionais e saúde dos serviços, preservando o banco, os volumes e as imagens anteriores. Altere-o apenas quando o mecanismo de deploy mudar, mantendo seus testes e documentação alinhados.
+- Antes de cada troca de versão em produção (inclusive rollback), gere ou atualize um backup do banco PostgreSQL e verifique sua integridade e possibilidade de restauração. Preserve o backup anterior até validar a nova versão. Só execute o script de atualização após verificar o backup; nunca exclua backups ou volumes de dados durante o deploy.
 
 - `.env` is `.gitignore`d; copy from `.env.example`. Use single quotes for passwords containing `#`, `$`, or spaces.
 - `mvn test` sets `collector.enabled=false` — the collector is not available in tests.
