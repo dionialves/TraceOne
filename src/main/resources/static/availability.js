@@ -36,7 +36,7 @@
       tableGroups = new Set(Array.from(select.selectedOptions, option => option.value));
       page = 1;
       url();
-      refresh();
+      refreshTable();
     }, {preserveSelection: true});
   }
   let data=null, controller, generation=0, timer, searchTimer;
@@ -150,35 +150,65 @@
     const labels={HISTORICO:'Período histórico',PROCESSANDO:'Processando histórico pendente',RECEBENDO:'Coleta recebendo medições',PARCIAL:'Coleta parcial ou atrasada',SEM_HOSTS:'Nenhum host monitorado',SEM_DADOS:'Sem medições disponíveis',CARREGANDO:'Carregando indicadores',ATRASADO:'Indicadores desatualizados'};
     $('collection-state').textContent=labels[state]||'Estado da coleta indisponível';
     $('collection-state').dataset.state=state==='RECEBENDO'?'normal':state==='PARCIAL'||state==='ATRASADO'||state==='PROCESSANDO'?'warning':'neutral';
-    $('availability-status').textContent=stale?'A agregação dos indicadores está atrasada.':r.evaluatedAt ? (r.total?.rating?.versions > 1 ? 'Período com múltiplas regras. O estado considera a pior classificação por versão.' : '') : 'Carregando indicadores…';
-    if (range && (r.from !== range[0] || r.to !== range[1])) {
-      const info = 'O intervalo foi ajustado aos blocos completos disponíveis no histórico: ' +
-        date(r.from) + ' – ' + date(r.to) + '.';
-      $('availability-status').textContent += ' ' + info;
-    }
+    $('availability-status').textContent=stale?'A agregação dos indicadores está atrasada.':r.evaluatedAt && r.total?.rating?.versions > 1 ? 'Período com múltiplas regras. O estado considera a pior classificação por versão.' : '';
     chart.update(r); performanceChart.update(r);
-    if (!host) {
-      AvailabilityView.table(data,
-        groupTable ? id => availabilityUrl('groupId', id) : null,
-        groupTable ? null : id => availabilityUrl('hostId', id));
-      page = data.page.number;
-      TablePagination.render('availability-pagination', page, data.page.size, data.page.total, target => {
-        page = target; url(); refresh();
-      });
-    }
+    if (!host) renderTable();
     loading(r.evaluatedAt==null);
   }
-  let lastQuery = '', lastFullRead = 0;
+  const normalize = value => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  function hasHistoricalRows() {
+    return !!(range && data?.page && data.view.hosts.length === data.page.selectedTotal);
+  }
+  function historicalTable() {
+    const search = normalize(hostSearch?.value.trim());
+    const rows = data.view.hosts.filter(row => groupTable
+      ? !tableGroups.size || tableGroups.has(row.id)
+      : normalize(`${row.name} ${row.ip ?? 'null'} ${row.id}`).includes(search));
+    const numeric = ['operational', 'technical', 'loss', 'latency'].includes(sort);
+    const value = row => numeric ? row.metrics?.[sort] : normalize(
+      sort === 'groups' ? (row.groups || []).map(g => g.name).sort().join(',') :
+      sort === 'status' ? row.status : row.name);
+    rows.sort((a, b) => {
+      const x = value(a), y = value(b);
+      const order = numeric && (x == null || y == null)
+        ? (x == null ? (y == null ? 0 : 1) : -1)
+        : compare(x, y) * (direction === 'desc' ? -1 : 1);
+      return order || compare(a.id, b.id);
+    });
+    const size = data.page.size, pages = Math.max(1, Math.ceil(rows.length / size));
+    const number = Math.max(1, Math.min(page, pages));
+    return {...data, view: {...data.view, hosts: rows.slice((number - 1) * size, number * size)},
+      page: {...data.page, number, pages, total: rows.length}};
+  }
+  function renderTable() {
+    const result = hasHistoricalRows() ? historicalTable() : data;
+    AvailabilityView.table(result,
+      groupTable ? id => availabilityUrl('groupId', id) : null,
+      groupTable ? null : id => availabilityUrl('hostId', id));
+    page = result.page.number;
+    TablePagination.render('availability-pagination', page, result.page.size, result.page.total, target => {
+      page = target; url(); refreshTable();
+    });
+  }
+  function refreshTable() {
+    if (hasHistoricalRows()) renderTable();
+    else refresh();
+  }
+  let lastQuery = '', lastFullRead = 0, historicalRetries = 0;
   async function refresh(reset=false, automatic=false) {
     clearTimeout(timer); clearTimeout(searchTimer); controller?.abort(); controller=new AbortController(); const active=controller, current=++generation;
-    $('retry').hidden=true;
+    if (!automatic) historicalRetries = 0;
+    let retryHistory = false, permanentFailure = false;
+    let nextDelay = Number(main.dataset.refresh);
     if(reset) {$('collection-state').textContent='Aguardando indicadores';$('collection-state').dataset.state='neutral';$('last-measurement').textContent='Última medição: —';data=null;chart.clear();performanceChart.clear('Carregando período…');if (!host) AvailabilityView.reset();AvailabilityView.times(null);loading(true);for(const key of ['operational','technical','loss','latency']) $(key).textContent='—';}
-    if(!data) {$('availability-status').textContent='Carregando indicadores…';loading(true);}
+    if(!data) {$('availability-status').textContent='';loading(true);}
     if (!host) globalThis.TableState?.loading('availability-hosts');
     const timeout=setTimeout(()=>active.abort(),range ? 30000 : 9000);
     try {
       const request = query();
       if (groupTable) request.set('groupTable', 'true');
+      if (range && !host) request.set('allRows', 'true');
       const signature = request.toString();
       const version = data?.view?.report?.version?.split(':')[0];
       if (automatic && version && signature === lastQuery && !range && Date.now() - lastFullRead < 60000) {
@@ -191,6 +221,7 @@
         return;
       }
       if (response.status === 429) throw new Error('Há consultas em andamento. Tente novamente em instantes.');
+      permanentFailure = response.status === 400 || response.status === 401 || response.status === 403 || response.status === 404;
       if(!response.ok) throw new Error(response.status===400?'Período ou agrupamento inválido.':response.status===404?(host ? 'Host indisponível.' : 'Grupo indisponível. Selecione outro grupo.'):'Não foi possível atualizar os indicadores.');
       const result=await response.json();if(current!==generation || brush.drag)return;
       if (host) {
@@ -201,21 +232,28 @@
         if (name) $('availability-title').textContent = `Disponibilidade · ${name}`;
       }
       if (result.view) {
+        historicalRetries = 0;
         lastQuery = signature;
         lastFullRead = Date.now();
         data = result;
         render();
         if (!host) globalThis.TableState?.done('availability-hosts');
-      } else {loading(true);$('collection-state').textContent='Carregando indicadores';$('availability-status').textContent='Carregando indicadores: preparando o período selecionado…';}
+      } else {retryHistory = !data;loading(true);$('collection-state').textContent='Carregando indicadores';$('availability-status').textContent='';}
     } catch(error) {
       if(current!==generation)return;
       lastFullRead = 0;
       if (!host) globalThis.TableState?.error('availability-hosts', error.message);
-      loading(false);$('retry').hidden=false;
+      loading(false);
+      // Keep a fixed historical selection from repeatedly running an expensive failed query.
+      if (range && !permanentFailure && historicalRetries < 1) {
+        historicalRetries++;
+        retryHistory = true;
+        nextDelay = Math.max(nextDelay, 30000);
+      }
       $('availability-status').textContent=(error.name==='AbortError'?'A consulta demorou mais que o esperado.':error.message)+(data?' Exibindo os últimos dados recebidos.':'');
       $('collection-state').textContent='Estado da coleta indisponível';$('collection-state').dataset.state='neutral';
-    } finally {clearTimeout(timeout);if (current === generation && (!range || !data && $('retry').hidden)) {
-      timer = setTimeout(() => refresh(false, true), Number(main.dataset.refresh));
+    } finally {clearTimeout(timeout);if (current === generation && (!range || retryHistory)) {
+      timer = setTimeout(() => refresh(false, true), nextDelay);
     }}
   }
   document.querySelector('.availability-filters').addEventListener('submit', event => {
@@ -239,9 +277,8 @@
     changeSelection();
   });
   updatePeriodSelect();
-  hostSearch?.addEventListener('input',()=>{clearTimeout(searchTimer);clearTimeout(timer);controller?.abort();generation++;searchTimer=setTimeout(()=>{page=1;url();refresh();},300);});
-  document.querySelectorAll('[data-sort]').forEach(button=>button.addEventListener('click',()=>{direction=sort===button.dataset.sort&&direction==='asc'?'desc':'asc';sort=button.dataset.sort;page=1;document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',b===button?(direction==='asc'?'ascending':'descending'):'none'));url();refresh();}));
-  $('retry').addEventListener('click',()=>refresh());
+  hostSearch?.addEventListener('input',()=>{clearTimeout(searchTimer);if (!hasHistoricalRows()) {clearTimeout(timer);controller?.abort();generation++;} searchTimer=setTimeout(()=>{page=1;url();refreshTable();},300);});
+  document.querySelectorAll('[data-sort]').forEach(button=>button.addEventListener('click',()=>{direction=sort===button.dataset.sort&&direction==='asc'?'desc':'asc';sort=button.dataset.sort;page=1;document.querySelectorAll('[data-sort]').forEach(b=>b.parentElement.setAttribute('aria-sort',b===button?(direction==='asc'?'ascending':'descending'):'none'));url();refreshTable();}));
   for(const mode of ['lines','bars'])$('chart-'+mode).addEventListener('click',()=>{chart.mode=mode;chart.draw();for(const item of ['lines','bars'])$('chart-'+item).setAttribute('aria-pressed',String(item===mode));});
   const panel=document.querySelector('.availability-timeseries');
   let chartInert=[];

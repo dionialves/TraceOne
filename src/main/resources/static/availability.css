@@ -63,7 +63,6 @@
 .host-status.warning::before { color:#fbbf24; }
 .host-status.critical::before { color:#fb7185; }
 .availability-page .note { font-size:11px; line-height:1.8; color:#90a8bf; }
-#retry { margin:8px 0; }
 /* Skeleton shimmer travels from right to left until the first cached report arrives. */
 .availability-page.is-loading .card {
     position:relative;

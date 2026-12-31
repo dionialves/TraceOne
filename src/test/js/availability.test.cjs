@@ -26,8 +26,9 @@ function surface(search = '', groupTable = false) {
   elements.period.value = '2880';
   elements.period.options = ['5','15','30','60','180','360','720','1440','2880','10080','43200','129600','259200','525600','1051200'].map(value=>({value}));
   const requests = [], timers = new Map(); let serial = 0;
+  const sortButtons = ['name', 'technical', 'operational', 'loss', 'latency'].map(sort => Object.assign(new Element(), {dataset: {sort}, parentElement: new Element()}));
   const location = {search, pathname:'/disponibilidade', href: 'http://localhost/disponibilidade' + search};
-  const context = {document: {createTextNode:text=>text,body:new Element(),addEventListener(){},createDocumentFragment:()=>new Element(),getElementById: id => elements[id], querySelector: id => elements[id], querySelectorAll: () => [], createElement: tagName => Object.assign(new Element(), {tagName}), createElementNS: () => new Element()}, location, history: {replaceState(a,b,url) { location.href = String(url); }}, URL, URLSearchParams, AbortController, Date, Event, Option: class extends Element { constructor(text, value, defaultSelected, selected) { super(text, value); this.selected = !!selected; } }, AppIcon:()=>new Element(),
+  const context = {document: {createTextNode:text=>text,body:new Element(),addEventListener(){},createDocumentFragment:()=>new Element(),getElementById: id => elements[id], querySelector: id => elements[id], querySelectorAll: selector => selector === '[data-sort]' ? sortButtons : [], createElement: tagName => Object.assign(new Element(), {tagName}), createElementNS: () => new Element()}, location, history: {replaceState(a,b,url) { location.href = String(url); }}, URL, URLSearchParams, AbortController, Date, Event, Option: class extends Element { constructor(text, value, defaultSelected, selected) { super(text, value); this.selected = !!selected; } }, AppIcon:()=>new Element(),
     setTimeout(fn, ms) { timers.set(++serial, {fn, ms}); return serial; }, clearTimeout(id) { timers.delete(id); },
     fetch(url, options) { return new Promise((resolve, reject) => {requests.push({url, resolve, reject, options});}); }
   };
@@ -46,7 +47,7 @@ function surface(search = '', groupTable = false) {
   vm.runInNewContext(require('node:fs').readFileSync('src/main/resources/static/host-menu.js', 'utf8'), context);
   vm.runInNewContext(fs.readFileSync('src/main/resources/static/performance-chart.js', 'utf8'), context);
   vm.runInNewContext(source,context);
-  return {elements, requests, timers, location, chart, changeGroupSelection: () => pickerChange(), respond(i, body, status = 200) {requests[i].resolve({ok: status === 200, status, json: async () => body});}};
+  return {elements, requests, timers, location, chart, sortButtons, changeGroupSelection: () => pickerChange(), respond(i, body, status = 200) {requests[i].resolve({ok: status === 200, status, json: async () => body});}};
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function data(technical = 99) {
@@ -76,7 +77,8 @@ test('filter changes abort old requests and discard stale responses', async () =
 });
 test('failed refresh preserves data and schedules recovery; loading does not invent zero', async () => {
   const ui = surface(); ui.respond(0, {groups: [], view: null}); await flush();
-  assert.match(ui.elements['availability-status'].textContent, /Carregando/);
+  assert.equal(ui.elements['availability-status'].textContent, '');
+  assert.equal(ui.elements['collection-state'].textContent, 'Carregando indicadores');
   [...ui.timers.values()].find(t => t.ms === 10000).fn(); ui.respond(1, data()); await flush();
   [...ui.timers.values()].find(t => t.ms === 10000).fn(); ui.respond(2, {}, 500); await flush();
   assert.equal(ui.elements.technical.textContent, '99,00%');
@@ -356,4 +358,89 @@ test('automatic refresh checks the published version and keeps rows on HTTP 204'
   assert.equal(ui.elements.technical.textContent, '99,00%');
   ui.elements.next.emit('click');
   assert.doesNotMatch(ui.requests[2].url, /knownVersion/);
+});
+
+
+test('complete personalized rows paginate and search locally without recalculating indicators', async () => {
+  const to = Math.floor(Date.now() / 60000) * 60000;
+  const from = to - 3600000;
+  const ui = surface(`?from=${from}&to=${to}`);
+  const request = new URL(ui.requests[0].url, 'http://localhost');
+  assert.equal(request.searchParams.get('allRows'), 'true');
+  const result = data();
+  result.view.hosts.push({id: '21', name: 'Último roteador', metrics: result.view.report.total});
+  ui.respond(0, result);
+  await flush();
+  const rows = () => ui.elements['availability-hosts'].children[0].children;
+  assert.equal(rows().length, 20);
+  ui.elements.next.emit('click');
+  assert.equal(rows().length, 1);
+  assert.equal(ui.requests.length, 1);
+  ui.elements['host-search'].value = 'ultimo';
+  ui.elements['host-search'].emit('input');
+  [...ui.timers.values()].find(timer => timer.ms === 300).fn();
+  assert.equal(rows().length, 1);
+  assert.equal(rows()[0].children[0].children[0].textContent, 'Último roteador');
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.elements.technical.textContent, '99,00%');
+  ui.elements['host-search'].value = 'inexistente';
+  ui.elements['host-search'].emit('input');
+  [...ui.timers.values()].find(timer => timer.ms === 300).fn();
+  assert.equal(rows().length, 0);
+  assert.equal(ui.requests.length, 1);
+});
+
+
+test('personalized sorting is local and keeps missing metrics last in both directions', async () => {
+  const to = Math.floor(Date.now() / 60000) * 60000;
+  const ui = surface(`?from=${to-3600000}&to=${to}`);
+  const result = data();
+  result.page = {...result.page, total: 3, selectedTotal: 3, pages: 1};
+  result.view.hosts = [
+    {id: 'a', name: 'A', metrics: {...result.view.report.total, technical: 90}},
+    {id: 'b', name: 'B', metrics: {...result.view.report.total, technical: null}},
+    {id: 'c', name: 'C', metrics: {...result.view.report.total, technical: 75}}
+  ];
+  ui.respond(0, result); await flush();
+  const names = () => ui.elements['availability-hosts'].children[0].children.map(row => row.children[0].children[0].textContent);
+  const sort = ui.sortButtons.find(button => button.dataset.sort === 'technical');
+  sort.emit('click');
+  assert.deepEqual(Array.from(names()), ['C', 'A', 'B']);
+  sort.emit('click');
+  assert.deepEqual(Array.from(names()), ['A', 'C', 'B']);
+  assert.equal(ui.requests.length, 1);
+  assert.equal(ui.elements.technical.textContent, '99,00%');
+});
+
+test('historical edge adjustment renders indicators without the interval notice', async () => {
+  const to = Math.floor(Date.now() / 60000) * 60000, from = to - 3600000;
+  const ui = surface(`?from=${from}&to=${to}`);
+  const result = data();
+  Object.assign(result.view.report, {from: from + 60000, to});
+  ui.respond(0, result); await flush();
+  assert.equal(ui.elements.technical.textContent, '99,00%');
+  assert.equal(ui.elements['availability-status'].textContent, '');
+  assert.equal(ui.timers.size, 0);
+});
+
+test('transient historical failures retry once automatically without a reload action', async () => {
+  const to = Math.floor(Date.now() / 60000) * 60000, from = to - 3600000;
+  const ui = surface(`?from=${from}&to=${to}`);
+  ui.respond(0, {}, 429); await flush();
+  assert.match(ui.elements['availability-status'].textContent, /consultas em andamento/);
+  assert.equal(ui.elements.retry.listeners.click, undefined);
+  const retry = [...ui.timers.values()].find(timer => timer.ms === 30000);
+  assert.ok(retry);
+  retry.fn();
+  ui.respond(1, {}, 500); await flush();
+  assert.equal(ui.timers.size, 0);
+  assert.equal(ui.requests.length, 2);
+});
+
+test('invalid historical filters do not trigger an automatic retry', async () => {
+  const to = Math.floor(Date.now() / 60000) * 60000, from = to - 3600000;
+  const ui = surface(`?from=${from}&to=${to}`);
+  ui.respond(0, {}, 400); await flush();
+  assert.match(ui.elements['availability-status'].textContent, /Período ou agrupamento inválido/);
+  assert.equal(ui.timers.size, 0);
 });

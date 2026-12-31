@@ -52,6 +52,13 @@ public class AvailabilityDashboardController {
         return dashboard(minutes, groupId, q, sort, direction, page, from, to, bucket, groupTable, tableGroups, "", "");
     }
 
+    public ResponseEntity<DashboardResponse> dashboard(int minutes, String groupId, String q,
+        String sort, String direction, int page, Long from, Long to, Integer bucket,
+        boolean groupTable, String tableGroups, String hostId, String knownVersion) {
+        return dashboard(minutes, groupId, q, sort, direction, page, from, to, bucket, groupTable, tableGroups,
+            hostId, knownVersion, false);
+    }
+
     @GetMapping("/api/availability/dashboard")
     public ResponseEntity<DashboardResponse> dashboard(
         @RequestParam(defaultValue = "#{availabilitySettings.number('period')}") int minutes,
@@ -66,7 +73,8 @@ public class AvailabilityDashboardController {
         @RequestParam(defaultValue = "false") boolean groupTable,
         @RequestParam(defaultValue = "") String tableGroups,
         @RequestParam(defaultValue = "") String hostId,
-        @RequestParam(defaultValue = "") String knownVersion) {
+        @RequestParam(defaultValue = "") String knownVersion,
+        @RequestParam(defaultValue = "false") boolean allRows) {
         if (!AvailabilityDashboard.MINUTES.contains(minutes) || (from == null) != (to == null)
             || (from != null && (from < 0 || to <= from || from % 60_000 != 0 || to % 60_000 != 0
                 || to > System.currentTimeMillis() || to - from > number("days") * 86_400_000L))
@@ -99,6 +107,15 @@ public class AvailabilityDashboardController {
             .body(new DashboardResponse(result.groups(), null, new Page(1, 1, 0, 0, size), "CARREGANDO", null));
         String query = normalize(q.strip());
         var candidates = groupTable ? result.groupRows() : view.hosts();
+        // A fixed historical result can be filtered, sorted and paged in the browser.
+        // Bound the payload and preserve the existing paginated contract otherwise.
+        if (historical && allRows && candidates.size() <= 10_000) {
+            int pages = Math.max(1, (candidates.size() + size - 1) / size);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new DashboardResponse(result.groups(),
+                new AvailabilityDashboard.View(view.report(), candidates),
+                new Page(Math.max(1, Math.min(page, pages)), pages, candidates.size(), candidates.size(), size),
+                collectionStatus(view), null));
+        }
         var selected = new HashSet<>(Arrays.asList(tableGroups.split(",")));
         var rows = candidates.stream().filter(r -> groupTable
                 ? tableGroups.isEmpty() || selected.contains(r.id())

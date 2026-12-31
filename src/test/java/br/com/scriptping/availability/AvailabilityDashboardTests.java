@@ -42,6 +42,27 @@ class AvailabilityDashboardTests extends MinuteTestSupport {
         assertThat(found.collectionStatus()).isEqualTo("SEM_DADOS");
         assertThat(controller.data(5,"").getHeaders().getCacheControl()).isEqualTo("no-store");
     }
+    @Test void historicalFullRowsBypassTableFiltersButKeepTotalsAndStandardPagination() {
+        var report=queries.viewAt(List.of(),5,now).report();
+        var rows=java.util.stream.IntStream.range(0,25).mapToObj(i->new AvailabilityDashboard.Row(
+            "id-"+i,"Host "+i,report.total(),"127.0.0.1",List.of(),"SEM_DADOS",false,false)).toList();
+        var view=new AvailabilityDashboard.View(report,rows);
+        var dashboard=mock(AvailabilityDashboard.class);
+        long from=end-300000;
+        var result=new AvailabilityDashboard.Result(List.of(),view);
+        when(dashboard.historical(5,"",from,end,null)).thenReturn(result);
+        when(dashboard.query(5,"")).thenReturn(result);
+        var controller=new AvailabilityDashboardController(dashboard);
+        var full=controller.dashboard(5,"","missing","name","desc",1,from,end,null,false,"","","",true).getBody();
+        assertThat(full.view().hosts()).containsExactlyElementsOf(rows);
+        assertThat(full.page()).isEqualTo(new AvailabilityDashboardController.Page(1,2,25,25,20));
+        assertThat(full.view().report()).isSameAs(report);
+        var standard=controller.dashboard(5,"","","name","asc",1,null,null,null,false,"","","",true).getBody();
+        assertThat(standard.view().hosts()).hasSize(20);
+        var filtered=controller.dashboard(5,"","missing","name","asc",1,from,end,null).getBody();
+        assertThat(filtered.view().hosts()).isEmpty();
+    }
+
     @Test void historicalRangeClipsEdgesAndUpdatesHostMetrics() {
         long from = end - 12 * 60_000;
         long to = end - 60_000;

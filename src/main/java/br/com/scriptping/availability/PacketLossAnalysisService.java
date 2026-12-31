@@ -19,14 +19,21 @@ public class PacketLossAnalysisService {
     private final MinuteAggregationService store;
     private final PacketLossPolicy policy;
     private final long aggregationInterval;
+    private final HistoricalIndicatorReader historicalIndicators;
     long freshness() {
         return (aggregationInterval > 0 ? aggregationInterval : policy.current().number("aggregation"))
             + policy.current().seconds("tolerance");
     }
     int maxPoints() { return policy.current().number("points"); }
-    @org.springframework.beans.factory.annotation.Autowired
     public PacketLossAnalysisService(MinuteAggregationService store, PacketLossPolicy policy) {
+        this(store, policy, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PacketLossAnalysisService(MinuteAggregationService store, PacketLossPolicy policy,
+        HistoricalIndicatorReader historicalIndicators) {
         this.store=store; this.policy=policy; this.aggregationInterval=0;
+        this.historicalIndicators=historicalIndicators;
     }
 
     public PacketLossAnalysisService(MinuteAggregationService store, PacketLossPolicy policy,
@@ -34,6 +41,7 @@ public class PacketLossAnalysisService {
         if (aggregationInterval<1) throw new IllegalArgumentException("Invalid aggregation interval");
         policy.validate();
         this.store=store; this.policy=policy; this.aggregationInterval=aggregationInterval;
+        this.historicalIndicators=null;
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
@@ -111,14 +119,16 @@ public class PacketLossAnalysisService {
         Arrays.fill(buckets, Observation.EMPTY);
         var totals = new HashMap<String, Observation>();
         var perHost = new HashMap<String,Map<Long,Observation>>();
-        store.visitHistoricalBuckets(intervals, participants, store.historyReady(), bucket -> {
+        java.util.function.Consumer<MinuteAggregationService.HistoricalBucket> consume = bucket -> {
             var s = bucket.summary();
             var observation = new Observation(s.healthy(), s.degraded(), s.lost(), s.errors(),
                 s.sum(), s.last(), bucket.validHostMinutes());
             perHost.computeIfAbsent(s.host(), k -> new HashMap<>()).merge(policy.version(s.last()),observation,Observation::plus);
             totals.merge(s.host(), observation, Observation::plus);
             buckets[bucket.index()] = buckets[bucket.index()].plus(observation);
-        });
+        };
+        if (historicalIndicators == null) store.visitHistoricalBuckets(intervals, participants, store.historyReady(), consume);
+        else historicalIndicators.visit(intervals, participants, consume);
         var total = Observation.EMPTY;
         var series = new ArrayList<Point>();
         for (int i = 0; i < buckets.length; i++) {

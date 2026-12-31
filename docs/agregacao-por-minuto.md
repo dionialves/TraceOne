@@ -4,7 +4,7 @@
 
 ## Fluxo
 
-O app grava os pings recebidos do coletor em `ping_sample`. A aplicação não mantém histórico bruto em memória. Um processo agendado agrega novos IDs no PostgreSQL a cada 60 segundos e grava `ping_aggregate` com resolução de 60000 ms. A [publicação progressiva](dashboard-disponibilidade.md) usa os minutos consolidados e o histórico de outras resoluções para manter as janelas relativas. Os períodos personalizados continuam consultando o histórico.
+O app grava os pings recebidos do coletor em `ping_sample`. A aplicação não mantém histórico bruto em memória. Um processo agendado agrega novos IDs no PostgreSQL a cada 60 segundos e grava `ping_aggregate` com resolução de 60000 ms. A [publicação progressiva](dashboard-disponibilidade.md) usa os minutos consolidados e o histórico de outras resoluções para manter as janelas relativas. Os períodos personalizados reutilizam blocos completos da projeção `ping_trend` e consultam o histórico somente para os trechos restantes.
 
 Cada resumo é identificado por `(host_id, target, resolution, bucket_at)`. O minuto é UTC, definido pelo horário da medição, em intervalo semiaberto `[início, início + 60000)`. Contém `total_pings`, `healthy`, `degraded`, `lost`, `errors`, `latency_sum` e `last_sample_at`. Respostas acima do `latency_limit` da própria amostra são degradadas. Timeout e erro ICMP contam como perda; erros internos ficam separados. Total bruto = saudáveis + degradados + perdas + erros. O denominador dos percentuais exclui erros internos.
 
