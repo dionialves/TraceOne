@@ -1,15 +1,19 @@
 <!doctype html>
 <html xmlns:th="http://www.thymeleaf.org"><head>
-<th:block th:fragment="base"><link rel="stylesheet" href="/style.css?v=20261220-chart-tooltip-sizing"><script src="/table-pagination.js?v=20261129-large-pages" defer></script><script src="/table-sort.js?v=20261127-opt-out" defer></script><script src="/table-state.js?v=20261127" defer></script><script src="/modal-tabs.js?v=20261120" defer></script></th:block>
+<th:block th:fragment="base">
+<th:block th:replace="~{design-system :: dialogStyles}"></th:block>
+<th:block th:replace="~{design-system :: actions}"></th:block>
+<link rel="stylesheet" href="/notifications.css?v=4">
+<script src="/notifications.js?v=7" defer></script><link rel="stylesheet" href="/style.css?v=20261220-chart-tooltip-sizing"><script src="/table-pagination.js?v=20261129-large-pages" defer></script><script src="/table-sort.js?v=20261127-opt-out" defer></script><script src="/table-state.js?v=20261127" defer></script><script src="/modal-tabs.js?v=20261120" defer></script></th:block>
 <th:block th:fragment="chartTooltips">
   <link rel="stylesheet" href="/chart-tooltip.css?v=3">
   <script src="/chart-tooltip.js?v=3" defer></script>
 </th:block>
-<link th:fragment="actions" rel="stylesheet" href="/buttons.css?v=20261213-button-gap">
+<link th:fragment="actions" rel="stylesheet" href="/buttons.css?v=20261231-quiet">
 <link th:fragment="filters" rel="stylesheet" href="/query-filters.css?v=20261208-tooltips">
 <link th:fragment="layout" rel="stylesheet" href="/page-layout.css?v=20261208-page-spacing">
 <link th:fragment="progressStyles" rel="stylesheet" href="/modal-progress.css?v=2">
-<link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261220-pagination-height">
+<link th:fragment="dialogStyles" rel="stylesheet" href="/form-dialog.css?v=20261231-severity-6">
 <link th:fragment="picker" rel="stylesheet" href="/multi-picker.css?v=20261206-modal-picker-label">
 <link th:fragment="analysisDialogStyles" rel="stylesheet" href="/analysis-dialog.css?v=20261127-table-review">
 <link th:fragment="donutStyles" rel="stylesheet" href="/donut-chart.css?v=6">

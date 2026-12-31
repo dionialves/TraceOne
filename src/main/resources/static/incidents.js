@@ -1099,5 +1099,9 @@
   window.addEventListener('pageshow', event => {
     if (event.persisted) { stopped = false; durationTimer = setInterval(updateDurations, 60000); load(); }
   });
+  const notificationEvent = initial.get('notificationEvent');
+  if (/^[0-9]+$/.test(notificationEvent)) {
+    openIncident({ eventId: notificationEvent, name: 'Incidente', timestamp: 0 }, null);
+  }
   filterHosts(); durationTimer = setInterval(updateDurations, 60000); load();
 })();

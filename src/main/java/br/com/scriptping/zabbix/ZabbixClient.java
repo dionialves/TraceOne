@@ -164,6 +164,43 @@ public class ZabbixClient {
         return result;
     }
 
+    public record Opening(long id, long timestamp, String title, int severity, String hosts) {}
+
+    public synchronized List<Opening> openings(String source, List<Host> inventory, long after, long since) {
+        if (!Objects.equals(source, url)) throw new IllegalStateException("Fonte Zabbix alterada");
+        if (inventory.isEmpty()) return List.of();
+        detectVersion();
+        if (session == null) login();
+        var names = new HashMap<String, String>();
+        inventory.forEach(host -> names.put(host.id(), host.name()));
+        var params = new LinkedHashMap<String, Object>();
+        params.put("hostids", names.keySet());
+        params.put("source", 0);
+        params.put("object", 0);
+        params.put("value", 1);
+        params.put("eventid_from", Long.toString(after + 1));
+        params.put("time_from", since / 1000);
+        params.put("output", List.of("eventid", "clock", "name", "severity"));
+        params.put("selectHosts", List.of("hostid"));
+        params.put("sortfield", "eventid");
+        params.put("sortorder", "ASC");
+        params.put("limit", 250);
+        var result = new ArrayList<Opening>();
+        for (var event : authenticatedRequest("event.get", params)) {
+            var hosts = new LinkedHashSet<String>();
+            for (var host : event.path("hosts")) {
+                var name = names.get(host.path("hostid").asText());
+                if (name != null) hosts.add(name);
+            }
+            long id = event.path("eventid").asLong();
+            if (id <= after || hosts.isEmpty()) throw new IllegalStateException("Evento Zabbix inválido");
+            result.add(new Opening(id, event.get("clock").asLong() * 1000, event.get("name").asText(),
+                event.get("severity").asInt(), String.join(", ", hosts)));
+            after = id;
+        }
+        return result;
+    }
+
     public record HostIncident(String eventId, String name, int severity, long timestamp,
         boolean resolved, boolean acknowledged, int messageCount) {}
 

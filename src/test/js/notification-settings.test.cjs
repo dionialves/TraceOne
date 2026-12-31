@@ -1,0 +1,88 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { tab } = require('./notification-fixture.cjs');
+
+test('bell opens preferences in place, cancel discards changes and save closes the modal', async () => {
+  const ui = await tab();
+  const get = (name) => ui.elements['notice-' + name];
+  get('menu').open = true;
+  await get('configure').onclick();
+  assert.equal(get('menu').open, false);
+  assert.equal(get('dialog').open, true);
+  const form = get('form');
+  form.elements.volume.value = 15;
+  await get('test').onclick();
+  assert.equal(ui.sounds(), 1);
+  get('cancel').onclick();
+  assert.equal(get('dialog').open, false);
+  await get('configure').onclick();
+  assert.equal(get('levels').children.length, 6);
+  assert.equal(form.elements.volume.value, 70);
+  form.elements.volume.value = 30;
+  await ui.receive(0);
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(get('dialog').open, false);
+  assert.equal(ui.state.preferences.volume, 30);
+  assert.deepEqual(ui.state.preferences.levels, [4, 5]);
+});
+
+test('individual settings survive switching modes, deselection and reopening', async () => {
+  const ui = await tab();
+  const get = (name) => ui.elements['notice-' + name];
+  await get('configure').onclick();
+  const input = (target) => get('form').oninput({ target });
+  const mode = (individual) => {
+    get('default').checked = !individual;
+    get('individual').checked = individual;
+    input(get('individual'));
+  };
+  mode(true);
+  const medium = get('levels').children[3].children[0];
+  medium.checked = true;
+  input(medium);
+  assert.equal(get('sound-3').value, 'signal');
+  get('sound-3').value = 'gota';
+  input(get('sound-3'));
+  get('range-3').value = 25;
+  input(get('range-3'));
+  assert.equal(get('range-4').value, 70);
+  medium.checked = false;
+  input(medium);
+  assert.equal(get('row-3').hidden, true);
+  mode(false);
+  get('range').value = 99;
+  input(get('range'));
+  await get('form').onsubmit({ preventDefault() {} });
+  assert.equal(ui.state.preferences.enabled, true);
+  assert.deepEqual(ui.state.preferences.levels, [4, 5]);
+  await get('configure').onclick();
+  mode(true);
+  const restored = get('levels').children[3].children[0];
+  restored.checked = true;
+  input(restored);
+  assert.equal(get('sound-3').value, 'gota');
+  assert.equal(get('range-3').value, 25);
+  assert.equal(get('range').value, 99);
+  assert.equal(get('range').disabled, true);
+  await get('form').onsubmit({ preventDefault() {} });
+  assert.equal(ui.state.preferences.soundMode, 'PER_SEVERITY');
+});
+
+test('load and save failures allow retry, including saving an empty selection', async () => {
+  const ui = await tab();
+  const get = (name) => ui.elements['notice-' + name];
+  ui.state.loadFail = true;
+  await get('configure').onclick();
+  assert.equal(get('save').disabled, true);
+  get('cancel').onclick();
+  ui.state.loadFail = false;
+  await get('configure').onclick();
+  for (const label of get('levels').children) label.children[0].checked = false;
+  ui.state.saveFail = true;
+  await get('form').onsubmit({ preventDefault() {} });
+  assert.ok(get('dialog').open);
+  assert.equal(get('save').disabled, false);
+  ui.state.saveFail = false;
+  await get('form').onsubmit({ preventDefault() {} });
+  assert.deepEqual(ui.state.preferences.levels, []);
+});

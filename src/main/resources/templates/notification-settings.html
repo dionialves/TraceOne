@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org"><body>
+<th:block th:fragment="modal">
+  <dialog th:replace="~{design-system :: standardModal('notice-dialog', 'notice-form', 'Configurações de notificações',
+      'Defina quais severidades devem gerar notificações e como o som será reproduzido.', 'notice-close', null, ~{},
+      null, ~{notification-settings :: fields}, 'notice-feedback', ~{notification-settings :: actions})}"></dialog>
+</th:block>
+<fieldset th:fragment="fields" class="modal-form-sections modal-form-fit modal-audio-settings" id="notice-fields" disabled>
+  <section aria-labelledby="notice-level-title">
+    <h3 class="modal-section-title" id="notice-level-title">Severidade</h3>
+    <div class="query-filter-segmented query-filter-segmented-options" id="notice-levels" role="group" aria-labelledby="notice-level-title"></div>
+  </section>
+  <section aria-labelledby="notice-sounds-title">
+    <h3 class="modal-section-title" id="notice-sounds-title">Sons de notificação</h3>
+    <small>Defina como o som de notificação será utilizado para as severidades selecionadas.</small>
+    <div class="modal-audio-mode">
+      <label><input type="radio" name="soundMode" id="notice-default" value="DEFAULT">Usar um som padrão para todas as severidades selecionadas</label>
+      <div th:replace="~{notification-settings :: soundControls('')}"></div>
+    </div>
+    <div class="modal-audio-mode">
+      <label><input type="radio" name="soundMode" id="notice-individual" value="PER_SEVERITY">Escolher um som diferente para cada severidade</label>
+      <div class="modal-audio-list">
+        <th:block th:each="n : ${#numbers.sequence(0,5)}">
+          <div th:replace="~{notification-settings :: soundControls(${'-' + n})}"></div>
+        </th:block>
+      </div>
+    </div>
+  </section>
+</fieldset>
+<div th:fragment="soundControls(suffix)" class="modal-audio-row" th:id="|notice-row${suffix}|">
+  <span th:if="${suffix != ''}" th:id="|notice-name${suffix}|" class="notice-level"></span>
+  <div class="modal-audio-select">
+    <svg th:replace="~{shell :: icon('music')}"></svg>
+    <select th:id="|notice-sound${suffix}|" th:name="|sound${suffix}|">
+      <option value="cristal">Cristal</option><option value="elo">Elo</option>
+      <option value="gota">Gota</option><option value="pulso">Pulso</option>
+      <option value="radar">Radar</option><option value="digital">Alerta digital</option>
+      <option value="soft">Toque suave</option><option value="urgent">Alerta crítico</option>
+      <option value="signal">Sinal sonoro</option><option value="bell">Campainha</option>
+      <option value="silent">Sem som</option>
+    </select>
+    <svg th:replace="~{shell :: icon('chevron-down')}"></svg>
+  </div>
+  <button type="button" th:id="|notice-test${suffix}|" class="system-button"></button>
+  <div class="modal-volume">
+    <span th:id="|notice-speaker${suffix}|"></span>
+    <input th:id="|notice-range${suffix}|" type="range" th:name="|volume${suffix}|" min="0" max="100">
+    <output th:id="|notice-volume${suffix}|" th:for="|notice-range${suffix}|"></output>
+  </div>
+</div>
+<th:block th:fragment="actions">
+  <button th:replace="~{design-system :: modalButton('notice-cancel', null, 'Cancelar', 'close', false, false)}"></button>
+  <button th:replace="~{design-system :: modalButton('notice-save', null, 'Salvar configurações', 'check', true, true)}"></button>
+</th:block>
+</body></html>

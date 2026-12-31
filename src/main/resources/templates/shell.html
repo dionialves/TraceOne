@@ -55,4 +55,40 @@
 </nav>
 <div class="sidebar-footer"><details class="utility-menu sidebar-help"><summary title="Ajuda e suporte" aria-label="Ajuda e suporte"><svg th:replace="~{shell :: icon('help')}"></svg><span>Ajuda e suporte</span></summary><div class="utility-panel"><strong>TraceOne Network</strong><p>Consulte os indicadores no Dashboard, organize os Mapas de rede e gerencie os equipamentos em Configuração → Integração Zabbix.</p></div></details></div>
 </aside>
-<header th:fragment="topbar" class="topbar"><button class="icon-button mobile-nav-toggle" id="mobile-nav-toggle" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar"><svg th:replace="~{shell :: icon('menu')}"></svg></button><div class="topbar-actions"><span class="profile-name" th:text="${currentUserName}"></span><details class="utility-menu profile-menu"><summary class="profile-avatar" aria-label="Opções do perfil" title="Opções do perfil"><svg th:replace="~{shell :: icon('user')}"></svg></summary><div class="utility-panel profile-panel"><form th:action="@{/logout}" method="post"><button type="submit" class="system-button">Sair</button></form></div></details></div></header></body></html>
+<th:block th:fragment="topbar">
+<header class="topbar"><button class="icon-button mobile-nav-toggle" id="mobile-nav-toggle" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="sidebar"><svg th:replace="~{shell :: icon('menu')}"></svg></button><div class="topbar-actions"><span class="profile-name" th:text="${currentUserName}"></span><details class="utility-menu profile-menu"><summary class="profile-avatar" aria-label="Opções do perfil" title="Opções do perfil"><svg th:replace="~{shell :: icon('user')}"></svg></summary><div class="utility-panel profile-panel"><form th:action="@{/logout}" method="post"><button type="submit" class="system-button">Sair</button></form></div></details>
+<details class="utility-menu" id="notice-menu">
+  <summary id="notice-bell" aria-label="Notificações" title="Notificações">
+    <svg th:replace="~{shell :: icon('bell')}"></svg><span id="notice-count" hidden></span>
+  </summary>
+  <section class="utility-panel notice-panel" aria-label="Notificações">
+    <div class="notice-heading">
+      <svg th:replace="~{shell :: icon('bell')}"></svg>
+      <div><strong>Notificações</strong><span id="notice-summary" aria-live="polite"></span></div>
+      <button type="button" id="notice-configure" class="system-button system-button-icon-only"
+              aria-haspopup="dialog" aria-controls="notice-dialog" title="Configurar notificações" aria-label="Configurar notificações">
+        <svg th:replace="~{shell :: icon('settings')}"></svg>
+      </button>
+      <button type="button" id="notice-read" class="system-button system-button-icon-only"
+              title="Marcar todas como lidas" aria-label="Marcar todas como lidas" disabled>
+        <svg th:replace="~{shell :: icon('check')}"></svg>
+      </button>
+    </div>
+    <div class="system-button-group" role="group" aria-label="Filtrar notificações">
+      <button type="button" class="system-button" id="notice-unread" aria-pressed="true">
+        <svg th:replace="~{shell :: icon('mail')}"></svg><span id="notice-unread-label">Não lidas</span>
+      </button>
+      <button type="button" class="system-button" id="notice-all" aria-pressed="false">
+        <svg th:replace="~{shell :: icon('list')}"></svg>Todas
+      </button>
+    </div>
+    <div class="notice-scroll" id="notice-scroll">
+      <div id="notice-list"></div>
+      <div id="notice-status" role="status"></div>
+      <button class="system-button" type="button" id="notice-more" hidden>Carregar mais</button>
+    </div>
+  </section>
+</details>
+</div></header>
+<dialog th:replace="~{notification-settings :: modal}"></dialog>
+</th:block></body></html>

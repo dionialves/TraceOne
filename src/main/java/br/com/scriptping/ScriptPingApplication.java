@@ -18,6 +18,13 @@ public class ScriptPingApplication {
         return scheduler;
     }
 
+    @Bean
+    public ThreadPoolTaskScheduler notificationScheduler() {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setThreadNamePrefix("notifications-");
+        return scheduler;
+    }
+
     public static void main(String[] args) {
         SpringApplication.run(ScriptPingApplication.class, args);
     }

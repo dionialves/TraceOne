@@ -182,6 +182,50 @@ class SecurityFlowTests {
         mvc.perform(post("/login/senha").session(login).with(csrf()).param("password", "SenhaForte#12345"))
             .andExpect(redirectedUrl("/disponibilidade"));
     }
+    @Test void notificationSettingsAndReadStateArePersonal() throws Exception {
+        var first = activate(create(AppUser.Role.USER));
+        var second = activate(create(AppUser.Role.USER));
+        mvc.perform(get("/mapas").session(first)).andExpect(status().isOk())
+            .andExpect(content().string(containsString("Configurações de notificações")))
+            .andExpect(content().string(containsString("id=\"notice-dialog\"")))
+            .andExpect(content().string(containsString("id=\"notice-form\"")))
+            .andExpect(content().string(not(containsString("/configuracao/notificacao"))))
+            .andExpect(content().string(containsString("notice-bell")))
+            .andExpect(content().string(containsString("title=\"Marcar todas como lidas\"")))
+            .andExpect(content().string(containsString("title=\"Configurar notificações\"")))
+            .andExpect(content().string(not(containsString("href=\"/configuracao/usuarios\""))));
+        mvc.perform(post("/api/notifications/1/read").session(first).with(csrf()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.unread").value(0));
+        String body = """
+            {"enabled":true,"levels":[3,5],"sound":"soft","volume":35}
+            """;
+        mvc.perform(put("/api/notifications/settings").session(first).contentType("application/json").content(body))
+            .andExpect(status().isForbidden());
+        mvc.perform(put("/api/notifications/settings").session(first).with(csrf()).contentType("application/json").content(body))
+            .andExpect(status().isNoContent());
+        mvc.perform(get("/api/notifications").session(first)).andExpect(jsonPath("$.preferences.volume").value(35));
+        mvc.perform(get("/api/notifications").session(first))
+            .andExpect(jsonPath("$.preferences.soundMode").value("DEFAULT"));
+        String custom = """
+            {"enabled":true,"levels":[5],"sound":"elo","volume":80,"soundMode":"PER_SEVERITY",
+             "severitySounds":{"5":{"sound":"radar","volume":0}}}
+            """;
+        mvc.perform(put("/api/notifications/settings").session(first).with(csrf()).contentType("application/json")
+            .content(custom)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/notifications").session(first))
+            .andExpect(jsonPath("$.preferences.severitySounds['5'].volume").value(0));
+        mvc.perform(put("/api/notifications/settings").session(first).with(csrf()).contentType("application/json")
+            .content(custom.replace("[5]", "[4]"))).andExpect(status().isBadRequest());
+        mvc.perform(put("/api/notifications/settings").session(first).with(csrf()).contentType("application/json")
+            .content(body.replace("[3,5]", "[]"))).andExpect(status().isNoContent());
+        mvc.perform(get("/api/notifications").session(first))
+            .andExpect(jsonPath("$.preferences.levels").isEmpty())
+            .andExpect(jsonPath("$.preferences.severitySounds['5'].sound").value("radar"));
+        mvc.perform(get("/api/notifications").session(second)).andExpect(jsonPath("$.preferences.enabled").value(true));
+        mvc.perform(put("/api/notifications/settings").session(second).with(csrf()).contentType("application/json")
+            .content(body.replace("35", "110"))).andExpect(status().isBadRequest());
+    }
+
     @Test void normalUserCanViewMapsButCannotWriteImportOrAccessSettings() throws Exception {
         var saved = create(AppUser.Role.USER); var session = activate(saved);
         mvc.perform(get("/mapas").session(session)).andExpect(status().isOk())

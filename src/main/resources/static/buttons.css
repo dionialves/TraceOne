@@ -129,3 +129,19 @@ button.system-button.system-button-danger-solid:hover:not(:disabled) {
     color:#fff !important;
   }
 }
+
+/* Secondary icon actions inside clickable content. */
+button.system-button-quiet {
+  --button-border: transparent;
+  --button-background: transparent;
+}
+button.system-button-quiet:is(:hover, :focus-visible):not(:disabled) {
+  background: color-mix(in srgb, var(--cyan) 10%, transparent) !important;
+  color: var(--cyan) !important;
+  border-color: transparent !important;
+}
+button.system-button-quiet > svg {
+  width: 18px !important;
+  height: 18px !important;
+  flex-basis: 18px;
+}
